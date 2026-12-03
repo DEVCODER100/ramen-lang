@@ -127,6 +127,10 @@ class Parser:
     def statement(self):
         kind, text, line = self.peek()
 
+        if kind == "ELSE":
+            raise SyntaxError(f"Line {line}: 'else' has no matching 'if' "
+                              "(check its indentation)")
+
         if kind == "INDENT":
             raise SyntaxError(f"Line {line}: unexpected indentation")
 

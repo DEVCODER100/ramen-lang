@@ -31,6 +31,8 @@ FIXES = [
     ("returned something", "Use JSON with only whole numbers, text, true/false and lists."),
     ("wrong type of value", "Check the types you pass to this function."),
     (" failed: ", "Check the value you pass to this function."),
+    ("no matching 'if'", "Line up 'else' with its 'if'."),
+    ("result is too big", "Build a smaller string or list."),
     ("unknown character", "Remove the character. RAMEN does not support it yet."),
     ("missing its closing", 'Add a " at the end of the string.'),
     ("unknown escape", 'Use only \\n, \\" or \\\\ after a backslash.'),

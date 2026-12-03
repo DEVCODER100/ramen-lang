@@ -102,6 +102,24 @@ class ProgramTests(unittest.TestCase):
     def test_python_is_limited(self):
         self.fails("import py os", "RuntimeError", 1, "allowed list")
 
+    def test_equality_checks_types_inside_lists(self):
+        self.prints("print([1] == [1 == 1])
+print([[2]] == [[2]])",
+                    "False", "True")
+
+    def test_huge_string_is_refused(self):
+        self.fails('let mut s = "a"
+for i in range(60):
+    s = s + s',
+                   "RuntimeError", 3, "too big")
+
+    def test_misplaced_else(self):
+        self.fails("if 1:
+    print(1)
+    else:
+        print(2)",
+                   "SyntaxError", 3, "no matching 'if'")
+
     # ----- the example files -----
 
     def test_examples(self):

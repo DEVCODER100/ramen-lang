@@ -48,6 +48,7 @@ loaded = {}  # path -> module, so each file runs only once
 loading = set()  # paths being loaded right now (to catch circles)
 MAX_DEPTH = 100  # how many calls can be inside each other
 MAX_RANGE = 1_000_000  # the longest list range() will make
+MAX_LENGTH = 10_000_000  # the longest string or list '+' will make
 depth = 0
 
 
@@ -59,19 +60,31 @@ def type_name(value):
     return TYPE_NAMES[type(value)]
 
 
+def equal(left, right):
+    """Equal only if the types match too, also for items inside lists."""
+    if type(left) is not type(right):
+        return False
+    if type(left) is list:
+        return len(left) == len(right) and all(map(equal, left, right))
+    return left == right
+
+
 def apply_operator(label, left, right, line):
     """Do +, * or a comparison, but only between types that make sense."""
     kinds = (type(left), type(right))
     same = type(left) is type(right)
 
     if label == "+" and same and kinds[0] in (int, str, list):
+        if kinds[0] is not int and len(left) + len(right) > MAX_LENGTH:
+            raise RamenError(f"Line {line}: the result is too big "
+                             f"(limit {MAX_LENGTH} items)")
         return left + right
     if label == "*" and kinds == (int, int):
         return left * right
     if label == "==":
-        return same and left == right
+        return equal(left, right)
     if label == "!=":
-        return not (same and left == right)
+        return not equal(left, right)
     if label in ("<", ">", "<=", ">=") and same and kinds[0] in (int, str):
         return COMPARISONS[label](left, right)
 
