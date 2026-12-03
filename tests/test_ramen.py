@@ -176,6 +176,24 @@ class CommandTests(unittest.TestCase):
             cwd=ROOT, capture_output=True, text=True)
         return result.returncode, json.loads(result.stdout)
 
+    def test_prints_any_language_when_piped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "u.rmn")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write('print("café 日")')
+            result = subprocess.run([sys.executable, "ramen.py", "run", path],
+                                    cwd=ROOT, capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.decode("utf-8").strip(), "café 日")
+
+    def test_version_matches_package(self):
+        with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as file:
+            package = file.read()
+        result = subprocess.run([sys.executable, "ramen.py", "--version"],
+                                cwd=ROOT, capture_output=True, text=True)
+        version = result.stdout.split()[1]
+        self.assertIn(f'version = "{version}"', package)
+
     def test_check_json_ok(self):
         self.assertEqual(self.check_json("hello.rmn"),
                          (0, {"ok": True, "file": "hello.rmn", "errors": []}))

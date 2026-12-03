@@ -4,3 +4,6 @@ py-myopl-code/
 *.pyc
 .venv/
 .vscode/
+build/
+dist/
+*.egg-info/

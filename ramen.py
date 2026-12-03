@@ -18,6 +18,8 @@ from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
 
+VERSION = "0.1.0"  # keep the same as in pyproject.toml
+
 USAGE = ("python ramen.py run|check|bytecode|llvm file.rmn [--vm|--native] [--json]"
          "  or  python ramen.py repl")
 
@@ -165,7 +167,13 @@ def run_native(tree, code, command):
 
 def main():
     sys.setrecursionlimit(10000)
+    # Print any language, even when output goes to a pipe or a file
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     arguments = sys.argv[1:]
+    if arguments == ["--version"]:
+        print(f"RAMEN {VERSION}")
+        return
     as_json = "--json" in arguments
     mode = "interpreter"
     if "--vm" in arguments:
