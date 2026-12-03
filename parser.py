@@ -9,6 +9,7 @@ from lexer import lex
 #               | "print" "(" expression ")"
 #               | "if" expression ":" block ("else" ":" block)?
 #               | "while" expression ":" block
+#               | "for" NAME "in" expression ":" block
 #               | "fn" NAME "(" (NAME ("," NAME)*)? ")" ":" block
 #               | "return" expression              (only inside fn)
 #               | call
@@ -17,7 +18,9 @@ from lexer import lex
 #   expression -> sum (COMPARE sum)?
 #   sum        -> term ("+" term)*
 #   term       -> factor ("*" factor)*
-#   factor     -> NUMBER | NAME | call | "(" expression ")"
+#   factor     -> primary ("[" expression "]")*
+#   primary    -> NUMBER | STRING | NAME | call | "(" expression ")"
+#               | "[" (expression ("," expression)*)? "]"
 
 
 class Parser:
@@ -133,7 +136,14 @@ class Parser:
             self.end_of_line()
             return (f"{keyword} {name}", value)
 
-        if text == "print":
+        if kind == "FOR":
+            self.advance()
+            name = self.new_name("a variable name")
+            self.expect("IN", "'in'")
+            items = self.expression()
+            return (f"for {name}", items, self.block("do"), line)
+
+        if kind == "NAME" and text == "print":
             self.advance()
             self.expect("LPAREN", "'('")
             value = self.expression()
@@ -169,15 +179,15 @@ class Parser:
         params = ("params", *[(p,) for p in parameters])
         return (f"fn {name}", params, body, line)
 
-    def comma_list(self, read_item):
-        """Read 'item, item, ...' up to and including the ')'."""
+    def comma_list(self, read_item, end="RPAREN", symbol="')'"):
+        """Read 'item, item, ...' up to and including the closing bracket."""
         items = []
-        if self.peek()[0] != "RPAREN":
+        if self.peek()[0] != end:
             items.append(read_item())
             while self.peek()[0] == "COMMA":
                 self.advance()
                 items.append(read_item())
-        self.expect("RPAREN", "')'")
+        self.expect(end, symbol)
         return items
 
     def call(self, name, line):
@@ -188,30 +198,50 @@ class Parser:
     def expression(self):
         left = self.sum()
         if self.peek()[0] == "COMPARE":
-            operator = self.advance()[1]
-            left = (operator, left, self.sum())
+            _, operator, line = self.advance()
+            left = (operator, left, self.sum(), line)
         return left
 
     def sum(self):
         left = self.term()
         while self.peek()[0] == "PLUS":
-            self.advance()
-            left = ("+", left, self.term())
+            line = self.advance()[2]
+            left = ("+", left, self.term(), line)
         return left
 
     def term(self):
         left = self.factor()
         while self.peek()[0] == "STAR":
-            self.advance()
-            left = ("*", left, self.factor())
+            line = self.advance()[2]
+            left = ("*", left, self.factor(), line)
         return left
 
     def factor(self):
+        value = self.primary()
+        # Indexing: items[0]. The '[' must be on the same line.
+        while (self.peek()[0] == "LBRACKET"
+               and self.peek()[2] == self.tokens[self.pos - 1][2]):
+            line = self.advance()[2]
+            index = self.expression()
+            self.expect("RBRACKET", "']'")
+            value = ("index", value, index, line)
+        return value
+
+    def primary(self):
         kind, text, line = self.peek()
 
         if kind == "NUMBER":
             self.advance()
             return (f"number {text}",)
+
+        if kind == "STRING":
+            self.advance()
+            return (f"string {text!r}", text)
+
+        if kind == "LBRACKET":
+            self.advance()
+            items = self.comma_list(self.expression, "RBRACKET", "']'")
+            return ("list", *items)
 
         if kind == "NAME" and text != "print":
             self.advance()
@@ -225,7 +255,7 @@ class Parser:
             self.expect("RPAREN", "')'")
             return value
 
-        self.error("a number, a name or '('")
+        self.error("a value")
 
 
 def parse(tokens):

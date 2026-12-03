@@ -2,16 +2,39 @@ import sys
 
 # Single characters that are tokens all by themselves
 SYMBOLS = {"=": "EQUALS", "+": "PLUS", "*": "STAR", "(": "LPAREN", ")": "RPAREN",
-           ":": "COLON", ",": "COMMA"}
+           ":": "COLON", ",": "COMMA", "[": "LBRACKET", "]": "RBRACKET"}
 
 # Operators that compare two values
 COMPARISONS = ("==", "!=", "<=", ">=", "<", ">")
 
 # Words that have a special meaning in RAMEN
 KEYWORDS = {"let": "LET", "mut": "MUT", "if": "IF", "else": "ELSE", "while": "WHILE",
-            "fn": "FN", "return": "RETURN"}
+            "fn": "FN", "return": "RETURN", "for": "FOR", "in": "IN"}
 
 DIGITS = "0123456789"
+
+# What can follow a backslash inside a string
+ESCAPES = {"n": "\n", '"': '"', "\\": "\\"}
+
+
+def read_string(text, i, line):
+    """Read the string that starts at text[i]. Return (value, next position)."""
+    value = ""
+    i += 1  # skip the opening quote
+    while i < len(text):
+        if text[i] == '"':
+            return value, i + 1
+        if text[i] == "\\":
+            code = text[i + 1:i + 2]
+            if code not in ESCAPES:
+                raise SyntaxError(f"Line {line}: unknown escape in string "
+                                  "(use \\n, \\\" or \\\\)")
+            value += ESCAPES[code]
+            i += 2
+        else:
+            value += text[i]
+            i += 1
+    raise SyntaxError(f'Line {line}: string is missing its closing "')
 
 
 def lex(code):
@@ -56,10 +79,13 @@ def lex(code):
             elif char in COMPARISONS:
                 tokens.append(("COMPARE", char, line))
                 i += 1
+            elif char == '"':
+                value, i = read_string(text, i, line)
+                tokens.append(("STRING", value, line))
             elif char in SYMBOLS:
-                if char == "(":
+                if char in "([":
                     open_brackets += 1
-                elif char == ")":
+                elif char in ")]":
                     open_brackets -= 1
                 tokens.append((SYMBOLS[char], char, line))
                 i += 1

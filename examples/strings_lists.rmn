@@ -1,0 +1,22 @@
+let name = "RAMEN"
+print("Hello, " + name)
+print(len(name))
+print(name[0])
+
+let foods = ["noodles", "egg", "broth"]
+print(foods)
+print(foods[1])
+print(len(foods))
+
+for food in foods:
+    print("add " + food)
+
+let mut total = 0
+for n in range(1, 6):
+    total = total + n
+print("total: " + str(total))
+
+let mut squares = []
+for n in range(4):
+    squares = squares + [n * n]
+print(squares)
