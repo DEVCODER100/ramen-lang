@@ -1,4 +1,4 @@
-"""The RAMEN command:  python ramen.py run file.rmn [--json]"""
+"""The RAMEN command:  python ramen.py run|check file.rmn [--json]"""
 
 import json
 import re
@@ -9,7 +9,7 @@ from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
 
-USAGE = "python ramen.py run file.rmn [--json]"
+USAGE = "python ramen.py run|check file.rmn [--json]"
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
@@ -69,8 +69,8 @@ def describe(kind, text):
     return {"type": kind, "line": line, "message": message, "fix": fix}
 
 
-def run_file(path):
-    """Run a program. Return None, or a description of what went wrong."""
+def run_file(path, command):
+    """Run or only check a program. Return None, or a description of what went wrong."""
     try:
         with open(path, encoding="utf-8-sig") as file:
             code = file.read()
@@ -83,7 +83,8 @@ def run_file(path):
     try:
         tree = parse(lex(code))
         check(tree)
-        run(tree)
+        if command == "run":
+            run(tree)
     except SyntaxError as error:
         return describe("SyntaxError", str(error))
     except RamenTypeError as error:
@@ -104,8 +105,8 @@ def main():
     arguments = [a for a in arguments if a != "--json"]
 
     try:
-        if len(arguments) == 2 and arguments[0] == "run":
-            problem = run_file(arguments[1])
+        if len(arguments) == 2 and arguments[0] in ("run", "check"):
+            problem = run_file(arguments[1], arguments[0])
         else:
             problem = describe("UsageError", "wrong command")
             problem["fix"] = f"Type: {USAGE}"
@@ -113,6 +114,8 @@ def main():
         sys.exit("Stopped.")
 
     if problem is None:
+        if arguments[0] == "check":
+            print("OK")
         return
 
     sys.stdout.flush()  # show the program's output before the error
