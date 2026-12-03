@@ -170,6 +170,14 @@ def main():
     except KeyboardInterrupt:
         sys.exit("Stopped.")
 
+    # 'check --json' always prints one report, for tools and AI assistants
+    if as_json and arguments[0:1] == ["check"] and len(arguments) == 2:
+        report = {"ok": problem is None, "file": arguments[1],
+                  "errors": [] if problem is None else [problem]}
+        sys.stdout.flush()
+        print(json.dumps(report))
+        sys.exit(0 if problem is None else 1)
+
     if problem is None:
         if arguments[0] == "check":
             print("OK")

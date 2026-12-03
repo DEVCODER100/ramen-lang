@@ -154,6 +154,21 @@ class ReplTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
+    def check_json(self, path):
+        result = subprocess.run(
+            [sys.executable, "ramen.py", "check", path, "--json"],
+            cwd=ROOT, capture_output=True, text=True)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_check_json_ok(self):
+        self.assertEqual(self.check_json("hello.rmn"),
+                         (0, {"ok": True, "file": "hello.rmn", "errors": []}))
+
+    def test_check_json_problem(self):
+        code, report = self.check_json("no_such_file.rmn")
+        self.assertEqual((code, report["ok"]), (1, False))
+        self.assertEqual(report["errors"][0]["type"], "FileError")
+
     def test_json_error(self):
         result = subprocess.run(
             [sys.executable, "ramen.py", "run", "examples/error_demo.rmn", "--json"],

@@ -28,6 +28,11 @@ Native compilation is optional and needs one extra package:
 Add `--json` to `run` or `check` to get errors as JSON with `type`, `line`,
 `message` and `fix`.
 
+`check --json` prints `{"ok": ..., "file": ..., "errors": [...]}`.
+
+**Using an AI assistant?** Give it [GUIDE.md](GUIDE.md), a one-page guide to
+writing RAMEN.
+
 ## A taste of the language
 
 ```

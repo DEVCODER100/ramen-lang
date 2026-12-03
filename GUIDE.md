@@ -1,0 +1,102 @@
+# RAMEN guide for AI models
+
+RAMEN looks like Python but is a much smaller language. **Use only what is on
+this page.** Python features that are not listed here do not exist.
+
+## Workflow
+
+1. Write `file.rmn`.
+2. `python ramen.py check file.rmn --json`, fix, repeat until `"ok": true`.
+3. `python ramen.py run file.rmn --json`. Some mistakes only appear here.
+
+## Example
+
+```ramen
+fn total(numbers: list) -> int:
+    let mut result = 0
+    for n in numbers:
+        result = result + n
+    return result
+
+let name: str = "RAMEN"
+let scores = [3, 4, 5]
+if total(scores) >= 10:
+    print(name + ": " + str(total(scores)))
+else:
+    print("low")
+```
+
+Output:
+
+```text
+RAMEN: 12
+```
+
+## Syntax
+
+- Blocks: a `:` and then lines indented with **spaces**. One statement per line.
+- A line continues only while a `(` or `[` is open. No trailing commas.
+- Variables: `let x = 1` (cannot change), `let mut x = 1` (then `x = 2`).
+  Optional type: `let x: int = 1`.
+- `if cond:` / `else:`. For more branches, put an `if` inside the `else:`.
+- `while cond:` and `for item in list_or_string:`.
+- `fn name(a: int, b) -> int:` with `return value`. Types are optional.
+- `print(value)` takes exactly one value.
+- Values: whole numbers `0 1 2`, strings `"text"` (escapes `\n \" \\`),
+  lists `[1, 2]`. Index from 0: `items[0]`.
+- Types: `int`, `str`, `bool`, `list`. A `bool` comes only from a comparison.
+- Operators: `+` (two ints, two strings or two lists), `*` (ints),
+  `== !=` (any), `< > <= >=` (two ints or two strings).
+- Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
+
+## Does NOT exist
+
+- Comments (`#`)
+- `-`, `/`, `%`, negative numbers, decimals
+- `True`, `False`, `None`, `and`, `or`, `not`
+- `elif`, `break`, `continue`, `pass`, empty blocks
+- Single-quoted strings, f-strings
+- Methods such as `.append()`, dictionaries, tuples, classes
+- Changing one item: `items[0] = 5`
+
+Workarounds: add to a list with `items = items + [x]` (needs `let mut`).
+For "false" use `1 == 0`. To count down, loop upward and compute positions.
+
+## Rules that differ from Python
+
+- A function sees only its parameters, its own variables, its file's functions
+  and imports. **It cannot read top-level variables**: pass them as arguments.
+- Parameters and loop variables cannot be changed.
+- A variable keeps its first type. `"a" + 1` is an error: use `str(1)`.
+- Define a function above the line that calls it at the top level.
+- A function with `-> type` must return on every path.
+- Calls can be nested at most 100 deep. Prefer loops to recursion.
+- `range` makes at most 1,000,000 numbers.
+
+## Imports
+
+```text
+import helpers
+import py math
+```
+
+- `import helpers` loads `helpers.rmn` from the same folder; use
+  `helpers.name(...)`. Imports go outside all blocks.
+- Python is limited to `math.isqrt`, `math.gcd`, `math.lcm`, `math.factorial`
+  (up to 1000), `json.dumps`, `json.loads`.
+
+## Errors
+
+`check --json` prints one JSON object:
+
+```text
+{"ok": false, "file": "a.rmn", "errors": [
+  {"type": "TypeError", "line": 2, "message": "...", "fix": "..."}]}
+```
+
+- `errors` holds only the **first** problem found. Fix it and check again.
+- `check` finds syntax and type errors in that one file. It does **not** find
+  missing variables or functions, changes to a `let` variable, index errors,
+  or errors inside imported files. `run` finds those.
+- `run --json` prints a single error object (no `ok` or `errors`) to stderr.
+- `line` can be `null`. The exit code is 0 for success and 1 for an error.
