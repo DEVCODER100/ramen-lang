@@ -1,0 +1,129 @@
+"""The RAMEN command:  python ramen.py run file.rmn [--json]"""
+
+import json
+import re
+import sys
+
+from checker import RamenTypeError, check
+from interpreter import RamenError, run
+from lexer import lex
+from parser import parse
+
+USAGE = "python ramen.py run file.rmn [--json]"
+
+# (words found in a message, how to fix it). The first match wins.
+FIXES = [
+    ("unknown character", "Remove the character. RAMEN does not support it yet."),
+    ("missing its closing", 'Add a " at the end of the string.'),
+    ("unknown escape", 'Use only \\n, \\" or \\\\ after a backslash.'),
+    ("with spaces, not tabs", "Replace the tabs at the start of the line with spaces."),
+    ("does not match any block", "Indent the line by the same number of spaces as its block."),
+    ("unexpected indentation", "Remove the extra spaces at the start of the line."),
+    ("an indented block", "Indent the next line, for example by 4 spaces."),
+    ("expected ':'", "Add ':' at the end of the line."),
+    ("expected ')'", "Add the missing ')'."),
+    ("expected ']'", "Add the missing ']'."),
+    ("expected a new line", "Put each statement on its own line."),
+    ("unknown type", "Use one of: int, str, bool, list."),
+    ("expected", "Check the spelling and punctuation on this line."),
+    ("only works inside", "Move 'return' into a function, or remove it."),
+    ("cannot be inside a block", "Move the function to the left edge of the file."),
+    ("same name", "Give each parameter a different name."),
+    ("is declared", "Change the value, or change the written type."),
+    ("cannot be given", "Use a new variable for a value of a different type."),
+    ("promises to return", "Add a 'return' at the end of the function."),
+    ("must return", "Return a value of that type, or change the type after '->'."),
+    ("argument(s)", "Pass the number of arguments the function asks for."),
+    ("did not return a value", "Add 'return' to the function, or call it on its own line."),
+    ("cannot change", "Declare the variable with 'let mut'."),
+    ("variable", "Create it first with 'let', and check the spelling."),
+    ("already exists", "Rename one of the two functions."),
+    ("built-in function", "Choose a different function name."),
+    ("does not exist", "Define the function above this call, and check the spelling."),
+    ("too many calls", "Make sure the function has a case where it stops calling itself."),
+    ("range is too big", "Use a smaller range."),
+    ("out of range", "Use an index from 0 to the length minus one."),
+    ("cannot index", "Only strings and lists can be indexed."),
+    ("index must be", "Use a whole number as the index."),
+    ("cannot use", "Use matching types. str(value) turns a value into text."),
+    ("must be", "Pass a value of the written type, or change the type."),
+    ("'for' needs", "Loop over a list, a string or range(...)."),
+    ("needs", "Check how many values you pass, and their types."),
+    ("too long", "Use smaller numbers."),
+    ("too deeply", "Use fewer brackets or blocks inside each other."),
+]
+
+
+def describe(kind, text):
+    """Turn an error message into a dictionary with four parts."""
+    match = re.match(r"Line (\d+): (.*)", text, re.DOTALL)
+    line = int(match.group(1)) if match else None
+    message = match.group(2) if match else text
+
+    fix = "Read the message and check the code near that line."
+    for words, advice in FIXES:
+        if words in message:
+            fix = advice
+            break
+
+    return {"type": kind, "line": line, "message": message, "fix": fix}
+
+
+def run_file(path):
+    """Run a program. Return None, or a description of what went wrong."""
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            code = file.read()
+    except (OSError, UnicodeDecodeError) as error:
+        reason = getattr(error, "strerror", None) or "it is not UTF-8 text"
+        problem = describe("FileError", f"cannot read {path!r}: {reason}")
+        problem["fix"] = "Check the file name and that it is a UTF-8 text file."
+        return problem
+
+    try:
+        tree = parse(lex(code))
+        check(tree)
+        run(tree)
+    except SyntaxError as error:
+        return describe("SyntaxError", str(error))
+    except RamenTypeError as error:
+        return describe("TypeError", str(error))
+    except RamenError as error:
+        return describe("RuntimeError", str(error))
+    except RecursionError:
+        return describe("RuntimeError", "the program is nested too deeply")
+    except ValueError:  # Python refuses to convert numbers with 4300+ digits
+        return describe("RuntimeError", "a number is too long")
+    return None
+
+
+def main():
+    sys.setrecursionlimit(10000)
+    arguments = sys.argv[1:]
+    as_json = "--json" in arguments
+    arguments = [a for a in arguments if a != "--json"]
+
+    try:
+        if len(arguments) == 2 and arguments[0] == "run":
+            problem = run_file(arguments[1])
+        else:
+            problem = describe("UsageError", "wrong command")
+            problem["fix"] = f"Type: {USAGE}"
+    except KeyboardInterrupt:
+        sys.exit("Stopped.")
+
+    if problem is None:
+        return
+
+    sys.stdout.flush()  # show the program's output before the error
+    if as_json:
+        print(json.dumps(problem), file=sys.stderr)
+    else:
+        where = f" on line {problem['line']}" if problem["line"] else ""
+        print(f"{problem['type']}{where}: {problem['message']}", file=sys.stderr)
+        print(f"Fix: {problem['fix']}", file=sys.stderr)
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

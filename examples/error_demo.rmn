@@ -1,0 +1,3 @@
+let score = 10
+print(score)
+score = 11
