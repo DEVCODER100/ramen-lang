@@ -1,6 +1,7 @@
 import operator
 import sys
 
+from checker import RamenTypeError, check
 from lexer import lex
 from parser import parse
 
@@ -23,11 +24,12 @@ class RamenError(Exception):
 class ReturnSignal(Exception):
     """Used by 'return' to jump out of a function."""
 
-    def __init__(self, value):
+    def __init__(self, value, line):
         self.value = value
+        self.line = line
 
 
-functions = {}  # name -> (parameter names, body)
+functions = {}  # name -> ((name, type) parameters, body, return type)
 MAX_DEPTH = 100  # how many calls can be inside each other
 MAX_RANGE = 1_000_000  # the longest list range() will make
 depth = 0
@@ -86,7 +88,14 @@ def call_builtin(name, values, line):
 BUILTINS = ("len", "range", "str")
 
 
-# 'variables' maps each name to a pair: (value, can it change?)
+def require(value, wanted, line, what):
+    """Make sure a value really has the type that was written."""
+    if wanted and type_name(value) != wanted:
+        raise RamenError(f"Line {line}: {what} must be {wanted}, "
+                         f"but got {type_name(value)}")
+
+
+# 'variables' maps each name to: (value, can it change?, written type)
 def evaluate(node, variables):
     """Work out the value of an expression node."""
     label, *children = node
@@ -131,8 +140,7 @@ def evaluate(node, variables):
     if text not in variables:
         line = children[0]
         raise RamenError(f"Line {line}: variable {text!r} does not exist")
-    value, mutable = variables[text]
-    return value
+    return variables[text][0]
 
 
 def call_function(name, line, arguments, variables):
@@ -142,7 +150,7 @@ def call_function(name, line, arguments, variables):
         return call_builtin(name, values, line)
     if name not in functions:
         raise RamenError(f"Line {line}: function {name!r} does not exist")
-    parameters, body = functions[name]
+    parameters, body, return_type = functions[name]
     if len(arguments) != len(parameters):
         raise RamenError(f"Line {line}: {name!r} needs {len(parameters)} "
                          f"argument(s), but got {len(arguments)}")
@@ -152,13 +160,16 @@ def call_function(name, line, arguments, variables):
 
     # A brand new dictionary: these are the function's local variables
     local_variables = {}
-    for parameter, argument in zip(parameters, arguments):
-        local_variables[parameter] = (evaluate(argument, variables), False)
+    for (parameter, wanted), argument in zip(parameters, arguments):
+        value = evaluate(argument, variables)
+        require(value, wanted, line, f"{parameter!r}")
+        local_variables[parameter] = (value, False, None)
 
     depth += 1
     try:
         run_block(body, local_variables)
     except ReturnSignal as signal:
+        require(signal.value, return_type, signal.line, "the returned value")
         return signal.value
     finally:
         depth -= 1
@@ -179,14 +190,14 @@ def execute(statement, variables):
             run_block(else_block[0], variables)
     elif label.startswith("fn "):
         name = label.split()[1]
-        params, body, line = children
+        params, body, line, return_type = children
         if name in BUILTINS:
             raise RamenError(f"Line {line}: {name!r} is a built-in function")
         if name in functions:
             raise RamenError(f"Line {line}: function {name!r} already exists")
-        functions[name] = ([p[0] for p in params[1:]], body)
+        functions[name] = (params[1:], body, return_type)
     elif label == "return":
-        raise ReturnSignal(evaluate(children[0], variables))
+        raise ReturnSignal(evaluate(children[0], variables), children[1])
     elif label == "do call":
         call, line, *arguments = children[0]
         name = call.split()[1]
@@ -199,7 +210,7 @@ def execute(statement, variables):
             raise RamenError(f"Line {line}: 'for' needs a list or string, "
                              f"not {type_name(items)}")
         for item in items:
-            variables[name] = (item, False)
+            variables[name] = (item, False, None)
             run_block(body, variables)
     elif label == "while":
         condition, body = children
@@ -217,9 +228,13 @@ def execute(statement, variables):
             if not variables[name][1]:
                 raise RamenError(f"Line {line}: cannot change {name!r} "
                                  "(declare it with 'let mut' to allow changes)")
-            variables[name] = (value, True)
+            declared = variables[name][2]
+            require(value, declared, line, f"{name!r}")
+            variables[name] = (value, True, declared)
         else:
-            variables[name] = (value, keyword == "letmut")
+            line, declared = children[1], children[2]
+            require(value, declared, line, f"{name!r}")
+            variables[name] = (value, keyword == "letmut", declared)
 
 
 def run_block(block, variables):
@@ -243,10 +258,12 @@ def main():
     try:
         with open(sys.argv[1], encoding="utf-8-sig") as file:
             code = file.read()
-        run(parse(lex(code)))
+        tree = parse(lex(code))
+        check(tree)  # find type mistakes before anything runs
+        run(tree)
     except FileNotFoundError:
         sys.exit(f"Error: file not found: {sys.argv[1]}")
-    except (SyntaxError, RamenError) as error:
+    except (SyntaxError, RamenTypeError, RamenError) as error:
         sys.exit(f"Error: {error}")
     except RecursionError:
         sys.exit("Error: the program is nested too deeply")

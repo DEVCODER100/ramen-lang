@@ -73,6 +73,9 @@ def lex(code):
 
             if char.isspace():
                 i += 1
+            elif pair == "->":  # before a function's return type
+                tokens.append(("ARROW", pair, line))
+                i += 2
             elif pair in COMPARISONS:  # check two characters first
                 tokens.append(("COMPARE", pair, line))
                 i += 2

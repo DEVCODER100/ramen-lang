@@ -2,15 +2,19 @@ import sys
 
 from lexer import lex
 
+TYPES = ("int", "str", "bool", "list")
+
 # Grammar (the rules of RAMEN so far):
 #   program    -> statement*
-#   statement  -> "let" "mut"? NAME "=" expression
+#   statement  -> "let" "mut"? NAME (":" TYPE)? "=" expression
 #               | NAME "=" expression
 #               | "print" "(" expression ")"
 #               | "if" expression ":" block ("else" ":" block)?
 #               | "while" expression ":" block
 #               | "for" NAME "in" expression ":" block
-#               | "fn" NAME "(" (NAME ("," NAME)*)? ")" ":" block
+#               | "fn" NAME "(" (param ("," param)*)? ")" ("->" TYPE)? ":" block
+#   param      -> NAME (":" TYPE)?
+#   TYPE       -> "int" | "str" | "bool" | "list"
 #               | "return" expression              (only inside fn)
 #               | call
 #   call       -> NAME "(" (expression ("," expression)*)? ")"
@@ -66,6 +70,24 @@ class Parser:
             self.error(what)
         return self.expect("NAME", what)[1]
 
+    def read_type(self):
+        kind, text, line = self.peek()
+        if kind == "NAME" and text not in TYPES:
+            raise SyntaxError(f"Line {line}: unknown type {text!r} "
+                              "(use int, str, bool or list)")
+        return self.expect("NAME", "a type")[1]
+
+    def optional_type(self, marker="COLON"):
+        """Read ': int' (or '-> int') if it is there."""
+        if self.peek()[0] != marker:
+            return None
+        self.advance()
+        return self.read_type()
+
+    def parameter(self):
+        name = self.new_name("a parameter name")
+        return (name, self.optional_type())
+
     # ----- one function per grammar rule -----
 
     def program(self):
@@ -117,7 +139,7 @@ class Parser:
             self.advance()
             value = self.expression()
             self.end_of_line()
-            return ("return", value)
+            return ("return", value, line)
 
         if kind == "WHILE":
             self.advance()
@@ -131,10 +153,11 @@ class Parser:
                 self.advance()
                 keyword = "letmut"
             name = self.new_name("a variable name")
+            declared = self.optional_type()
             self.expect("EQUALS", "'='")
             value = self.expression()
             self.end_of_line()
-            return (f"{keyword} {name}", value)
+            return (f"{keyword} {name}", value, line, declared)
 
         if kind == "FOR":
             self.advance()
@@ -170,14 +193,15 @@ class Parser:
             raise SyntaxError(f"Line {line}: functions cannot be inside a block")
         name = self.new_name("a function name")
         self.expect("LPAREN", "'('")
-        parameters = self.comma_list(lambda: self.new_name("a parameter name"))
-        if len(set(parameters)) != len(parameters):
+        parameters = self.comma_list(self.parameter)
+        if len({p[0] for p in parameters}) != len(parameters):
             raise SyntaxError(f"Line {line}: two parameters have the same name")
+        return_type = self.optional_type("ARROW")
         self.in_function = True
         body = self.block("body")
         self.in_function = False
-        params = ("params", *[(p,) for p in parameters])
-        return (f"fn {name}", params, body, line)
+        params = ("params", *parameters)  # each one is (name, type)
+        return (f"fn {name}", params, body, line, return_type)
 
     def comma_list(self, read_item, end="RPAREN", symbol="')'"):
         """Read 'item, item, ...' up to and including the closing bracket."""
