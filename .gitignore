@@ -1,3 +1,6 @@
 __pycache__/
 craftinginterpreters/
 py-myopl-code/
+*.pyc
+.venv/
+.vscode/

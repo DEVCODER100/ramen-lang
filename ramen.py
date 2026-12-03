@@ -1,4 +1,5 @@
 """The RAMEN command:  python ramen.py run|check|bytecode file.rmn [--vm] [--json]
+                    python ramen.py repl
 
 --vm compiles to bytecode and uses the virtual machine.
 """
@@ -7,6 +8,7 @@ import json
 import re
 import sys
 
+import repl
 import vm
 from checker import RamenTypeError, check
 from compiler import compile_program, show
@@ -14,7 +16,8 @@ from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
 
-USAGE = "python ramen.py run|check|bytecode file.rmn [--vm] [--json]"
+USAGE = ("python ramen.py run|check|bytecode file.rmn [--vm] [--json]"
+         "  or  python ramen.py repl")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
@@ -120,6 +123,10 @@ def main():
     as_json = "--json" in arguments
     use_vm = "--vm" in arguments
     arguments = [a for a in arguments if a not in ("--json", "--vm")]
+
+    if arguments == ["repl"]:
+        repl.main()
+        return
 
     try:
         if len(arguments) == 2 and arguments[0] in ("run", "check", "bytecode"):

@@ -195,12 +195,14 @@ def always_returns(block):
     return False
 
 
-def check(tree):
+def check(tree, env=None, signatures=None):
+    """Check a program. The REPL passes in what it already knows."""
+    env = {} if env is None else env
+    signatures = {} if signatures is None else signatures
     # First collect every function's types, so calls can be checked anywhere
-    signatures = {}
     for statement in tree[1:]:
         if statement[0].startswith("fn "):
             name = statement[0].split()[1]
             parameters = [(p[0], p[1]) for p in statement[1][1:]]
             signatures[name] = (parameters, statement[4])
-    check_block(tree, {}, signatures, None)
+    check_block(tree, env, signatures, None)
