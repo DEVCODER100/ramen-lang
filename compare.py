@@ -26,18 +26,19 @@ print(total)
         return 0
     return n + count(n + 1, stop)
 
+let mut result = 0
 for i in range(2000):
-    let result = count(0, 50)
+    result = count(0, 50)
 print(result)
 """,
 }
 
 
-def output_of(path, use_vm):
+def output_of(path, mode):
     """Everything one run prints, plus the error if there was one."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        problem = run_file(path, "run", use_vm)
+        problem = run_file(path, "run", mode)
     return out.getvalue(), problem
 
 
@@ -52,11 +53,23 @@ def best_time(runner, tree, repeats=5):
     return min(times)
 
 
+def native_times():
+    """Native time INCLUDES compiling, which the other two numbers don't need."""
+    try:
+        import native
+    except ImportError:
+        return print("(llvmlite not installed: native mode not timed)")
+    for name, source in BENCHMARKS.items():
+        tree = parse(lex(source))
+        seconds = best_time(lambda t, path: native.run(t, source), tree)
+        print(f"{name:6} native, including compiling {seconds:.3f}")
+
+
 def main():
     sys.setrecursionlimit(10000)
     different = 0
     for path in sorted(glob.glob("*.rmn") + glob.glob("examples/*.rmn")):
-        same = output_of(path, False) == output_of(path, True)
+        same = output_of(path, "interpreter") == output_of(path, "vm")
         different += not same
         print("same     " if same else "DIFFERENT", path)
 
@@ -67,6 +80,8 @@ def main():
         old, new = best_time(run, tree), best_time(vm.run, tree)
         print(f"{name:6} interpreter {old:.3f}   vm {new:.3f}   "
               f"interpreter/vm = {old / new:.2f}")
+
+    native_times()
 
     if different:
         sys.exit(f"{different} file(s) behaved differently")

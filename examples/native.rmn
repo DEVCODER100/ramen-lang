@@ -1,0 +1,23 @@
+fn gcd_like(a: int, limit: int) -> int:
+    let mut total = 0
+    let mut i = a
+    while i <= limit:
+        total = total + i
+        i = i + 1
+    return total
+
+fn fib(n: int) -> int:
+    let mut a = 0
+    let mut b = 1
+    for i in range(n):
+        let next = a + b
+        a = b
+        b = next
+    return a
+
+print(gcd_like(1, 100))
+print(fib(50))
+if fib(10) > 50:
+    print(1)
+else:
+    print(0)

@@ -31,10 +31,10 @@ class ProgramTests(unittest.TestCase):
     def run_both(self, path):
         """Run with the interpreter and the VM; they must agree."""
         results = []
-        for use_vm in (False, True):
+        for mode in ("interpreter", "vm"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                problem = run_file(path, "run", use_vm)
+                problem = run_file(path, "run", mode)
             results.append((out.getvalue().split("\n")[:-1], problem))
         self.assertEqual(results[0], results[1])
         return results[0]

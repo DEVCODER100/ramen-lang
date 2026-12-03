@@ -2,6 +2,8 @@
                     python ramen.py repl
 
 --vm compiles to bytecode and uses the virtual machine.
+--native compiles to machine code (needs llvmlite; integers only).
+'llvm file.rmn' shows the LLVM code.
 """
 
 import json
@@ -16,11 +18,13 @@ from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
 
-USAGE = ("python ramen.py run|check|bytecode file.rmn [--vm] [--json]"
+USAGE = ("python ramen.py run|check|bytecode|llvm file.rmn [--vm|--native] [--json]"
          "  or  python ramen.py repl")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
+    ("native compilation does not support", "Run without --native, or remove that feature."),
+    ("native mode", "Create the variable before the 'if' or loop that uses it."),
     ("cannot find or read", "Put that .rmn file in the same folder, and check its name."),
     ("in a circle", "Move the shared code into a third file."),
     ("is not imported", "Add an 'import' line at the top of the file."),
@@ -88,7 +92,7 @@ def describe(kind, text):
     return {"type": kind, "line": line, "message": message, "fix": fix}
 
 
-def run_file(path, command, use_vm=False):
+def run_file(path, command, mode="interpreter"):
     """Run or only check a program. Return None, or a description of what went wrong."""
     try:
         with open(path, encoding="utf-8-sig") as file:
@@ -104,8 +108,10 @@ def run_file(path, command, use_vm=False):
         check(tree)
         if command == "bytecode":
             show(compile_program(tree))
+        elif command == "llvm" or (command == "run" and mode == "native"):
+            return run_native(tree, code, command)
         elif command == "run":
-            (vm.run if use_vm else run)(tree, path)
+            (vm.run if mode == "vm" else run)(tree, path)
     except SyntaxError as error:
         return describe("SyntaxError", str(error))
     except RamenTypeError as error:
@@ -119,20 +125,45 @@ def run_file(path, command, use_vm=False):
     return None
 
 
+def run_native(tree, code, command):
+    """Native mode. llvmlite is only needed if you ask for it."""
+    try:
+        import native
+    except ImportError:
+        problem = describe("NativeError", "llvmlite is not installed")
+        problem["fix"] = "Type: python -m pip install llvmlite"
+        return problem
+
+    try:
+        if command == "llvm":
+            print(native.to_llvm(tree, code))
+        else:
+            native.run(tree, code)
+    except native.NativeError as error:
+        return describe("NativeError", str(error))
+    except RamenError as error:
+        return describe("RuntimeError", str(error))
+    return None
+
+
 def main():
     sys.setrecursionlimit(10000)
     arguments = sys.argv[1:]
     as_json = "--json" in arguments
-    use_vm = "--vm" in arguments
-    arguments = [a for a in arguments if a not in ("--json", "--vm")]
+    mode = "interpreter"
+    if "--vm" in arguments:
+        mode = "vm"
+    if "--native" in arguments:
+        mode = "native"
+    arguments = [a for a in arguments if a not in ("--json", "--vm", "--native")]
 
     if arguments == ["repl"]:
         repl.main()
         return
 
     try:
-        if len(arguments) == 2 and arguments[0] in ("run", "check", "bytecode"):
-            problem = run_file(arguments[1], arguments[0], use_vm)
+        if len(arguments) == 2 and arguments[0] in ("run", "check", "bytecode", "llvm"):
+            problem = run_file(arguments[1], arguments[0], mode)
         else:
             problem = describe("UsageError", "wrong command")
             problem["fix"] = f"Type: {USAGE}"

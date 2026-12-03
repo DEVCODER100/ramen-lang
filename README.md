@@ -8,6 +8,9 @@ and a few Rust-like safety ideas. It is written in Python.
 You need Python 3.10 or newer (developed on 3.12). Nothing else to install.
 Run all commands from this folder.
 
+Native compilation is optional and needs one extra package:
+`python -m pip install llvmlite` (tested with 0.50.0).
+
 ## Commands
 
 | Command | What it does |
@@ -16,6 +19,8 @@ Run all commands from this folder.
 | `python ramen.py run hello.rmn --vm` | Run it with the bytecode virtual machine |
 | `python ramen.py check hello.rmn` | Find syntax and type errors without running |
 | `python ramen.py bytecode hello.rmn` | Show the compiled bytecode |
+| `python ramen.py run examples/native.rmn --native` | Compile to machine code and run |
+| `python ramen.py llvm hello.rmn` | Show the LLVM code |
 | `python ramen.py repl` | Type RAMEN interactively (`exit` to leave) |
 | `python -m unittest` | Run the automated tests |
 | `python compare.py` | Compare the interpreter and the VM |
@@ -72,6 +77,19 @@ The list lives in `pymodules.py`.
 
 See the `examples` folder. `error_demo.rmn` fails on purpose.
 
+## Native mode
+
+`--native` supports only integers, variables, `if`, `while`,
+`for ... in range(...)`, functions and `print`. Differences from normal mode:
+
+- Numbers are limited to 64 bits; going over is an error.
+- A variable must be created on every path before it is used.
+- A name cannot be both `let` and `let mut` in one function.
+- A function returns a value on every path, or never.
+- Some mistakes are reported before anything runs.
+- Ctrl+C may not stop an endless loop; close the terminal instead.
+- It runs the program straight away; it does not make an `.exe` file.
+
 ## Not supported yet
 
 Subtraction and division, negative numbers, decimals, comments, dictionaries,
@@ -89,6 +107,7 @@ RAMEN is a learning project. Do not rely on it to run untrusted code.
 | `interpreter.py` | Walks the tree; also holds the shared language rules |
 | `compiler.py` | Tree to bytecode |
 | `vm.py` | Runs bytecode |
+| `native.py` | Tree to machine code with LLVM |
 | `pymodules.py` | Allowed Python functions |
 | `ramen.py` | The command line |
 | `repl.py` | The interactive prompt |
