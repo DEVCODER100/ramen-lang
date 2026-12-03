@@ -1,15 +1,20 @@
-"""The RAMEN command:  python ramen.py run|check file.rmn [--json]"""
+"""The RAMEN command:  python ramen.py run|check|bytecode file.rmn [--vm] [--json]
+
+--vm compiles to bytecode and uses the virtual machine.
+"""
 
 import json
 import re
 import sys
 
+import vm
 from checker import RamenTypeError, check
+from compiler import compile_program, show
 from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
 
-USAGE = "python ramen.py run|check file.rmn [--json]"
+USAGE = "python ramen.py run|check|bytecode file.rmn [--vm] [--json]"
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
@@ -78,7 +83,7 @@ def describe(kind, text):
     return {"type": kind, "line": line, "message": message, "fix": fix}
 
 
-def run_file(path, command):
+def run_file(path, command, use_vm=False):
     """Run or only check a program. Return None, or a description of what went wrong."""
     try:
         with open(path, encoding="utf-8-sig") as file:
@@ -92,8 +97,10 @@ def run_file(path, command):
     try:
         tree = parse(lex(code))
         check(tree)
-        if command == "run":
-            run(tree, path)
+        if command == "bytecode":
+            show(compile_program(tree))
+        elif command == "run":
+            (vm.run if use_vm else run)(tree, path)
     except SyntaxError as error:
         return describe("SyntaxError", str(error))
     except RamenTypeError as error:
@@ -111,11 +118,12 @@ def main():
     sys.setrecursionlimit(10000)
     arguments = sys.argv[1:]
     as_json = "--json" in arguments
-    arguments = [a for a in arguments if a != "--json"]
+    use_vm = "--vm" in arguments
+    arguments = [a for a in arguments if a not in ("--json", "--vm")]
 
     try:
-        if len(arguments) == 2 and arguments[0] in ("run", "check"):
-            problem = run_file(arguments[1], arguments[0])
+        if len(arguments) == 2 and arguments[0] in ("run", "check", "bytecode"):
+            problem = run_file(arguments[1], arguments[0], use_vm)
         else:
             problem = describe("UsageError", "wrong command")
             problem["fix"] = f"Type: {USAGE}"

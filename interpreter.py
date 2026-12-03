@@ -122,8 +122,9 @@ def inside_file(filename, action):
         raise type(error)(f"{start}: in {filename}: {message}") from None
 
 
-def load_module(name, line):
-    """Run name.rmn (from the same folder) and return what it defines."""
+def load_module(name, line, runner=None):
+    """Run name.rmn (from the same folder) and return what it defines.
+    'runner' says how to run it; the VM passes its own."""
     global current
     filename = name + ".rmn"
     path = os.path.abspath(os.path.join(current["folder"], filename))
@@ -141,7 +142,10 @@ def load_module(name, line):
     def load():
         tree = parse(lex(code))
         check(tree)
-        run_block(tree, module["variables"])
+        if runner:
+            runner(tree, module)
+        else:
+            run_block(tree, module["variables"])
 
     module = new_module(os.path.dirname(path))
     previous, current = current, module
@@ -162,6 +166,59 @@ def find_import(name, line):
     if module_name not in current["imports"]:
         raise RamenError(f"Line {line}: {module_name!r} is not imported")
     return module_name, member, current["imports"][module_name]
+
+
+def get_member(name, line):
+    """The value of 'module.name'."""
+    module_name, member, module = find_import(name, line)
+    if module == "python" or member not in module["variables"]:
+        raise RamenError(f"Line {line}: {module_name!r} has no value {member!r}")
+    return module["variables"][member][0]
+
+
+def get_item(items, position, line):
+    if type(items) not in (str, list):
+        raise RamenError(f"Line {line}: cannot index type {type_name(items)}")
+    if type(position) is not int:
+        raise RamenError(f"Line {line}: index must be an int")
+    if not 0 <= position < len(items):
+        raise RamenError(f"Line {line}: index {position} is out of range "
+                         f"(length is {len(items)})")
+    return items[position]
+
+
+def require_loopable(items, line):
+    if type(items) not in (str, list):
+        raise RamenError(f"Line {line}: 'for' needs a list or string, "
+                         f"not {type_name(items)}")
+
+
+def define_function(name, details, line):
+    if name in BUILTINS:
+        raise RamenError(f"Line {line}: {name!r} is a built-in function")
+    if name in current["functions"]:
+        raise RamenError(f"Line {line}: function {name!r} already exists")
+    current["functions"][name] = details
+
+
+def import_python(name, line):
+    if name not in ALLOWED:
+        raise RamenError(f"Line {line}: Python module {name!r} is not "
+                         "in the allowed list")
+    current["imports"][name] = "python"
+
+
+def change_variable(variables, name, value, line):
+    """What 'name = value' does."""
+    if name not in variables:
+        raise RamenError(f"Line {line}: variable {name!r} does not exist "
+                         "(create it with 'let' first)")
+    if not variables[name][1]:
+        raise RamenError(f"Line {line}: cannot change {name!r} "
+                         "(declare it with 'let mut' to allow changes)")
+    declared = variables[name][2]
+    require(value, declared, line, f"{name!r}")
+    variables[name] = (value, True, declared)
 
 
 def call_python(module_name, member, values, line):
@@ -201,15 +258,7 @@ def evaluate(node, variables):
     if label == "index":
         target, index, line = children
         items = evaluate(target, variables)
-        position = evaluate(index, variables)
-        if type(items) not in (str, list):
-            raise RamenError(f"Line {line}: cannot index type {type_name(items)}")
-        if type(position) is not int:
-            raise RamenError(f"Line {line}: index must be an int")
-        if not 0 <= position < len(items):
-            raise RamenError(f"Line {line}: index {position} is out of range "
-                             f"(length is {len(items)})")
-        return items[position]
+        return get_item(items, evaluate(index, variables), line)
 
     if label.startswith("string "):
         return children[0]
@@ -228,11 +277,7 @@ def evaluate(node, variables):
 
     # Otherwise it is a name: look up the variable
     if "." in text:
-        line = children[0]
-        module_name, member, module = find_import(text, line)
-        if module == "python" or member not in module["variables"]:
-            raise RamenError(f"Line {line}: {module_name!r} has no value {member!r}")
-        return module["variables"][member][0]
+        return get_member(text, children[0])
     if text not in variables:
         line = children[0]
         raise RamenError(f"Line {line}: variable {text!r} does not exist")
@@ -303,19 +348,11 @@ def execute(statement, variables):
         name = label.split()[1]
         current["imports"][name] = load_module(name, children[0])
     elif label.startswith("usepy "):
-        name = label.split()[1]
-        if name not in ALLOWED:
-            raise RamenError(f"Line {children[0]}: Python module {name!r} is not "
-                             "in the allowed list")
-        current["imports"][name] = "python"
+        import_python(label.split()[1], children[0])
     elif label.startswith("fn "):
         name = label.split()[1]
         params, body, line, return_type = children
-        if name in BUILTINS:
-            raise RamenError(f"Line {line}: {name!r} is a built-in function")
-        if name in current["functions"]:
-            raise RamenError(f"Line {line}: function {name!r} already exists")
-        current["functions"][name] = (params[1:], body, return_type)
+        define_function(name, (params[1:], body, return_type), line)
     elif label == "return":
         raise ReturnSignal(evaluate(children[0], variables), children[1])
     elif label == "do call":
@@ -326,9 +363,7 @@ def execute(statement, variables):
         name = label.split()[1]
         items_node, body, line = children
         items = evaluate(items_node, variables)
-        if type(items) not in (str, list):
-            raise RamenError(f"Line {line}: 'for' needs a list or string, "
-                             f"not {type_name(items)}")
+        require_loopable(items, line)
         for item in items:
             variables[name] = (item, False, None)
             run_block(body, variables)
@@ -341,16 +376,7 @@ def execute(statement, variables):
         value = evaluate(children[0], variables)
 
         if keyword == "set":
-            line = children[1]
-            if name not in variables:
-                raise RamenError(f"Line {line}: variable {name!r} does not exist "
-                                 "(create it with 'let' first)")
-            if not variables[name][1]:
-                raise RamenError(f"Line {line}: cannot change {name!r} "
-                                 "(declare it with 'let mut' to allow changes)")
-            declared = variables[name][2]
-            require(value, declared, line, f"{name!r}")
-            variables[name] = (value, True, declared)
+            change_variable(variables, name, value, children[1])
         else:
             line, declared = children[1], children[2]
             require(value, declared, line, f"{name!r}")
@@ -364,14 +390,19 @@ def run_block(block, variables):
         execute(statement, variables)
 
 
-def run(tree, path):
-    """Run the program that was read from 'path'."""
+def start(path):
+    """Forget any earlier run and get ready to run the file at 'path'."""
     global current, depth
     current = new_module(os.path.dirname(os.path.abspath(path)))
     depth = 0
     loaded.clear()
     loading.clear()
     loading.add(os.path.abspath(path))
+
+
+def run(tree, path):
+    """Run the program that was read from 'path'."""
+    start(path)
     run_block(tree, current["variables"])
 
 
