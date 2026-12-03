@@ -1,0 +1,15 @@
+let x = 10
+
+if x > 5:
+    print(x)
+    if x == 10:
+        print(100)
+else:
+    print(0)
+
+if x < 5:
+    print(1)
+else:
+    print(2)
+
+print(x != 10)

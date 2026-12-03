@@ -1,0 +1,262 @@
+import sys
+
+from lexer import lex
+
+# Grammar (the rules of RAMEN so far):
+#   program    -> statement*
+#   statement  -> "let" "mut"? NAME "=" expression
+#               | NAME "=" expression
+#               | "print" "(" expression ")"
+#               | "if" expression ":" block ("else" ":" block)?
+#               | "while" expression ":" block
+#               | "fn" NAME "(" (NAME ("," NAME)*)? ")" ":" block
+#               | "return" expression              (only inside fn)
+#               | call
+#   call       -> NAME "(" (expression ("," expression)*)? ")"
+#   block      -> INDENT statement+ DEDENT
+#   expression -> sum (COMPARE sum)?
+#   sum        -> term ("+" term)*
+#   term       -> factor ("*" factor)*
+#   factor     -> NUMBER | NAME | call | "(" expression ")"
+
+
+class Parser:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.pos = 0  # index of the next token to read
+        self.depth = 0  # how many blocks we are inside
+        self.in_function = False
+
+    # ----- helpers -----
+
+    def peek(self):
+        """Look at the next token without using it up."""
+        if self.pos < len(self.tokens):
+            return self.tokens[self.pos]
+        last_line = self.tokens[-1][2] if self.tokens else 1
+        return ("END", "end of file", last_line)
+
+    def advance(self):
+        """Use up the next token and return it."""
+        token = self.peek()
+        self.pos += 1
+        return token
+
+    def expect(self, kind, what):
+        """Use up the next token, but only if it is the kind we need."""
+        if self.peek()[0] != kind:
+            self.error(what)
+        return self.advance()
+
+    def error(self, what):
+        kind, text, line = self.peek()
+        # If something is missing at the end of a line, blame that line
+        if self.pos > 0:
+            previous_line = self.tokens[self.pos - 1][2]
+            if line > previous_line:
+                line, text = previous_line, "end of line"
+        raise SyntaxError(f"Line {line}: expected {what}, but found {text!r}")
+
+    def new_name(self, what):
+        """A name being created. 'print' is already taken."""
+        if self.peek()[1] == "print":
+            self.error(what)
+        return self.expect("NAME", what)[1]
+
+    # ----- one function per grammar rule -----
+
+    def program(self):
+        statements = []
+        while self.peek()[0] != "END":
+            statements.append(self.statement())
+        return ("program", *statements)
+
+    def end_of_line(self):
+        """The next statement must start on a new line."""
+        kind, text, line = self.peek()
+        if kind not in ("END", "DEDENT") and line == self.tokens[self.pos - 1][2]:
+            self.error("a new line")
+
+    def block(self, label):
+        """The indented lines under an 'if', 'else', 'while' or 'fn'."""
+        self.expect("COLON", "':'")
+        self.end_of_line()
+        self.expect("INDENT", "an indented block")
+        statements = []
+        self.depth += 1
+        while self.peek()[0] not in ("DEDENT", "END"):
+            statements.append(self.statement())
+        self.depth -= 1
+        self.expect("DEDENT", "the end of the block")
+        return (label, *statements)
+
+    def statement(self):
+        kind, text, line = self.peek()
+
+        if kind == "INDENT":
+            raise SyntaxError(f"Line {line}: unexpected indentation")
+
+        if kind == "IF":
+            self.advance()
+            condition = self.expression()
+            then_block = self.block("then")
+            if self.peek()[0] != "ELSE":
+                return ("if", condition, then_block)
+            self.advance()
+            return ("if", condition, then_block, self.block("else"))
+
+        if kind == "FN":
+            return self.function()
+
+        if kind == "RETURN":
+            if not self.in_function:
+                raise SyntaxError(f"Line {line}: 'return' only works inside a function")
+            self.advance()
+            value = self.expression()
+            self.end_of_line()
+            return ("return", value)
+
+        if kind == "WHILE":
+            self.advance()
+            condition = self.expression()
+            return ("while", condition, self.block("do"))
+
+        if kind == "LET":
+            self.advance()
+            keyword = "let"
+            if self.peek()[0] == "MUT":
+                self.advance()
+                keyword = "letmut"
+            name = self.new_name("a variable name")
+            self.expect("EQUALS", "'='")
+            value = self.expression()
+            self.end_of_line()
+            return (f"{keyword} {name}", value)
+
+        if text == "print":
+            self.advance()
+            self.expect("LPAREN", "'('")
+            value = self.expression()
+            self.expect("RPAREN", "')'")
+            self.end_of_line()
+            return ("print", value)
+
+        if kind == "NAME":  # x = ...   or   greet(...)
+            self.advance()
+            if self.peek()[0] == "LPAREN":
+                call = self.call(text, line)
+                self.end_of_line()
+                return ("do call", call)
+            self.expect("EQUALS", "'=' or '('")
+            value = self.expression()
+            self.end_of_line()
+            return (f"set {text}", value, line)
+
+        self.error("a statement")
+
+    def function(self):
+        line = self.advance()[2]  # use up 'fn'
+        if self.depth > 0:
+            raise SyntaxError(f"Line {line}: functions cannot be inside a block")
+        name = self.new_name("a function name")
+        self.expect("LPAREN", "'('")
+        parameters = self.comma_list(lambda: self.new_name("a parameter name"))
+        if len(set(parameters)) != len(parameters):
+            raise SyntaxError(f"Line {line}: two parameters have the same name")
+        self.in_function = True
+        body = self.block("body")
+        self.in_function = False
+        params = ("params", *[(p,) for p in parameters])
+        return (f"fn {name}", params, body, line)
+
+    def comma_list(self, read_item):
+        """Read 'item, item, ...' up to and including the ')'."""
+        items = []
+        if self.peek()[0] != "RPAREN":
+            items.append(read_item())
+            while self.peek()[0] == "COMMA":
+                self.advance()
+                items.append(read_item())
+        self.expect("RPAREN", "')'")
+        return items
+
+    def call(self, name, line):
+        self.expect("LPAREN", "'('")
+        arguments = self.comma_list(self.expression)
+        return (f"call {name}", line, *arguments)
+
+    def expression(self):
+        left = self.sum()
+        if self.peek()[0] == "COMPARE":
+            operator = self.advance()[1]
+            left = (operator, left, self.sum())
+        return left
+
+    def sum(self):
+        left = self.term()
+        while self.peek()[0] == "PLUS":
+            self.advance()
+            left = ("+", left, self.term())
+        return left
+
+    def term(self):
+        left = self.factor()
+        while self.peek()[0] == "STAR":
+            self.advance()
+            left = ("*", left, self.factor())
+        return left
+
+    def factor(self):
+        kind, text, line = self.peek()
+
+        if kind == "NUMBER":
+            self.advance()
+            return (f"number {text}",)
+
+        if kind == "NAME" and text != "print":
+            self.advance()
+            if self.peek()[0] == "LPAREN":
+                return self.call(text, line)
+            return (f"name {text}", line)  # keep the line for errors
+
+        if kind == "LPAREN":
+            self.advance()
+            value = self.expression()
+            self.expect("RPAREN", "')'")
+            return value
+
+        self.error("a number, a name or '('")
+
+
+def parse(tokens):
+    return Parser(tokens).program()
+
+
+def print_tree(node, depth=0):
+    """A node is a tuple: (label, child, child, ...).
+    Some nodes also hold a line number, which is not printed."""
+    label, *children = node
+    print("  " * depth + label)
+    for child in children:
+        if isinstance(child, tuple):  # skip line numbers
+            print_tree(child, depth + 1)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python parser.py file.rmn")
+
+    try:
+        with open(sys.argv[1], encoding="utf-8-sig") as file:
+            code = file.read()
+        tree = parse(lex(code))
+    except FileNotFoundError:
+        sys.exit(f"Error: file not found: {sys.argv[1]}")
+    except SyntaxError as error:
+        sys.exit(f"Error: {error}")
+
+    print_tree(tree)
+
+
+if __name__ == "__main__":
+    main()

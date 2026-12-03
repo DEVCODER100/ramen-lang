@@ -1,0 +1,6 @@
+let mut score = 10
+score = score + 5
+print(score)
+
+let name = 7
+print(name)

@@ -1,0 +1,17 @@
+fn add(a, b):
+    return a + b
+
+fn sum_from(i, n):
+    if i > n:
+        return 0
+    return i + sum_from(i + 1, n)
+
+fn show(value):
+    let doubled = value * 2
+    print(doubled)
+
+let value = 100
+print(add(2, 3))
+print(sum_from(1, 5))
+show(add(10, 5))
+print(value)
