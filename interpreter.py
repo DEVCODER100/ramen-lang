@@ -1,9 +1,11 @@
 import operator
+import os
 import sys
 
 from checker import RamenTypeError, check
 from lexer import lex
 from parser import parse
+from pymodules import ALLOWED, is_ramen_value
 
 
 # Which Python function does each comparison
@@ -29,7 +31,21 @@ class ReturnSignal(Exception):
         self.line = line
 
 
-functions = {}  # name -> ((name, type) parameters, body, return type)
+
+
+def new_module(folder):
+    """Everything that belongs to one .rmn file."""
+    return {
+        "folder": folder,  # where its imports are looked for
+        "variables": {},
+        "functions": {},  # name -> ((name, type) parameters, body, return type)
+        "imports": {},  # name -> a module, or "python"
+    }
+
+
+current = new_module(".")  # the file whose code is running now
+loaded = {}  # path -> module, so each file runs only once
+loading = set()  # paths being loaded right now (to catch circles)
 MAX_DEPTH = 100  # how many calls can be inside each other
 MAX_RANGE = 1_000_000  # the longest list range() will make
 depth = 0
@@ -95,6 +111,80 @@ def require(value, wanted, line, what):
                          f"but got {type_name(value)}")
 
 
+def inside_file(filename, action):
+    """Do something in an imported file, naming that file in any error."""
+    try:
+        return action()
+    except (SyntaxError, RamenTypeError, RamenError) as error:
+        start, _, message = str(error).partition(": ")
+        if message.startswith("in "):
+            raise  # already names the file where it happened
+        raise type(error)(f"{start}: in {filename}: {message}") from None
+
+
+def load_module(name, line):
+    """Run name.rmn (from the same folder) and return what it defines."""
+    global current
+    filename = name + ".rmn"
+    path = os.path.abspath(os.path.join(current["folder"], filename))
+    if path in loaded:
+        return loaded[path]
+    if path in loading:
+        raise RamenError(f"Line {line}: files import each other in a circle "
+                         f"(at {filename})")
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            code = file.read()
+    except (OSError, UnicodeDecodeError):
+        raise RamenError(f"Line {line}: cannot find or read {filename!r}") from None
+
+    def load():
+        tree = parse(lex(code))
+        check(tree)
+        run_block(tree, module["variables"])
+
+    module = new_module(os.path.dirname(path))
+    previous, current = current, module
+    loading.add(path)
+    try:
+        inside_file(filename, load)
+    finally:
+        current = previous
+        loading.discard(path)
+    module["filename"] = filename
+    loaded[path] = module
+    return module
+
+
+def find_import(name, line):
+    """Split 'math.gcd' and find what was imported as 'math'."""
+    module_name, member = name.split(".")
+    if module_name not in current["imports"]:
+        raise RamenError(f"Line {line}: {module_name!r} is not imported")
+    return module_name, member, current["imports"][module_name]
+
+
+def call_python(module_name, member, values, line):
+    name = f"{module_name}.{member}"
+    if member not in ALLOWED[module_name]:
+        raise RamenError(f"Line {line}: {name!r} is not in the allowed list")
+    function, wanted = ALLOWED[module_name][member]
+    if len(values) != len(wanted):
+        raise RamenError(f"Line {line}: {name!r} needs {len(wanted)} "
+                         f"argument(s), but got {len(values)}")
+    if any(type(value) not in types for value, types in zip(values, wanted)):
+        raise RamenError(f"Line {line}: {name!r} got the wrong type of value")
+    try:
+        result = function(*values)
+        usable = is_ramen_value(result)
+    except (ValueError, OverflowError, RecursionError) as error:
+        raise RamenError(f"Line {line}: {name} failed: {error}") from None
+    if not usable:
+        raise RamenError(f"Line {line}: {name} returned something RAMEN "
+                         "cannot hold (a decimal, null or object)")
+    return result
+
+
 # 'variables' maps each name to: (value, can it change?, written type)
 def evaluate(node, variables):
     """Work out the value of an expression node."""
@@ -137,6 +227,12 @@ def evaluate(node, variables):
         return int(text)
 
     # Otherwise it is a name: look up the variable
+    if "." in text:
+        line = children[0]
+        module_name, member, module = find_import(text, line)
+        if module == "python" or member not in module["variables"]:
+            raise RamenError(f"Line {line}: {module_name!r} has no value {member!r}")
+        return module["variables"][member][0]
     if text not in variables:
         line = children[0]
         raise RamenError(f"Line {line}: variable {text!r} does not exist")
@@ -144,13 +240,20 @@ def evaluate(node, variables):
 
 
 def call_function(name, line, arguments, variables):
-    global depth
+    global current, depth
     if name in BUILTINS:
         values = [evaluate(argument, variables) for argument in arguments]
         return call_builtin(name, values, line)
-    if name not in functions:
+
+    home, member = current, name  # the file that owns the function
+    if "." in name:
+        module_name, member, home = find_import(name, line)
+        if home == "python":
+            values = [evaluate(argument, variables) for argument in arguments]
+            return call_python(module_name, member, values, line)
+    if member not in home["functions"]:
         raise RamenError(f"Line {line}: function {name!r} does not exist")
-    parameters, body, return_type = functions[name]
+    parameters, body, return_type = home["functions"][member]
     if len(arguments) != len(parameters):
         raise RamenError(f"Line {line}: {name!r} needs {len(parameters)} "
                          f"argument(s), but got {len(arguments)}")
@@ -165,15 +268,23 @@ def call_function(name, line, arguments, variables):
         require(value, wanted, line, f"{parameter!r}")
         local_variables[parameter] = (value, False, None)
 
+    def run_body():
+        try:
+            run_block(body, local_variables)
+        except ReturnSignal as signal:
+            require(signal.value, return_type, signal.line, "the returned value")
+            return signal.value
+        return None  # the function ended without 'return'
+
+    previous, current = current, home  # the body sees its own file's names
     depth += 1
     try:
-        run_block(body, local_variables)
-    except ReturnSignal as signal:
-        require(signal.value, return_type, signal.line, "the returned value")
-        return signal.value
+        if home is previous:
+            return run_body()
+        return inside_file(home["filename"], run_body)
     finally:
+        current = previous
         depth -= 1
-    return None  # the function ended without 'return'
 
 
 def execute(statement, variables):
@@ -188,14 +299,23 @@ def execute(statement, variables):
             run_block(then_block, variables)
         elif else_block:
             run_block(else_block[0], variables)
+    elif label.startswith("use "):
+        name = label.split()[1]
+        current["imports"][name] = load_module(name, children[0])
+    elif label.startswith("usepy "):
+        name = label.split()[1]
+        if name not in ALLOWED:
+            raise RamenError(f"Line {children[0]}: Python module {name!r} is not "
+                             "in the allowed list")
+        current["imports"][name] = "python"
     elif label.startswith("fn "):
         name = label.split()[1]
         params, body, line, return_type = children
         if name in BUILTINS:
             raise RamenError(f"Line {line}: {name!r} is a built-in function")
-        if name in functions:
+        if name in current["functions"]:
             raise RamenError(f"Line {line}: function {name!r} already exists")
-        functions[name] = (params[1:], body, return_type)
+        current["functions"][name] = (params[1:], body, return_type)
     elif label == "return":
         raise ReturnSignal(evaluate(children[0], variables), children[1])
     elif label == "do call":
@@ -244,10 +364,15 @@ def run_block(block, variables):
         execute(statement, variables)
 
 
-def run(tree):
-    variables = {}  # the global variables
-    functions.clear()
-    run_block(tree, variables)
+def run(tree, path):
+    """Run the program that was read from 'path'."""
+    global current, depth
+    current = new_module(os.path.dirname(os.path.abspath(path)))
+    depth = 0
+    loaded.clear()
+    loading.clear()
+    loading.add(os.path.abspath(path))
+    run_block(tree, current["variables"])
 
 
 def main():
@@ -260,7 +385,7 @@ def main():
             code = file.read()
         tree = parse(lex(code))
         check(tree)  # find type mistakes before anything runs
-        run(tree)
+        run(tree, sys.argv[1])
     except FileNotFoundError:
         sys.exit(f"Error: file not found: {sys.argv[1]}")
     except (SyntaxError, RamenTypeError, RamenError) as error:

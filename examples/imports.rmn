@@ -1,0 +1,13 @@
+import shapes
+import py math
+import py json
+
+print(shapes.sides)
+print(shapes.square_area(5))
+print(math.isqrt(49))
+print(math.gcd(12, 18))
+
+let text = json.dumps(["noodles", 2, 1 == 1])
+print(text)
+let back = json.loads(text)
+print(back[0])

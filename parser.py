@@ -17,6 +17,8 @@ TYPES = ("int", "str", "bool", "list")
 #   TYPE       -> "int" | "str" | "bool" | "list"
 #               | "return" expression              (only inside fn)
 #               | call
+#               | "import" "py"? NAME              (not inside a block)
+#   (a NAME that is used, not created, can also be  module.name)
 #   call       -> NAME "(" (expression ("," expression)*)? ")"
 #   block      -> INDENT statement+ DEDENT
 #   expression -> sum (COMPARE sum)?
@@ -88,6 +90,13 @@ class Parser:
         name = self.new_name("a parameter name")
         return (name, self.optional_type())
 
+    def dotted(self, name):
+        """Read 'module.name' if a '.' follows."""
+        if self.peek()[0] != "DOT":
+            return name
+        self.advance()
+        return f"{name}.{self.expect('NAME', 'a name after the dot')[1]}"
+
     # ----- one function per grammar rule -----
 
     def program(self):
@@ -129,6 +138,18 @@ class Parser:
                 return ("if", condition, then_block)
             self.advance()
             return ("if", condition, then_block, self.block("else"))
+
+        if kind == "IMPORT":
+            if self.depth > 0:
+                raise SyntaxError(f"Line {line}: 'import' cannot be inside a block")
+            self.advance()
+            label = "use"
+            name = self.new_name("a module name")
+            # 'import py math' means: math from Python
+            if name == "py" and self.peek()[0] == "NAME" and self.peek()[2] == line:
+                label, name = "usepy", self.advance()[1]
+            self.end_of_line()
+            return (f"{label} {name}", line)
 
         if kind == "FN":
             return self.function()
@@ -176,11 +197,14 @@ class Parser:
 
         if kind == "NAME":  # x = ...   or   greet(...)
             self.advance()
+            text = self.dotted(text)
             if self.peek()[0] == "LPAREN":
                 call = self.call(text, line)
                 self.end_of_line()
                 return ("do call", call)
             self.expect("EQUALS", "'=' or '('")
+            if "." in text:
+                raise SyntaxError(f"Line {line}: imported values are read-only")
             value = self.expression()
             self.end_of_line()
             return (f"set {text}", value, line)
@@ -269,6 +293,7 @@ class Parser:
 
         if kind == "NAME" and text != "print":
             self.advance()
+            text = self.dotted(text)
             if self.peek()[0] == "LPAREN":
                 return self.call(text, line)
             return (f"name {text}", line)  # keep the line for errors

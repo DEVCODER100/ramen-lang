@@ -2,14 +2,16 @@ import sys
 
 # Single characters that are tokens all by themselves
 SYMBOLS = {"=": "EQUALS", "+": "PLUS", "*": "STAR", "(": "LPAREN", ")": "RPAREN",
-           ":": "COLON", ",": "COMMA", "[": "LBRACKET", "]": "RBRACKET"}
+           ":": "COLON", ",": "COMMA", "[": "LBRACKET", "]": "RBRACKET",
+           ".": "DOT"}
 
 # Operators that compare two values
 COMPARISONS = ("==", "!=", "<=", ">=", "<", ">")
 
 # Words that have a special meaning in RAMEN
 KEYWORDS = {"let": "LET", "mut": "MUT", "if": "IF", "else": "ELSE", "while": "WHILE",
-            "fn": "FN", "return": "RETURN", "for": "FOR", "in": "IN"}
+            "fn": "FN", "return": "RETURN", "for": "FOR", "in": "IN",
+            "import": "IMPORT"}
 
 DIGITS = "0123456789"
 

@@ -13,6 +13,16 @@ USAGE = "python ramen.py run|check file.rmn [--json]"
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
+    ("cannot find or read", "Put that .rmn file in the same folder, and check its name."),
+    ("in a circle", "Move the shared code into a third file."),
+    ("is not imported", "Add an 'import' line at the top of the file."),
+    ("allowed list", "Use only what pymodules.py allows."),
+    ("has no value", "Check the spelling of the name in that module."),
+    ("read-only", "Copy the value into your own 'let mut' variable."),
+    ("cannot be inside a block", "Move this line to the left edge of the file."),
+    ("returned something", "Use JSON with only whole numbers, text, true/false and lists."),
+    ("wrong type of value", "Check the types you pass to this function."),
+    (" failed: ", "Check the value you pass to this function."),
     ("unknown character", "Remove the character. RAMEN does not support it yet."),
     ("missing its closing", 'Add a " at the end of the string.'),
     ("unknown escape", 'Use only \\n, \\" or \\\\ after a backslash.'),
@@ -27,7 +37,6 @@ FIXES = [
     ("unknown type", "Use one of: int, str, bool, list."),
     ("expected", "Check the spelling and punctuation on this line."),
     ("only works inside", "Move 'return' into a function, or remove it."),
-    ("cannot be inside a block", "Move the function to the left edge of the file."),
     ("same name", "Give each parameter a different name."),
     ("is declared", "Change the value, or change the written type."),
     ("cannot be given", "Use a new variable for a value of a different type."),
@@ -84,7 +93,7 @@ def run_file(path, command):
         tree = parse(lex(code))
         check(tree)
         if command == "run":
-            run(tree)
+            run(tree, path)
     except SyntaxError as error:
         return describe("SyntaxError", str(error))
     except RamenTypeError as error:

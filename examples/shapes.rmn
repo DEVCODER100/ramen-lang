@@ -1,0 +1,7 @@
+let sides = 4
+
+fn area(width: int, height: int) -> int:
+    return width * height
+
+fn square_area(side: int) -> int:
+    return area(side, side)

@@ -111,6 +111,9 @@ def merge(env, first, second):
 def check_statement(statement, env, signatures, return_type):
     label, *children = statement
 
+    if label.startswith(("use ", "usepy ")):
+        return  # imported files are checked when they are loaded
+
     if label == "print":
         type_of(children[0], env, signatures)
 
