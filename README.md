@@ -88,7 +88,7 @@ The `vscode-ramen` folder is a small extension. To try it without installing,
 run this from the RAMEN folder (it opens a new VS Code window):
 
 ```
-code --extensionDevelopmentPath="$PWDscode-ramen" .
+code --extensionDevelopmentPath="$PWD\vscode-ramen" .
 ```
 
 That command is for PowerShell. Open any `.rmn` file in the new window.

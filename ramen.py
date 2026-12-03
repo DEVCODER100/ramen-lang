@@ -24,7 +24,8 @@ USAGE = ("python ramen.py run|check|bytecode|llvm file.rmn [--vm|--native] [--js
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
     ("native compilation does not support", "Run without --native, or remove that feature."),
-    ("native mode", "Create the variable before the 'if' or loop that uses it."),
+    ("too big for native mode", "Use smaller numbers, or run without --native."),
+    ("does not exist here", "Create the variable before the 'if' or loop that uses it."),
     ("cannot find or read", "Put that .rmn file in the same folder, and check its name."),
     ("in a circle", "Move the shared code into a third file."),
     ("is not imported", "Add an 'import' line at the top of the file."),

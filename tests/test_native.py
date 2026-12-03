@@ -85,6 +85,12 @@ print(find(5))""", "23")
 for i in range(10):
     x = x * x""", 3, "too big", kind="RuntimeError")
 
+    def test_fix_suggestion_for_overflow(self):
+        _, problem = self.run_source("""let mut x = 10
+for i in range(10):
+    x = x * x""", "native")
+        self.assertIn("smaller numbers", problem["fix"])
+
     def test_endless_recursion(self):
         self.refused("fn f():\n    return f()\nf()", 2, "too many",
                      kind="RuntimeError")
