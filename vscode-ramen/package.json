@@ -1,0 +1,29 @@
+{
+  "name": "ramen-language",
+  "displayName": "RAMEN",
+  "description": "Syntax highlighting for RAMEN (.rmn) files",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ramen",
+        "aliases": ["RAMEN", "ramen"],
+        "extensions": [".rmn"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ramen",
+        "scopeName": "source.ramen",
+        "path": "./syntaxes/ramen.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[ramen]": { "editor.insertSpaces": true, "editor.tabSize": 4 }
+    }
+  }
+}

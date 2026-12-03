@@ -1,0 +1,39 @@
+{
+  "name": "RAMEN",
+  "scopeName": "source.ramen",
+  "patterns": [
+    {
+      "name": "string.quoted.double.ramen",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.ramen", "match": "\\\\[n\"\\\\]" },
+        { "name": "invalid.illegal.escape.ramen", "match": "\\\\." }
+      ]
+    },
+    {
+      "match": "\\b(fn)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "storage.type.function.ramen" },
+        "2": { "name": "entity.name.function.ramen" }
+      }
+    },
+    {
+      "match": "\\b(import)\\s+(py)\\s+([A-Za-z_]\\w*)",
+      "captures": {
+        "1": { "name": "keyword.control.import.ramen" },
+        "2": { "name": "keyword.control.import.ramen" },
+        "3": { "name": "entity.name.namespace.ramen" }
+      }
+    },
+    { "name": "keyword.control.ramen", "match": "\\b(if|else|while|for|in|return|import)\\b" },
+    { "name": "storage.type.ramen", "match": "\\b(let|fn)\\b" },
+    { "name": "storage.modifier.ramen", "match": "\\bmut\\b" },
+    { "name": "support.type.ramen", "match": "(?<=:|->)\\s*(int|str|bool|list)\\b" },
+    { "name": "support.function.builtin.ramen", "match": "\\b(print|len|range|str)(?=\\s*\\()" },
+    { "name": "entity.name.function.ramen", "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()" },
+    { "name": "constant.numeric.ramen", "match": "\\b[0-9]+\\b" },
+    { "name": "keyword.operator.ramen", "match": "->|==|!=|<=|>=|<|>|=|\\+|\\*" },
+    { "name": "variable.other.ramen", "match": "\\b[A-Za-z_]\\w*\\b" }
+  ]
+}

@@ -91,7 +91,7 @@ import py math
 
 ```text
 {"ok": false, "file": "a.rmn", "errors": [
-  {"type": "TypeError", "line": 2, "message": "...", "fix": "..."}]}
+  {"type": "TypeError", "line": 2, "column": 5, "message": "...", "fix": "..."}]}
 ```
 
 - `errors` holds only the **first** problem found. Fix it and check again.
@@ -99,4 +99,5 @@ import py math
   missing variables or functions, changes to a `let` variable, index errors,
   or errors inside imported files. `run` finds those.
 - `run --json` prints a single error object (no `ok` or `errors`) to stderr.
-- `line` can be `null`. The exit code is 0 for success and 1 for an error.
+- `column` counts characters from 1. `line` and `column` can be `null`.
+- The exit code is 0 for success and 1 for an error.

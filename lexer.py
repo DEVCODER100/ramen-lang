@@ -19,6 +19,25 @@ DIGITS = "0123456789"
 ESCAPES = {"n": "\n", '"': '"', "\\": "\\"}
 
 
+class Position(int):
+    """A line number that also remembers the column.
+
+    It behaves like an ordinary int, but inside an f-string it reads
+    "3, column 7", so every error message gets the column for free.
+    """
+
+    def __new__(cls, line, column, end=None):
+        position = super().__new__(cls, line)
+        position.column = column  # where it starts (1 = first character)
+        position.end = end or column + 1  # just after where it ends
+        return position
+
+    def __format__(self, spec):
+        if spec:
+            return int.__format__(self, spec)
+        return f"{int(self)}, column {self.column}"
+
+
 def read_string(text, i, line):
     """Read the string that starts at text[i]. Return (value, next position)."""
     value = ""
@@ -29,7 +48,8 @@ def read_string(text, i, line):
         if text[i] == "\\":
             code = text[i + 1:i + 2]
             if code not in ESCAPES:
-                raise SyntaxError(f"Line {line}: unknown escape in string "
+                where = Position(line, i + 1)
+                raise SyntaxError(f"Line {where}: unknown escape in string "
                                   "(use \\n, \\\" or \\\\)")
             value += ESCAPES[code]
             i += 2
@@ -46,25 +66,28 @@ def lex(code):
     open_brackets = 0
     lines = code.split("\n")
 
-    for line, text in enumerate(lines, start=1):
+    for number, text in enumerate(lines, start=1):
         if not text.strip():
             continue  # blank lines don't change the blocks
 
         # 1. Indentation (ignored while a bracket is still open)
         if open_brackets <= 0:
             spaces = len(text) - len(text.lstrip(" "))
+            start_of_text = Position(number, spaces + 1)
             if text[spaces].isspace():
+                line = start_of_text
                 raise SyntaxError(f"Line {line}: indent with spaces, not tabs")
 
             if spaces > indents[-1]:
                 indents.append(spaces)
-                tokens.append(("INDENT", "indent", line))
+                tokens.append(("INDENT", "indent", start_of_text))
 
             while spaces < indents[-1]:
                 indents.pop()
-                tokens.append(("DEDENT", "dedent", line))
+                tokens.append(("DEDENT", "dedent", start_of_text))
 
             if spaces != indents[-1]:
+                line = start_of_text
                 raise SyntaxError(f"Line {line}: indentation does not match any block")
 
         # 2. The rest of the line
@@ -72,6 +95,8 @@ def lex(code):
         while i < len(text):
             char = text[i]
             pair = text[i:i + 2]
+            line = Position(number, i + 1)  # where this token starts
+            count = len(tokens)
 
             if char.isspace():
                 i += 1
@@ -108,9 +133,12 @@ def lex(code):
             else:
                 raise SyntaxError(f"Line {line}: unknown character {char!r}")
 
+            if len(tokens) > count:
+                line.end = i + 1  # just after the token we made
+
     # Close any blocks still open at the end of the file
     for _ in indents[1:]:
-        tokens.append(("DEDENT", "dedent", len(lines) + 1))
+        tokens.append(("DEDENT", "dedent", Position(len(lines) + 1, 1)))
 
     return tokens
 

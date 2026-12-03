@@ -92,6 +92,7 @@ def has_return(node):
 
 class Compiler:
     def __init__(self, tree):
+        self.places = []  # where each possible run-time failure is
         self.module = ir.Module(name="ramen")
         self.module.triple = llvm.get_default_triple()
         self.failed = self.global_number("failed")
@@ -181,8 +182,11 @@ class Compiler:
     def stop_if(self, condition, code, line):
         """If 'condition' is true: report the problem and leave."""
         with self.builder.if_then(condition, likely=False):
+            # Machine code only passes numbers, so pass an index into 'places'
+            self.places.append(line)
             self.builder.call(self.fail_function,
-                              [ir.Constant(INT, code), ir.Constant(INT, line)])
+                              [ir.Constant(INT, code),
+                               ir.Constant(INT, len(self.places) - 1)])
             self.builder.store(ir.Constant(INT, 1), self.failed)
             self.builder.ret(ir.Constant(INT, 0))
 
@@ -395,18 +399,23 @@ FAIL_TYPE = ctypes.CFUNCTYPE(None, ctypes.c_int64, ctypes.c_int64)
 
 # These let machine code call back into Python
 print_callback = PRINT_TYPE(lambda number: print(number))
-fail_callback = FAIL_TYPE(lambda code, line: problems.append((code, line)))
+fail_callback = FAIL_TYPE(lambda code, place: problems.append((code, place)))
 
 
 def to_llvm(tree, source):
     """The LLVM code (called IR) for a program, as text."""
+    return str(build(tree, source).module)
+
+
+def build(tree, source):
     scan(source)
-    return str(Compiler(tree).module)
+    return Compiler(tree)
 
 
 def run(tree, source):
     """Compile to machine code in memory and run it."""
-    text = to_llvm(tree, source)
+    compiler = build(tree, source)
+    text = str(compiler.module)
 
     llvm.initialize_native_target()
     llvm.initialize_native_asmprinter()
@@ -430,5 +439,5 @@ def run(tree, source):
     problems.clear()
     ctypes.CFUNCTYPE(ctypes.c_int64)(address)()
     if problems:
-        code, line = problems[0]
-        raise RamenError(f"Line {line}: {FAILURES[code]}")
+        code, place = problems[0]
+        raise RamenError(f"Line {compiler.places[place]}: {FAILURES[code]}")

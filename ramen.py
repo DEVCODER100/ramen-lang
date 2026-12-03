@@ -79,9 +79,10 @@ FIXES = [
 
 def describe(kind, text):
     """Turn an error message into a dictionary with four parts."""
-    match = re.match(r"Line (\d+): (.*)", text, re.DOTALL)
+    match = re.match(r"Line (\d+)(?:, column (\d+))?: (.*)", text, re.DOTALL)
     line = int(match.group(1)) if match else None
-    message = match.group(2) if match else text
+    column = int(match.group(2)) if match and match.group(2) else None
+    message = match.group(3) if match else text
 
     fix = "Read the message and check the code near that line."
     for words, advice in FIXES:
@@ -89,7 +90,22 @@ def describe(kind, text):
             fix = advice
             break
 
-    return {"type": kind, "line": line, "message": message, "fix": fix}
+    return {"type": kind, "line": line, "column": column,
+            "message": message, "fix": fix}
+
+
+def pointer(path, problem):
+    """The faulty line with a ^ under the exact column."""
+    line, column = problem["line"], problem["column"]
+    if not column or problem["message"].startswith("in "):
+        return ""  # no column, or the mistake is in an imported file
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            lines = file.read().split("\n")
+        text = lines[line - 1].rstrip().replace("\t", " ")
+    except (OSError, UnicodeDecodeError, IndexError):
+        return ""
+    return f"    {text}\n    {' ' * (column - 1)}^"
 
 
 def run_file(path, command, mode="interpreter"):
@@ -188,7 +204,12 @@ def main():
         print(json.dumps(problem), file=sys.stderr)
     else:
         where = f" on line {problem['line']}" if problem["line"] else ""
+        if problem["column"]:
+            where += f", column {problem['column']}"
         print(f"{problem['type']}{where}: {problem['message']}", file=sys.stderr)
+        shown = pointer(arguments[1], problem) if len(arguments) == 2 else ""
+        if shown:
+            print(shown, file=sys.stderr)
         print(f"Fix: {problem['fix']}", file=sys.stderr)
     sys.exit(1)
 

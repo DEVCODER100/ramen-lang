@@ -1,6 +1,6 @@
 import sys
 
-from lexer import lex
+from lexer import Position, lex
 
 TYPES = ("int", "str", "bool", "list")
 
@@ -42,8 +42,10 @@ class Parser:
         """Look at the next token without using it up."""
         if self.pos < len(self.tokens):
             return self.tokens[self.pos]
-        last_line = self.tokens[-1][2] if self.tokens else 1
-        return ("END", "end of file", last_line)
+        # The end of the file is just after the last real token
+        real = [t[2] for t in self.tokens if t[0] not in ("INDENT", "DEDENT")]
+        last = real[-1] if real else Position(1, 1)
+        return ("END", "end of file", Position(last, last.end))
 
     def advance(self):
         """Use up the next token and return it."""
@@ -61,9 +63,9 @@ class Parser:
         kind, text, line = self.peek()
         # If something is missing at the end of a line, blame that line
         if self.pos > 0:
-            previous_line = self.tokens[self.pos - 1][2]
-            if line > previous_line:
-                line, text = previous_line, "end of line"
+            previous = self.tokens[self.pos - 1][2]
+            if line > previous:  # point just after the last thing on that line
+                line, text = Position(previous, previous.end), "end of line"
         raise SyntaxError(f"Line {line}: expected {what}, but found {text!r}")
 
     def new_name(self, what):

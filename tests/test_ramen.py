@@ -117,6 +117,22 @@ for i in range(60):
     else:
         print(2)""", "SyntaxError", 3, "no matching 'if'")
 
+    def column_of(self, source):
+        _, problem = self.run_both(self.write("main.rmn", source))
+        return problem["line"], problem["column"]
+
+    def test_columns(self):
+        for source, where in [
+            ("let x = 2 $ 3", (1, 11)),  # the unknown character
+            ('print(1 + "a")', (1, 9)),  # the operator
+            ("print(10 + nope)", (1, 12)),  # the missing name
+            ("print(1", (1, 8)),  # just after the last thing
+            ("if 1 == 1\n    print(1)", (1, 10)),  # where ':' belongs
+            ("if 1:\n    let y = [1][9]", (2, 16)),  # inside a block
+        ]:
+            with self.subTest(source):
+                self.assertEqual(self.column_of(source), where)
+
     # ----- the example files -----
 
     def test_examples(self):

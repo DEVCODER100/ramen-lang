@@ -26,7 +26,7 @@ Native compilation is optional and needs one extra package:
 | `python compare.py` | Compare the interpreter and the VM |
 
 Add `--json` to `run` or `check` to get errors as JSON with `type`, `line`,
-`message` and `fix`.
+`column`, `message` and `fix`.
 
 `check --json` prints `{"ok": ..., "file": ..., "errors": [...]}`.
 
@@ -82,6 +82,17 @@ The list lives in `pymodules.py`.
 
 See the `examples` folder. `error_demo.rmn` fails on purpose.
 
+## VS Code highlighting
+
+The `vscode-ramen` folder is a small extension. To try it without installing,
+run this from the RAMEN folder (it opens a new VS Code window):
+
+```
+code --extensionDevelopmentPath="$PWDscode-ramen" .
+```
+
+That command is for PowerShell. Open any `.rmn` file in the new window.
+
 ## Native mode
 
 `--native` supports only integers, variables, `if`, `while`,
@@ -117,3 +128,4 @@ RAMEN is a learning project. Do not rely on it to run untrusted code.
 | `ramen.py` | The command line |
 | `repl.py` | The interactive prompt |
 | `tests/` | Automated tests |
+| `vscode-ramen/` | VS Code syntax highlighting |
