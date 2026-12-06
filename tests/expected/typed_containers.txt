@@ -1,0 +1,7 @@
+26
+{'tea': 3, 'ramen': 5}
+first even: 9
+error: ODD NUMBER
+5
+75 [90]
+[1, 'two', 3.0]

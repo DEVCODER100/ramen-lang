@@ -1,0 +1,53 @@
+# Typed containers: say what is INSIDE a list, dict, Option or Result.
+# `ramen check examples/typed_containers.rmn` knows these types before the program runs.
+
+fn total(xs: list[int]) -> int:
+    let mut sum = 0
+    for x in xs:
+        sum = sum + x
+    return sum
+
+fn lengths(words: list[str]) -> dict[str, int]:
+    let mut table: dict[str, int] = {}
+    for w in words:
+        table[w] = len(w)
+    return table
+
+fn first_even(xs: list[int]) -> Option[int]:
+    for x in xs:
+        if x % 2 == 0:
+            return Some(x)
+    return None
+
+fn half(n: int) -> Result[int, str]:
+    if n % 2 != 0:
+        return Err("odd number")
+    return Ok(n // 2)
+
+let nums: list[int] = [3, 5, 8, 10]
+print(total(nums))
+print(lengths(["tea", "ramen"]))
+
+match first_even(nums):
+    case Some(n):
+        print("first even:", n + 1)
+    case None:
+        print("no even number")
+
+match half(7):
+    case Ok(n):
+        print("half is", n)
+    case Err(why):
+        print("error:", why.upper())
+
+let grid: list[list[int]] = [[1, 2], [3, 4]]
+print(grid[1][0] + grid[0][1])
+
+let mut scores: list[int] = []
+scores.append(90)
+scores.append(75)
+print(scores.pop(), scores)
+
+# A plain `list` or `dict` still means "contents unknown", as before.
+let mixed = [1, "two", 3.0]
+print(mixed)
