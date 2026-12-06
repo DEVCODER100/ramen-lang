@@ -234,6 +234,45 @@ class FeatureTests(ProgramHelpers):
         source = "let x = 5\nif x < 3:\n    print(1)\nelif x < 9:\n    print(2)\nelse:\n    print(3)"
         self.assertEqual(self.native(source), (["2"], None))
 
+    # ----- 7. break and continue -----
+
+    def test_break_and_continue_in_while(self):
+        self.prints("let mut i = 0\nwhile i < 10:\n    i += 1\n    if i % 2 == 0:\n"
+                    "        continue\n    if i > 7:\n        break\n    print(i)",
+                    "1", "3", "5", "7")
+
+    def test_break_and_continue_in_for(self):
+        self.prints("for n in [1, 2, 3, 4]:\n    if n == 3:\n        break\n    print(n)\n"
+                    "for n in range(5):\n    if n % 2 == 1:\n        continue\n    print(n)",
+                    "1", "2", "0", "2", "4")
+
+    def test_break_only_leaves_the_inner_loop(self):
+        self.prints("for a in [1, 2]:\n    for b in [1, 2, 3]:\n        if b == 2:\n"
+                    "            break\n        print(a * 10 + b)", "11", "21")
+
+    def test_while_true_with_break(self):
+        self.prints("let mut i = 0\nwhile True:\n    i += 1\n    if i == 3:\n"
+                    "        break\nprint(i)", "3")
+
+    def test_break_outside_a_loop_is_an_error(self):
+        self.fails_at("break", "SyntaxError", 1, 1, "only works inside a loop")
+        self.fails_at("continue", "SyntaxError", 1, 1, "only works inside a loop")
+        self.fails_at("if True:\n    break", "SyntaxError", 2, 5, "'break' only works")
+
+    def test_break_in_a_function_inside_no_loop_is_an_error(self):
+        self.fails_at("fn f():\n    break", "SyntaxError", 2, 5, "only works inside a loop")
+
+    def test_function_defined_beside_a_loop_cannot_use_its_break(self):
+        self.fails_at("while True:\n    break\nfn f():\n    continue", "SyntaxError", 4, 5,
+                      "'continue' only works")
+
+    def test_break_must_end_the_line(self):
+        self.fails_at("while True:\n    break now", "SyntaxError", 2, 11, "a new line")
+
+    def test_break_native_refused(self):
+        self.native_refuses("let mut i = 0\nwhile i < 5:\n    i = i + 1\n    break", 4, "break")
+        self.native_refuses("let mut i = 0\nwhile i < 5:\n    continue", 3, "continue")
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

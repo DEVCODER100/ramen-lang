@@ -41,6 +41,8 @@ RAMEN: 12
   Optional type: `let x: int = 1`.
 - `if cond:` / `elif cond:` / `else:` (any number of `elif`, `else` is optional).
 - `while cond:` and `for item in list_or_string:`.
+  `break` leaves the loop and `continue` jumps to the next round. They are
+  an error outside a loop (also inside a function that is only *beside* a loop).
 - `fn name(a: int, b) -> int:` with `return value`. Types are optional.
 - `print(value)` takes exactly one value.
 - Values: whole numbers `0 1 -2`, strings `"text"` (escapes `\n \" \\`),
@@ -61,7 +63,7 @@ RAMEN: 12
 
 - Decimal literals (`1.5`)
 - `None`
-- `break`, `continue`, `pass`, empty blocks
+- `pass`, empty blocks
 - Single-quoted strings, f-strings
 - Methods such as `.append()`, dictionaries, tuples, classes
 - Changing one item: `items[0] = 5`

@@ -1,0 +1,22 @@
+# break leaves the loop. continue skips to the next round.
+let mut i = 0
+while i < 10:
+    i += 1
+    if i % 2 == 0:
+        continue
+    if i > 7:
+        break
+    print(i)
+
+for word in ["egg", "stop", "noodle"]:
+    if word == "stop":
+        break
+    print(word)
+
+# Find the first number divisible by 7
+let mut n = 20
+while True:
+    if n % 7 == 0:
+        break
+    n += 1
+print(n)
