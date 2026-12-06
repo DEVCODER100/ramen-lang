@@ -364,10 +364,7 @@ def bind_loop(variables, names, item, line):
 
 def call_builtin(name, args, line):
     """The functions that come with RAMEN."""
-    try:
-        return run_builtin(name, args, line)
-    except (TypeError, ValueError, OverflowError):
-        raise RamenError(f"Line {line}: {name} got the wrong type of value") from None
+    return run_builtin(name, args, line)
 
 
 def run_builtin(name, args, line):
@@ -475,19 +472,22 @@ def run_builtin(name, args, line):
         need(1, 1, "one list of numbers")
         if kinds[0] is not list or not all(is_number(x) for x in args[0]):
             raise RamenError(f"Line {line}: sum needs a list of numbers")
-        return sum(args[0])
+        return fit(sum(args[0]), line)
 
     if name == "abs":
         need(1, 1, "one number")
         if not is_number(args[0]):
             raise RamenError(f"Line {line}: abs needs a number")
-        return abs(args[0])
+        return fit(abs(args[0]), line)
 
     if name == "round":
         need(1, 2, "a number and maybe the digits")
         if not is_number(args[0]) or (count == 2 and kinds[1] is not int):
             raise RamenError(f"Line {line}: round needs a number")
-        return round(*args)
+        try:
+            return fit(round(*args), line)
+        except (ValueError, OverflowError):  # nan or infinity
+            raise RamenError(f"Line {line}: cannot round {show(args[0])}") from None
 
     if name == "enumerate":
         need(1, 1, "one list")
