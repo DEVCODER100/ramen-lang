@@ -191,6 +191,49 @@ class FeatureTests(ProgramHelpers):
         self.native_refuses("if 1 < 2 and 2 < 3:\n    print(1)", 1, "'and'")
         self.native_refuses("if not 1 < 2:\n    print(1)", 1, "'not'")
 
+    # ----- 6. elif -----
+
+    def test_elif_picks_the_first_true_branch(self):
+        self.prints('fn grade(n: int) -> str:\n    if n >= 90:\n        return "A"\n'
+                    '    elif n >= 80:\n        return "B"\n    elif n >= 70:\n'
+                    '        return "C"\n    else:\n        return "F"\n'
+                    "print(grade(95))\nprint(grade(85))\nprint(grade(75))\nprint(grade(1))",
+                    "A", "B", "C", "F")
+
+    def test_elif_without_else_may_run_nothing(self):
+        self.prints("let x = 5\nif x > 9:\n    print(1)\nelif x > 7:\n    print(2)\n"
+                    "print(3)", "3")
+
+    def test_only_one_branch_runs(self):
+        self.prints("if 1 < 2:\n    print(1)\nelif 2 < 3:\n    print(2)\nelse:\n    print(3)",
+                    "1")
+
+    def test_elif_condition_is_not_evaluated_early(self):
+        self.prints("let n = 0\nif n == 0:\n    print(1)\nelif 10 // n > 1:\n    print(2)",
+                    "1")
+
+    def test_elif_without_if_is_an_error(self):
+        self.fails_at("elif True:\n    print(1)", "SyntaxError", 1, 1, "no matching 'if'")
+
+    def test_elif_after_else_is_an_error(self):
+        self.fails_at("if True:\n    print(1)\nelse:\n    print(2)\nelif True:\n    print(3)",
+                      "SyntaxError", 5, 1, "no matching 'if'")
+
+    def test_elif_needs_a_condition(self):
+        self.fails_at("if True:\n    print(1)\nelif:\n    print(2)", "SyntaxError", 3, 5,
+                      "expected a value")
+
+    def test_elif_function_must_return_on_every_path(self):
+        self.fails_at("fn f(n) -> int:\n    if n > 1:\n        return 1\n"
+                      "    elif n > 0:\n        return 2\nprint(f(1))",
+                      "TypeError", 1, 1, "can end without 'return'")
+
+    def test_elif_native_works(self):
+        if not HAS_LLVM:
+            self.skipTest("llvmlite is not installed")
+        source = "let x = 5\nif x < 3:\n    print(1)\nelif x < 9:\n    print(2)\nelse:\n    print(3)"
+        self.assertEqual(self.native(source), (["2"], None))
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

@@ -39,7 +39,7 @@ RAMEN: 12
 - A line continues only while a `(` or `[` is open. No trailing commas.
 - Variables: `let x = 1` (cannot change), `let mut x = 1` (then `x = 2`).
   Optional type: `let x: int = 1`.
-- `if cond:` / `else:`. For more branches, put an `if` inside the `else:`.
+- `if cond:` / `elif cond:` / `else:` (any number of `elif`, `else` is optional).
 - `while cond:` and `for item in list_or_string:`.
 - `fn name(a: int, b) -> int:` with `return value`. Types are optional.
 - `print(value)` takes exactly one value.
@@ -61,7 +61,7 @@ RAMEN: 12
 
 - Decimal literals (`1.5`)
 - `None`
-- `elif`, `break`, `continue`, `pass`, empty blocks
+- `break`, `continue`, `pass`, empty blocks
 - Single-quoted strings, f-strings
 - Methods such as `.append()`, dictionaries, tuples, classes
 - Changing one item: `items[0] = 5`
