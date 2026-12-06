@@ -548,5 +548,22 @@ class FeatureTests(ProgramHelpers):
                 self.native_refuses(f"print(7 {operator} 2)", 1, words)
 
 
+class BuiltinErrors(ProgramHelpers):
+    """The built-ins give exact errors; no Python exception is turned into a guess."""
+
+    def messages(self, code):
+        output, problem = self.run_both(self.write("b.rmn", code))
+        self.assertIsNone(problem)
+        return output
+
+    def test_overflow_and_nan_in_builtins(self):
+        calls = ("sum([9223372036854775807, 1])", "abs(-9223372036854775807 - 1)",
+                 'round(float("inf"))', 'round(float("nan"))')
+        template = "try:\n    print({})\nexcept e:\n    print(e.message[:16])"
+        code = "\n".join(template.format(call) for call in calls)
+        self.assertEqual(self.messages(code), ["integer overflow", "integer overflow",
+                                               "cannot round inf", "cannot round nan"])
+
+
 if __name__ == "__main__":
     unittest.main()
