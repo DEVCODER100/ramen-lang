@@ -211,6 +211,11 @@ class ImportTests(NativeHelpers):
                      "standard library, not yet supported")
         self.blocked("from math import sqrt\nfn f(x: float) -> float:\n    return sqrt(x)\n",
                      "standard library, not yet supported")
+        # a bare name from a from-import is the library, not a file-level variable
+        # (annotated code cannot even use the bare name: the checker says its type is unknown)
+        report = self.blocked("from math import pi\nfn f():\n    return pi\n",
+                              "standard library, not yet supported: `math.pi`")
+        self.assertNotIn("global", [reason.rule for reason in report.reasons])
 
     def test_other_standard_library_modules(self):
         self.blocked("import os\nfn f() -> None:\n    os.sleep(1)\n", "standard library "

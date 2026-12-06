@@ -362,6 +362,8 @@ class Walker:
             self.module_use(node, name)
         elif name in self.locals or name in self.program.functions:
             return
+        elif name in self.program.from_imports and name not in self.locals:
+            self.module_use(node, f"{self.program.from_imports[name]}.{name}")  # from math import pi
         elif name in self.program.python:
             self.add("python", node, f"`{name}` comes from Python (pyimport), which is not "
                                      "supported")

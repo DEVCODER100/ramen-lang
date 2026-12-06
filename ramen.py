@@ -4,6 +4,7 @@
     ramen run file.rmn [args]   run a program (bytecode VM; --tree = tree walker)
     ramen check file.rmn        find syntax and type errors without running
     ramen types file.rmn        show the type the checker found for every expression
+    ramen check file.rmn --native  list which functions a future compiler could handle
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
