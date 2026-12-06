@@ -43,16 +43,17 @@ RAMEN: 12
 - `while cond:` and `for item in list_or_string:`.
 - `fn name(a: int, b) -> int:` with `return value`. Types are optional.
 - `print(value)` takes exactly one value.
-- Values: whole numbers `0 1 2`, strings `"text"` (escapes `\n \" \\`),
+- Values: whole numbers `0 1 -2`, strings `"text"` (escapes `\n \" \\`),
   lists `[1, 2]`. Index from 0: `items[0]`.
 - Types: `int`, `str`, `bool`, `list`. A `bool` comes only from a comparison.
-- Operators: `+` (two ints, two strings or two lists), `*` (ints),
+- Operators: `+` (two ints, two strings or two lists), `-` and `*` (ints),
+  `-x` negates (`-2`, `5 - -3`),
   `== !=` (any), `< > <= >=` (two ints or two strings).
 - Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
 
 ## Does NOT exist
 
-- `-`, `/`, `%`, negative numbers, decimals
+- `/`, `%`, decimals
 - `True`, `False`, `None`, `and`, `or`, `not`
 - `elif`, `break`, `continue`, `pass`, empty blocks
 - Single-quoted strings, f-strings

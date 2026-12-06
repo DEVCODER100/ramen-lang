@@ -58,6 +58,30 @@ class FeatureTests(ProgramHelpers):
             self.skipTest("llvmlite is not installed")
         self.assertEqual(self.native("# hi\nprint(1) # there"), (["1"], None))
 
+    # ----- 2. subtraction and negative numbers -----
+
+    def test_subtraction_and_negatives(self):
+        self.prints("print(5 - 3)\nprint(-2)\nprint(3 - -2)\nprint(2 - 3)\nprint(-(1 + 2))",
+                    "2", "-2", "5", "-1", "-3")
+
+    def test_subtraction_order(self):
+        self.prints("print(10 - 3 - 2)\nprint(2 - 3 * 4)\nprint(-2 * 3)", "5", "-10", "-6")
+
+    def test_negative_variables_and_minus_assign(self):
+        self.prints("let x = 4\nlet mut y = -x\ny -= 1\nprint(y)\nprint(-y)", "-5", "5")
+
+    def test_subtracting_text_is_an_error(self):
+        self.fails_at('print(5 - "a")', "TypeError", 1, 9, "cannot")
+
+    def test_negating_text_is_an_error(self):
+        self.fails_at('let s = "a"\nprint(-s)', "TypeError", 2, 7, "")
+
+    def test_minus_needs_a_value(self):
+        self.fails_at("print(5 -)", "SyntaxError", 1, 10, "expected a value")
+
+    def test_minus_native_refused(self):
+        self.native_refuses("print(5 - 3)", 1, "subtraction")
+
 
 if __name__ == "__main__":
     unittest.main()

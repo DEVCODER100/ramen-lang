@@ -1,0 +1,12 @@
+# Subtraction and negative numbers
+let a = 10
+let b = 3
+print(a - b)
+print(b - a)
+print(-a)
+print(a - -b)
+
+let mut countdown = 3
+while countdown > 0:
+    print(countdown)
+    countdown -= 1

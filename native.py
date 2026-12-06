@@ -36,12 +36,37 @@ def refuse(line, what):
     raise NativeError(f"Line {line}: native compilation does not support {what}")
 
 
+# The only kinds of token native mode understands (RAMEN grew many more later)
+NATIVE_TOKENS = {"INDENT", "DEDENT", "NAME", "NUMBER", "EQUALS", "PLUS", "STAR",
+                 "LPAREN", "RPAREN", "COLON", "COMMA", "COMPARE", "ARROW", "IF",
+                 "ELIF", "ELSE", "WHILE", "FN", "RETURN", "FOR", "IN", "LET", "MUT",
+                 "STRING", "LBRACKET", "RBRACKET", "DOT", "IMPORT"}  # the last 5: refused below
+
+NICE_NAMES = {"MINUS": "subtraction and negative numbers", "SLASH": "division",
+              "DSLASH": "division", "PERCENT": "the % operator", "AUGMENT": "'+=' and friends",
+              "LBRACE": "dictionaries", "FSTRING": "f-strings", "AND": "'and'",
+              "OR": "'or'", "NOT": "'not'", "TRUE": "True and False",
+              "FALSE": "True and False", "NONE": "None", "CLASS": "classes",
+              "TRY": "try/except", "RAISE": "raise", "BREAK": "break",
+              "CONTINUE": "continue", "PASS": "pass", "MATCH": "match",
+              "ASSERT": "assert", "PYIMPORT": "pyimport", "FROM": "from-imports"}
+
+
+NOT_NATIVE = {"MINUS": "subtraction or negative numbers"}
+
+
 def scan(source):
     """Find unsupported features in the tokens, which all have line numbers."""
     tokens = lex(source)
     for position, (kind, text, line) in enumerate(tokens):
+        if kind not in NATIVE_TOKENS:
+            refuse(line, NICE_NAMES.get(kind, f"this syntax ({kind.lower()})"))
+        if kind == "NUMBER" and "." in text:
+            refuse(line, "decimal numbers")
         before = tokens[position - 1][0] if position else None
         after = tokens[position + 1][0] if position + 1 < len(tokens) else None
+        if kind in NOT_NATIVE:
+            refuse(line, NOT_NATIVE[kind])
         if kind == "STRING":
             refuse(line, "strings")
         if kind == "LBRACKET":
@@ -407,8 +432,20 @@ def to_llvm(tree, source):
     return str(build(tree, source).module)
 
 
+def refuse_labels(node):
+    """Tree shapes that the tokens alone do not give away."""
+    if isinstance(node, tuple) and node and isinstance(node[0], str):
+        if node[0] == "printn":
+            refuse(node[1], "print with several values")
+        if node[0] == "noval":
+            refuse(0, "a 'return' without a value")
+        for child in node[1:]:
+            refuse_labels(child)
+
+
 def build(tree, source):
     scan(source)
+    refuse_labels(tree)
     return Compiler(tree)
 
 
