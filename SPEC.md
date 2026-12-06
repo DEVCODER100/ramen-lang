@@ -486,10 +486,6 @@ are not part of the language contract and may change.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.
-- `print(xs, xs.pop())` prints different text on the two engines: the tree walker turns each argument
-  into text one at a time (so the first `xs` shows the list before the `pop`), the VM turns them
-  all into text after every argument has been evaluated. Do not change a value inside the
-  arguments of `print`.
 - `str({...})` and `str([...])` use Python-style single quotes.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
