@@ -19,7 +19,6 @@ from checker import RamenTypeError, check
 from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
-from stdlib import ExitProgram
 from values import (INT_MAX, INT_MIN, NONE, ClassDef, Err, ErrorValue, Function, Instance, Ok,
                     PyObject, Some, equal, has_type, show, type_name)
 
@@ -346,9 +345,6 @@ def iterate(items, line):
         return call_python_bridge(line, pyffi.iterate, items)
     raise RamenError(f"Line {line}: 'for' needs a list, string or dict, "
                      f"not {type_name(items)}")
-
-
-require_loopable = iterate
 
 
 def bind_loop(variables, names, item, line):

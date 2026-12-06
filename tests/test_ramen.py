@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-from ramen import run_file
 from repl import Session, needs_more
 from tests.helpers import ProgramHelpers
 

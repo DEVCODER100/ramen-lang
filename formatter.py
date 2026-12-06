@@ -11,7 +11,6 @@ Before it changes a file it checks that the new text means exactly the same
 (the same tokens). If not, the file is left alone.
 """
 
-import os
 import sys
 
 from lexer import lex, read_fstring, read_string

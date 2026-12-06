@@ -1,4 +1,4 @@
-# RAMEN v0.2
+# RAMEN v0.2.1
 
 A small programming language (`.rmn` files) with Python-like syntax and a few
 Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
@@ -171,8 +171,17 @@ Only install packages you trust: importing runs their code.
 - Native mode supports only integers, `if`, `while`, `for ... in range`,
   functions and `print`.
 
-**Security:** `pyimport` and `ramen install` run code you did not write, and
-RAMEN is not a sandbox. Do not run code or install packages you do not trust.
+## Security
+
+RAMEN is **not a sandbox**. These features can read and write your files, use the network and run
+any Python code with your permissions:
+
+- `pyimport` loads any Python library you have installed.
+- the `os` module (environment, files, commands).
+- `http.serve` opens a port on your computer, and `http` makes web requests.
+- `ramen install` downloads a package from GitHub, and `import` then runs its code.
+
+Only run RAMEN code, and only install packages, that you trust.
 
 ## Development
 

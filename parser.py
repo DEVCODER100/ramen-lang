@@ -36,10 +36,6 @@ from values import INT_MAX, INT_MIN, NONE
 #               | "[" expression "for" NAME "in" or ("if" or)? "]"
 #               | "{" (expression ":" expression ("," ...)*)? "}"
 
-OPERATORS = {"PLUS": "+", "MINUS": "-", "STAR": "*", "SLASH": "/",
-             "DSLASH": "//", "PERCENT": "%"}
-
-
 def number_node(text, line):
     """A whole number. One that does not fit in 64 bits becomes a 'bignum',
     which is an 'integer overflow' error when its line runs."""

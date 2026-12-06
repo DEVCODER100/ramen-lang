@@ -14,7 +14,7 @@ import time as python_time
 import urllib.error
 import urllib.request
 
-from values import INT_MAX, INT_MIN, NONE, ErrorValue, Ok, Err, Some, type_name
+from values import INT_MAX, INT_MIN, NONE, Some, type_name
 
 
 class StdlibError(Exception):

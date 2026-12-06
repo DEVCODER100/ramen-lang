@@ -26,7 +26,7 @@ from lexer import MAX_ERRORS, lex, lex_all
 from parser import parse, parse_all
 from stdlib import ExitProgram
 
-VERSION = "0.2.0"  # keep the same as in pyproject.toml
+VERSION = "0.2.1"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
          "ramen repl|test|fmt|install")
@@ -161,7 +161,6 @@ def run_file(path, command, mode="vm", args=None, dump=False):
         problem["fix"] = "Check the file name and that it is a UTF-8 text file."
         return problem
 
-    error = None
     try:
         tree = parse(lex(code))
         check(tree)

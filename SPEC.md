@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.2.0)
+# RAMEN language specification (v0.2.1)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -165,7 +165,93 @@ Output:
   syntax error) and no default values. A call with the wrong number of arguments is a type error (`check` finds it).
 - Calls may be nested at most 100 deep. A deeper call is a runtime error that `try` can catch.
 
-## 6. The error model
+## 6. Mutability
+
+- `let x = v` is frozen: through the name `x` you cannot change a list, dict or object (no
+  `x[i] = v`, `x.append(v)`, `x.field = v`) and you cannot give `x` a new value.
+  `let mut x = v` allows both. Trying is the runtime error `cannot change 'x'`.
+- Freezing belongs to the **name**, not to the value. Lists, dicts and objects are shared, not
+  copied: `let mut ys = xs` gives a second name for the same list.
+- A function parameter or loop variable is frozen as a name (`n = 3` is an error), but the
+  function can still change the contents of the list it was given, through that parameter.
+  This is how the implementation works today (see Known gaps).
+- `s[i]` on a string is read-only. Strings, numbers, `bool` and `None` never change; only
+  lists, dicts and objects do.
+
+```ramen
+let mut xs = [1]
+let mut ys = xs
+ys.append(2)
+print(xs)
+let frozen = [1]
+try:
+    frozen.append(2)
+except e:
+    print(e.message[:22])
+```
+
+Output:
+
+```text
+[1, 2]
+cannot change 'frozen'
+```
+
+## 7. Classes and Option / Result
+
+- A class has fields (`let name = value`) and methods (`fn name(self, ...)`). `Name(args)`
+  makes an object and runs `init` if there is one. `class B(A):` inherits fields and methods;
+  a method of `B` replaces the one of `A` with the same name.
+- `type(x)` gives the class name. Objects are equal only when they are the same object.
+- `Some(x)` and `None` make an `Option`. `Ok(x)` and `Err(e)` make a `Result`. `Error(m)` makes
+  an error value with a `message`. `match` takes them apart with `case Some(n):`, `case None:`,
+  `case Ok(v):`, `case Err(e):`.
+- `type(None)` is `Option`, the same as for `Some(x)`.
+
+```ramen
+class Animal:
+    let legs = 4
+    fn init(self, name):
+        self.name = name
+    fn speak(self):
+        return self.name + " ..."
+class Dog(Animal):
+    fn speak(self):
+        return self.name + " woof"
+let d = Dog("Rex")
+print(d.speak(), d.legs, type(d))
+match Some(3):
+    case Some(n):
+        print("some", n)
+    case None:
+        print("none")
+print(Ok(2), Err("bad"), Error("m").message)
+```
+
+Output:
+
+```text
+Rex woof 4 Dog
+some 3
+Ok(2) Err('bad') m
+```
+
+## 8. Modules
+
+- `import name` runs `name.rmn` once (a second `import` reuses it) and gives its names as
+  `name.f`. `from name import f, g` copies those names. Two files that import each other
+  are an error.
+- Search order for `name.rmn`, first match wins: (1) the folder of the file that imports,
+  then its `lib/`; (2) for each of the starting file's folder, the current folder and the
+  RAMEN folder: `lib/`, `packages/`, and every `packages/<package>/` with its `lib/`.
+- Files are searched **before** the built-in library (`io math random time json os sys http`),
+  so a file called `math.rmn` hides the built-in `math`.
+- `import` is only allowed at the top level of a file, not inside a block.
+- `pyimport name` loads any Python library. Its values are converted when they are numbers,
+  strings, lists and dicts; anything else is a wrapped Python object. Python code is **not
+  sandboxed**.
+
+## 9. The error model
 
 There are three stages, and each has a type name in the message and in `--json`.
 
@@ -189,6 +275,12 @@ There are three stages, and each has a type name in the message and in `--json`.
   that turns it into a RAMEN error.
 - Library failures are reported as `RuntimeError: <name> failed: <reason>`.
 - The exit code is 0 for success, 1 for any error.
+- Text format, printed to stderr: `<Type>: <message>`, then `  --> file, line L, column C`,
+  the source line with a `^` under the column, and `Fix: <hint>`. Errors inside functions
+  also print a stack trace.
+- `--json` format: `run --json` prints (also to stderr) one object with `type`, `line`, `column`, `message`,
+  `fix`, `file`, `trace` and `function`. `check --json` prints
+  `{"ok": bool, "file": ..., "errors": [that object, ...]}`.
 
 ```ramen
 try:
@@ -208,7 +300,7 @@ caught: integer overflow
 caught: index 5 is out of range (length is 1)
 ```
 
-## 7. Missing values: `get`, `try_get`, `Option`
+## 10. Missing values: `get`, `try_get`, `Option`
 
 - `d[key]` and `items[i]` are errors when the key or index does not exist.
 - `d.get(key)` gives the value, or `None` when the key is missing. `d.get(key, default)`
@@ -230,7 +322,31 @@ Output:
 Some(1) None None
 ```
 
-## 8. Backends
+## 11. Limits
+
+| Limit | Value | When it is hit |
+|---|---|---|
+| Call depth | 100 nested calls | runtime error, catchable |
+| `range(...)` | at most 1,000,000 numbers | runtime error `range is too big` |
+| Result of `+` and `*` on strings or lists | at most 10,000,000 items | runtime error `the result is too big` |
+| Integers | 64-bit signed | `integer overflow` (section 1) |
+| Errors listed by `check` | at most 20 | the rest are not shown |
+
+```ramen
+try:
+    for i in range(1000001):
+        pass
+except e:
+    print(e.message)
+```
+
+Output:
+
+```text
+range is too big (limit 1000000)
+```
+
+## 12. Backends
 
 - The tree walker (`--tree`) and the bytecode VM (default) must give **identical output and
   identical errors** (same message, line and column) for every program. The test suite runs
@@ -240,7 +356,7 @@ Some(1) None None
   it follows the integer rule: overflow stops the program. Its other rules are not checked
   against this file yet.
 
-## 9. Decisions
+## 13. Decisions
 
 Small questions that were open, and what v0.2.0 decided. Each can be revisited in a later
 version; until then these are the rules.
@@ -254,7 +370,25 @@ version; until then these are the rules.
 | `//` and `%` on negative numbers | **Floor**, like Python. | Chosen by the language author on 2026-12-06. |
 | Block scope for `let` | **None.** Names live until the end of the function or file. | It is how the implementation works today; documented, not endorsed. |
 
-## 10. Known gaps
+## 14. PLANNED, not implemented yet: strict (annotated) code
+
+**Nothing in this section is true today.** It is the design for a later version, so that
+the checker and the compiler can follow one set of rules. v0.2.x runs all code the flexible way.
+
+- A function is **annotated** when every parameter and its return type are written with types.
+  Everything else is untyped and stays as flexible as today.
+- Inside annotated code, a type the checker does not know is an **error**, not "allowed".
+- Inside annotated code, `and`, `or`, `not` and the conditions of `if` and `while` must be
+  `bool`. The truthiness rules of section 2 apply to untyped code only.
+- Inside annotated code, `dict.get(key)` returns an `Option` (`Some(v)` or `None`) instead of
+  the value or `None`.
+- Values that come from `pyimport` can never be used in annotated code and can never be
+  compiled.
+- Functions as values, keyword arguments and default arguments are postponed until after
+  the compiler exists.
+- Annotated functions that use only the core features may later be compiled to native code.
+
+## 15. Known gaps
 
 These are bugs or surprises that are written down so that nobody is confused by them. They
 are not part of the language contract and may change.
@@ -263,3 +397,13 @@ are not part of the language contract and may change.
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.
 - `str({...})` and `str([...])` use Python-style single quotes.
+- The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
+  knows the target is a list. With an untyped parameter it is not found, and the value is
+  `None` at run time.
+- The `let` rule for changing list items and dict entries is checked only at run time.
+  `check` accepts `let xs = [1]` followed by `xs[0] = 5`.
+- A function can change a frozen list that is passed to it, because freezing belongs to the
+  name (section 6).
+- `check` does not look inside imported files. Their errors appear when `run` loads them.
+- `native.py` uses its own wording for overflow ("the number is too big for native mode")
+  instead of `integer overflow`.
