@@ -178,8 +178,19 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtree.py)
+
+
 def type_of(node, env, signatures):
-    """Work out the type of an expression without running it."""
+    """Work out the type of an expression without running it. When a TypedTree is being
+    filled, the answer is also recorded (only inside annotated functions)."""
+    result = find_type(node, env, signatures)
+    if TYPED is not None:
+        TYPED.record(node, result)
+    return result
+
+
+def find_type(node, env, signatures):
     label, *children = node
 
     if label.startswith("string "):
@@ -219,6 +230,8 @@ def type_of(node, env, signatures):
             fail(line, f"cannot loop over type {items_type}")
         scope = dict(env)
         scope[name] = "int" if items[0] == "call range" else element_of(items_type)
+        if TYPED:
+            TYPED.variable(name, line, scope[name], "comprehension")
         if condition is not None:
             type_of(condition, scope, signatures)
         return make_type("list", type_of(element, scope, signatures))
@@ -586,6 +599,28 @@ def check_assignable(node, wanted, got, line, env, signatures, problem, who):
         check_literal(node, wanted, who, line, env, signatures)
     elif not compatible(wanted, got, signatures):
         fail(line, problem)
+    if TYPED and wanted and node[0] in ("list", "dict") and head(wanted) == node[0] \
+            and arguments_of(wanted):
+        refine_literal(node, wanted)  # [] written where a list[int] is declared is list[int]
+
+
+def refine_literal(node, wanted):
+    """Give a list or dict literal (and the ones inside it) the type it was declared as,
+    but only where it was not already known better, e.g. [] or [[], [1]]."""
+    if TYPED.type_of(node) not in (None, "list", "dict") and not (
+            head(TYPED.type_of(node)) == node[0] and "any" in arguments_of(
+                TYPED.type_of(node))):
+        return
+    TYPED.refine(node, wanted)
+    inside = arguments_of(wanted)
+    if node[0] == "list":
+        pairs = [(item, inside[0]) for item in node[1:]]
+    else:
+        pairs = [(part, inside[number]) for pair in node[2:]
+                 for number, part in ((0, pair[1]), (1, pair[2]))]
+    for item, inner in pairs:
+        if item[0] in ("list", "dict") and head(inner) == item[0] and arguments_of(inner):
+            refine_literal(item, inner)
 
 
 def pattern_types(pattern, subject):
@@ -622,7 +657,9 @@ def check_statement(statement, env, signatures, return_type):
         type_of(children[0], env, signatures)
 
     elif label == "do expr":
-        check_method_call(children[0], env, signatures, as_value=False)
+        result = check_method_call(children[0], env, signatures, as_value=False)
+        if TYPED is not None:
+            TYPED.record(children[0], result)
 
     elif label in ("pass", "break", "continue"):
         pass
@@ -659,6 +696,9 @@ def check_statement(statement, env, signatures, return_type):
             body_env[names] = "int"
         else:
             body_env[names] = element_of(items_type)
+        if TYPED:
+            for name in names.split(","):
+                TYPED.variable(name, line, body_env[name], "for")
         check_block(body, body_env, signatures, return_type)
         merge(env, dict(env), body_env)
 
@@ -671,10 +711,15 @@ def check_statement(statement, env, signatures, return_type):
         check_type_name(wanted, line, signatures)
         scope = dict(env)  # a function can read file-level variables
         scope.update(parameters)
-        check_block(body, scope, signatures, wanted)
-        if wanted and not always_returns(body):
-            fail(line, f"{name!r} promises to return {wanted}, "
-                       "but can end without 'return'")
+        before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
+        try:
+            check_block(body, scope, signatures, wanted)
+            if wanted and not always_returns(body):
+                fail(line, f"{name!r} promises to return {wanted}, "
+                           "but can end without 'return'")
+        finally:
+            if TYPED:
+                TYPED.end_function(before)
 
     elif label.startswith("class "):
         check_class(label.split()[1], children, env, signatures)
@@ -724,6 +769,8 @@ def check_statement(statement, env, signatures, return_type):
         if handler:
             if handler[0]:
                 handler_env[handler[0]] = "Error"
+                if TYPED:
+                    TYPED.variable(handler[0], line, "Error", "except")
             check_block(handler[1], handler_env, signatures, return_type)
         merge(env, try_env, handler_env)
         if final:
@@ -753,6 +800,9 @@ def check_statement(statement, env, signatures, return_type):
             for name in pattern_names(pattern):
                 case_env[name] = None
             case_env.update(pattern_types(pattern, subject))
+            if TYPED:
+                for name in pattern_names(pattern):
+                    TYPED.variable(name, line, case_env[name], "case")
             if guard is not None:
                 type_of(guard, case_env, signatures)
             check_block(block, case_env, signatures, return_type)
@@ -781,6 +831,9 @@ def check_statement(statement, env, signatures, return_type):
                 env[name] = bare(got)  # a changeable value may hold anything later
             else:
                 env[name] = got
+            if TYPED:
+                TYPED.variable(name, line, env[name],
+                               "let mut" if keyword == "letmut" else "let")
 
 
 def check_class(name, children, env, signatures):
@@ -800,10 +853,19 @@ def check_class(name, children, env, signatures):
             scope = dict(env)
             scope.update(parameters)
             scope["self"] = name
-            check_block(body, scope, signatures, wanted)
-            if wanted and not always_returns(body):
-                fail(fn_line, f"{method!r} promises to return {wanted}, "
-                              "but can end without 'return'")
+            before = None
+            if TYPED:  # 'self' is the class; the other parameters must be written
+                before = TYPED.begin_function(f"{name}.{method}", fn_line,
+                                              [("self", name)] + parameters[1:], wanted,
+                                              body, owner=name)
+            try:
+                check_block(body, scope, signatures, wanted)
+                if wanted and not always_returns(body):
+                    fail(fn_line, f"{method!r} promises to return {wanted}, "
+                                  "but can end without 'return'")
+            finally:
+                if TYPED:
+                    TYPED.end_function(before)
         else:
             node, field_line, declared = member[1:]
             check_type_name(declared, field_line, signatures)
@@ -859,12 +921,12 @@ def collect(tree, signatures):
             signatures[name] = info
 
 
-def check_all(tree):
+def check_all(tree, typed=None):
     """Like check(), but return EVERY type error (a list, empty if none)."""
     global FOUND
     FOUND = []
     try:
-        check(tree)
+        check(tree, typed=typed)
         return FOUND
     except RamenTypeError as error:  # the first pass over functions and classes
         return FOUND + [error]
@@ -872,9 +934,15 @@ def check_all(tree):
         FOUND = None
 
 
-def check(tree, env=None, signatures=None):
-    """Check a program. The REPL passes in what it already knows."""
+def check(tree, env=None, signatures=None, typed=None):
+    """Check a program. The REPL passes in what it already knows. Pass a TypedTree as
+    'typed' to have the types of annotated functions recorded into it."""
+    global TYPED
     env = {} if env is None else env
     signatures = {} if signatures is None else signatures
-    collect(tree, signatures)
-    check_block(tree, env, signatures, None)
+    saved, TYPED = TYPED, typed
+    try:
+        collect(tree, signatures)
+        check_block(tree, env, signatures, None)
+    finally:
+        TYPED = saved
