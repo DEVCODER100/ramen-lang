@@ -1,13 +1,14 @@
 """`-> None`: the explicit 'returns nothing' type, and what "annotated" means (Part 2d, prep B)."""
 
+import importlib.util
 import unittest
 
-from checker import check_all
+from checker import check, check_all
+from ramen import run_file
 from lexer import lex
 from parser import parse
 from tests.helpers import ProgramHelpers
 from typedtree import TypedTree
-from checker import check
 
 
 def annotated_names(source):
@@ -67,6 +68,14 @@ class NoneReturnTests(ProgramHelpers):
                   "fn e():\n    return\n"
                   "fn f(x: int) -> int:\n    return x\n")
         self.assertEqual(annotated_names(source), ["a", "d", "f"])
+
+    def test_native_mode_refuses_it_clearly(self):
+        if importlib.util.find_spec("llvmlite") is None:
+            self.skipTest("llvmlite is not installed")
+        path = self.write("main.rmn", "fn f(n: int) -> None:\n    print(n)\nf(1)")
+        problem = run_file(path, "run", mode="native")
+        self.assertEqual(problem["type"], "NativeError")
+        self.assertIn("does not support", problem["message"])
 
 
 if __name__ == "__main__":
