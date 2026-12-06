@@ -15,7 +15,8 @@ import methods
 import pyffi
 import stdlib
 import values as v
-from checker import RamenTypeError, check
+import runtime_types
+from checker import DEEP_LETS, STRICT_GETS, RamenTypeError, check
 from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
@@ -86,6 +87,7 @@ current = new_module(".")  # the file whose code is running now
 loaded = {}  # path -> module, so each file runs only once
 loading = set()  # paths being loaded right now (to catch circles)
 call_stack = []  # names of the functions being run, for stack traces
+in_strict = False  # is the code running right now inside an annotated function?
 handling = []  # errors being handled by an 'except' (for a bare 'raise')
 entry_folder = "."
 depth = 0
@@ -578,9 +580,16 @@ def require(value, wanted, line, what):
     """Make sure a value really has the type that was written.
     Only the first word is checked at run time: list[int] is checked as list."""
     wanted = wanted.split("[")[0] if wanted else wanted
-    if wanted and not has_type(value, wanted):
+    if wanted and wanted != "None" and not has_type(value, wanted):
         shown = type_name(value) if value is not None else "no value"
         raise RamenError(f"Line {line}: {what} must be {wanted}, but got {shown}")
+
+
+def require_inside(value, wanted, line, what):
+    """Like require, but also looks inside lists, dicts, Some, Ok and Err."""
+    problem = runtime_types.mismatch(value, wanted)
+    if problem:
+        raise RamenError(f"Line {line}: {what} must be {wanted}, but {problem}")
 
 
 # ----- Python modules the old way: 'import py math' -----
@@ -867,7 +876,7 @@ def note_frame(error, name, caller_module, line, caller):
 
 def invoke(function, args, line):
     """Call a RAMEN function: check, run the body, give back what it returns."""
-    global current, depth
+    global current, depth, in_strict
     parameters = function.params
     shown = function.display
     if len(args) != len(parameters):
@@ -883,8 +892,14 @@ def invoke(function, args, line):
     for (parameter, wanted), value in zip(parameters, args):
         require(value, wanted, line, f"{parameter!r}")
         local_variables[parameter] = (value, BORROWED, None)
+    if function.deep and not in_strict:
+        # loose code calls annotated code: look inside the lists and dicts it passes
+        for (parameter, wanted), value in zip(parameters, args):
+            if wanted and "[" in wanted:
+                require_inside(value, wanted, line, f"{parameter!r}")
 
     previous = current
+    previous_strict, in_strict = in_strict, function.strict
     caller = call_stack[-1] if call_stack else "<program>"
     current = function.home
     call_stack.append(shown)
@@ -898,6 +913,7 @@ def invoke(function, args, line):
         raise
     finally:
         current = previous
+        in_strict = previous_strict
         depth -= 1
         call_stack.pop()
 
@@ -909,13 +925,16 @@ def call_native(module, module_name, member, args, line):
     function = module["members"].get(member)
     if function is None or not callable(function):
         raise RamenError(f"Line {line}: {module_name!r} has no function {member!r}")
+    problem = stdlib.arity_problem(function, len(args))
+    if problem:
+        raise RamenError(f"Line {line}: {name} failed: {problem}")
     try:
         return function(*args)
     except stdlib.StdlibError as error:
         raise RamenError(f"Line {line}: {name} failed: {error}") from None
-    except (OSError, ValueError, TypeError, OverflowError) as error:
+    except OSError as error:  # the file, folder or network said no
         raise RamenError(f"Line {line}: {name} failed: "
-                         f"{getattr(error, 'strerror', None) or error}") from None
+                         f"{error.strerror or error}") from None
 
 
 def call_named(name, args, line):
@@ -1145,6 +1164,8 @@ def evaluate_method_call(node, variables):
     _, target_node, name, line, *argument_nodes = node
     target = evaluate(target_node, variables)
     args = [evaluate(argument, variables) for argument in argument_nodes]
+    if id(node) in STRICT_GETS:  # d.get(k) in annotated code gives an Option
+        name = "try_get"
     return call_method(target, name, args, line, variables, root_name(target_node))
 
 
@@ -1279,6 +1300,8 @@ def execute(statement, variables):
         else:
             line, declared = children[1], children[2]
             require(value, declared, line, f"{name!r}")
+            if id(statement) in DEEP_LETS:
+                require_inside(value, declared, line, f"{name!r}")
             value = bind_value(name, value, keyword == "letmut", line)
             variables[name] = (value, keyword == "letmut", declared)
 

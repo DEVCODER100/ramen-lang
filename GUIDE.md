@@ -23,7 +23,7 @@ The full rules are in [SPEC.md](SPEC.md). This page is the short version for wri
 ## Example
 
 ```ramen
-fn total(numbers: list) -> int:
+fn total(numbers: list[int]) -> int:
     let mut result = 0
     for n in numbers:
         result = result + n
@@ -53,7 +53,7 @@ match stock.try_get("pears"):
     case _:
         print("no pears")
 
-fn safe_div(a: int, b: int) -> Result:
+fn safe_div(a: int, b: int) -> Result[int, str]:
     try:
         return Ok(a // b)
     except e:
@@ -83,6 +83,9 @@ Ok(12) True
   `break` and `continue` work only inside a loop. `pass` is an empty statement.
 - `fn name(a: int, b) -> int:` with `return value` (or a bare `return`).
   Types are optional. Functions go at the top level of a file (or in a class).
+  A function that returns nothing is written `fn main() -> None:`. It cannot `return` a
+  value, and its call cannot be used as a value. A function is **annotated** (checked
+  strictly later on) only when every parameter has a type and it has a `->` return type.
 - `print(a, b)` prints its values separated by a space.
 - Values: `1`, `2.5`, `"text"` or `'text'` (escapes `\n \t \" \' \\`), `True`,
   `False`, `None`, lists `[1, 2]`, dicts `{"a": 1}`, f-strings `f"x = {x + 1}"`
@@ -173,6 +176,40 @@ import py math            # the old way: only a short allow list
 - Python is limited by `import py` to `math.isqrt`, `math.gcd`, `math.lcm`,
   `math.factorial` (up to 20, because 21! overflows), `json.dumps`, `json.loads`.
 
+## Strict mode
+
+A function is **annotated** when every parameter has a type **and** it has a `->` return type
+(`-> None` if it returns nothing). Annotated functions are checked as strictly as Rust;
+functions without `->` stay loose, like Python. Both can live in the same file.
+
+```text
+fn describe(scores: dict[str, int], name: str) -> str:
+    match scores.get(name):          # get gives an Option here
+        case Some(points):
+            return name + " has " + str(points)
+        case None:
+            return name + " is not playing"
+```
+
+Inside an annotated function:
+
+- **Every expression has a known type.** `let x = untyped()` is an error. To bring in a value
+  of unknown type, write the type: `let n: int = untyped()`. It is checked when it runs.
+  Write full types: `list[int]`, not `list`; not `any`.
+- **Conditions are `bool`.** `if n:` is an error; write `if n != 0:`. The same for `while`,
+  `and`, `or`, `not`.
+- **`d.get(k)` gives an `Option[V]`** (use `match` or `unwrap_or`); `d.get(k, 0)` gives the value.
+- **No `pyimport` values.** Use them from a loose function.
+- A call from loose code into an annotated function checks the arguments, **inside the lists
+  and dicts too**, so a wrong value cannot sneak into strict code.
+
+A class method is annotated the same way (`fn bump(self, by: int) -> int`). Write
+`fn init(self, xs: list[int]) -> None` if you want the list a caller passes to be checked
+inside; the type of a field comes from what `init` assigns to it.
+
+The errors say what to write. `ramen check file.rmn --json` lists them. See
+`examples/strict.rmn` for a small program that uses all of this.
+
 ## Seeing the types
 
 `ramen types file.rmn` shows what the checker knows about each **annotated** function
@@ -189,7 +226,7 @@ fn add(x: int, xs: list[int]) -> int   (line 1)
     xs[0] : int
 ```
 
-- `?` means the checker could not tell the type (for example `d.get(k)`).
+- `?` means the checker could not tell the type (only a bare `return` is left in strict code).
 - Functions without full annotations are not listed.
 - `--json` prints the same as one JSON object (`null` instead of `?`).
 - It never runs the program. If the program has errors, it shows them like `check`.

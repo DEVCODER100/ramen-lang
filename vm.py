@@ -100,9 +100,11 @@ def execute(code, variables, return_type=None):
                             variables[names] = (item, BORROWED, None)
 
                 elif op == "DECLARE":
-                    name, mutable, declared = arg
+                    name, mutable, declared, inside = arg
                     value = pop()
                     base.require(value, declared, line, f"{name!r}")
+                    if inside:
+                        base.require_inside(value, declared, line, f"{name!r}")
                     value = base.bind_value(name, value, mutable, line)
                     variables[name] = (value, mutable, declared)
 

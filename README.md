@@ -64,7 +64,7 @@ class Task:
         self.title = title
         self.done = False
 
-fn find(tasks: list, title: str) -> Option:
+fn find(tasks: list[Task], title: str) -> Option[int]:
     for i, task in enumerate(tasks):
         if task.title == title:
             return Some(i)
@@ -87,6 +87,11 @@ Types: `int float str bool list dict Option Result` and class names, with
 contents where you want them (`list[int]`, `dict[str, int]`, `Option[int]`). The
 checker runs before your program and reports mistakes; where it cannot tell,
 the check happens while running.
+
+**Strict mode.** A function with every parameter typed and a `->` return type (`-> None`
+if it returns nothing) is checked like Rust: every type known, `bool` conditions,
+`dict.get` gives an `Option`, no `pyimport` values. Functions without `->` stay
+loose. See `examples/strict.rmn` and the "Strict mode" part of GUIDE.md.
 
 **Numbers.** `int` is 64-bit (overflow is an error). `/` gives a float, `//`
 and `%` round down. `1 == 1.0` is `True`.

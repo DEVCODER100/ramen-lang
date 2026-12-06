@@ -11,6 +11,8 @@ import re
 from functools import lru_cache
 
 import methods
+import stdtypes
+import typedtree
 from values import NONE
 
 COMPARE = ("==", "!=", "<", ">", "<=", ">=")
@@ -39,6 +41,7 @@ class ClassInfo:
         self.name = name
         self.base = base  # a class name, or None
         self.fields = {}  # name -> declared type
+        self.inferred = {}  # name -> type found from what init assigns (annotated code only)
         self.methods = {}  # name -> (parameters without self, return type)
 
 
@@ -165,7 +168,7 @@ def same_type(first, second, signatures):
 def check_type_name(name, line, signatures):
     """Every name inside a written type must be a type. A dict key must be
     something that can be a key."""
-    if not name:
+    if not name or name == "None":  # '-> None': the function gives back nothing
         return
     kind, inside = split_type(name)
     if not known_type(kind, signatures) and not signatures.get("\0imports"):
@@ -178,16 +181,111 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+ENFORCE = True  # the strict rules for annotated code (tests switch it off to look at inference)
+CURRENT = [None]  # the statement being checked, for its line number
+PYTHON = set()  # names made by pyimport / import py in the file being checked
+IN_FUNCTION = False  # True inside any function or method
+STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
+DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
+STRICT = False  # True while the body of an annotated function is being checked
+FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
+UNKNOWN_OK = {}  # id -> node whose unknown type is fine (a typed let vouches for it)
+NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
 TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtree.py)
 
 
 def type_of(node, env, signatures):
     """Work out the type of an expression without running it. When a TypedTree is being
     filled, the answer is also recorded (only inside annotated functions)."""
+    if STRICT and PYTHON and node[0].startswith(("name ", "call ")):
+        root = node[0].split()[1].split(".")[0]
+        if root in PYTHON:
+            fail(position(node) or position(CURRENT[0]),
+                 f"`{root}` comes from pyimport (Python), so it cannot be used in annotated "
+                 "code; put this code in a function without a '->' return type")
     result = find_type(node, env, signatures)
+    if result == "None" and id(node) not in NOTHING_OK:
+        label = node[0]
+        line, name = (node[3], node[2]) if label == "mcall" else (node[1], label.split()[1])
+        fail(line, f"{name!r} returns nothing (it is declared '-> None'), so its "
+                   "result cannot be used as a value")
+    if STRICT and ENFORCE and unknown(result) and id(node) not in NOTHING_OK             and id(node) not in UNKNOWN_OK and not exempt(node):
+        fail(position(node) or position(CURRENT[0]), unknown_message(node, result, signatures))
     if TYPED is not None:
         TYPED.record(node, result)
     return result
+
+
+def position(node):
+    """The line (with its column) that a node carries, or the first one found inside it."""
+    found = None
+    for child in node[1:]:
+        if isinstance(child, int) and not isinstance(child, bool):
+            found = child
+    if found is not None:
+        return found
+    for child in node[1:]:
+        if isinstance(child, tuple) and child and isinstance(child[0], str):
+            found = position(child)
+            if found is not None:
+                return found
+    return None
+
+
+def need_bool(kind, node, what):
+    """Annotated code has no 'truthiness': conditions and and/or/not take a bool."""
+    if STRICT and kind is not None and kind != "bool":
+        fail(position(node) or position(CURRENT[0]), f"{what} must be a bool, not {kind}; "
+                             "write a comparison, such as `x != 0` or `len(xs) > 0`")
+
+
+@lru_cache(maxsize=None)
+def unknown(kind):
+    """Is this type unknown, or a container whose contents are unknown (list, dict[str, any])?"""
+    if kind is None or kind == "any":
+        return True
+    name, inside = split_type(kind)
+    if name in ("list", "dict", "Option", "Result") and not inside:
+        return True
+    return any(unknown(part) for part in inside)
+
+
+def exempt(node):
+    """Expressions that may be unknown on their own, because the place they stand in says
+    what they are: a bare 'return', None, [] and {}, and Some(x), Ok(x), Err(x)."""
+    label = node[0]
+    if label in ("noval", "call Some", "call Ok", "call Err"):
+        return True
+    if label == "const":
+        return node[1] is NONE
+    return label == "list" and len(node) == 1 or label == "dict" and len(node) == 2
+
+
+def check_written(written, who, line):
+    """In annotated code a written type must say everything: not list but list[int]."""
+    if STRICT and ENFORCE and written and written != "None" and unknown(written):
+        example = {"list": "list[int]", "dict": "dict[str, int]", "Option": "Option[int]",
+                   "Result": "Result[int, str]"}.get(head(written), "a full type")
+        fail(line, f"{who} has the type {written}, which does not say what is inside; "
+                   f"write the full type, for example {example}")
+
+
+def unknown_message(node, kind, signatures):
+    text = typedtree.show_expression(node)
+    label = node[0]
+    known = f"has the type {kind}, which does not say what is inside" if kind else None
+    if label.startswith("call ") and kind is None and isinstance(
+            signatures.get(label.split()[1]), tuple):
+        return (f"its type is unknown: `{text}` calls an untyped function; "
+                f"write the call in a typed let, for example `let result: int = {text}`")
+    if label.startswith("name "):
+        return (f"its type is unknown: the type of `{text}` is not known here; "
+                f"add a type to `let {text}`")
+    if label == "attr":
+        return (f"its type is unknown: field `{text}` has no known type; assign it a typed "
+                "value in `init`, or write the field with a type")
+    return (f"its type is unknown: `{text}` " + (known or "has no known type")
+            + "; write the type you expect in a typed let")
 
 
 def find_type(node, env, signatures):
@@ -239,10 +337,13 @@ def find_type(node, env, signatures):
     if label in ("and", "or"):
         left = type_of(children[0], env, signatures)
         right = type_of(children[1], env, signatures)
+        need_bool(left, children[0], f"the left side of '{label}'")
+        need_bool(right, children[1], f"the right side of '{label}'")
         return left if left == right else None
 
     if label == "not":
-        type_of(children[0], env, signatures)
+        inner = type_of(children[0], env, signatures)
+        need_bool(inner, children[0], "the operand of 'not'")
         return "bool"
 
     if label == "neg":
@@ -287,6 +388,10 @@ def find_type(node, env, signatures):
         for owner in ancestors(target, signatures):
             if name in signatures[owner].fields:
                 return signatures[owner].fields[name]
+        if STRICT:  # a field with no written type: what init gives it
+            for owner in ancestors(target, signatures):
+                if name in signatures[owner].inferred:
+                    return signatures[owner].inferred[name]
         return None
 
     if label == "mcall":
@@ -302,7 +407,12 @@ def find_type(node, env, signatures):
     if kind == "float":
         return "float"
     if kind == "name":
-        return env.get(name)
+        found = env.get(name)
+        if found is None and "." in name:  # math.pi
+            module, member = name.split(".", 1)
+            if STRICT and module in signatures.get("\0stdlib", ()):
+                return stdtypes.value_type(module, member)
+        return found
     return check_call(name, children[0], children[1:], env, signatures)
 
 
@@ -330,11 +440,16 @@ def check_method_call(node, env, signatures, as_value=True):
                 fail(line, f"{target}.{name} needs {want} for argument {number}, "
                            f"but got {got}")
         result = fill_in(returns, letters)
-        # d.get(k) may be None, so it has no type until strict mode (Part 2d) makes it an
-        # Option. With a default it is the contents type, if the default fits.
+        # d.get(k) is the value or None, so loose code gives it no type. Annotated code gets
+        # an Option (the engines run it as try_get). With a default it is the contents type,
+        # if the default fits.
         if name == "get":
-            result = letters.get("V") if len(types) == 2 and compatible(
-                letters.get("V"), types[1], signatures) else None
+            if STRICT and len(types) == 1:
+                STRICT_GETS[id(node)] = node
+                result = fill_in("Option[V]", letters)
+            else:
+                result = letters.get("V") if len(types) == 2 and compatible(
+                    letters.get("V"), types[1], signatures) else None
         if name == "unwrap_or" and not compatible(result, types[0], signatures):
             result = None  # the default is not the contents type: the answer could be either
         return result
@@ -472,6 +587,8 @@ def check_call(name, line, arguments, env, signatures):
             return "Result[float, str]"
         if name == "sorted" and len(types) == 1 and head(types[0]) == "list":
             return types[0]
+        if name in ("abs", "round", "sum", "min", "max"):
+            return number_builtin(name, types) if STRICT else None  # loose code is unchanged
         return BUILTIN_RETURNS[name]
 
     info = signatures.get(name)
@@ -481,11 +598,44 @@ def check_call(name, line, arguments, env, signatures):
         return name
 
     if info is None:
-        return None  # the interpreter reports missing functions
+        return standard_call(name, types, signatures)  # or None: the interpreter reports it
 
     parameters, return_type = info
     check_arguments(name, parameters, types, line, signatures)
     return return_type
+
+
+def number_builtin(name, types):
+    """abs, round, sum, min and max, when the argument types make the answer certain.
+    sum of a list[float] stays unknown: sum([]) is the int 0, not a float."""
+    first = types[0] if types else None
+    if name == "abs":
+        return first if len(types) == 1 and first in NUMBERS else None
+    if name == "round":
+        if len(types) == 1 and first in NUMBERS:
+            return "int"
+        return first if len(types) == 2 and first in NUMBERS and types[1] == "int" else None
+    if name == "sum":
+        return "int" if len(types) == 1 and first == "list[int]" else None
+    if len(types) == 1 and head(first) == "list":  # min or max
+        inside = element_of(first)
+        return inside if inside in ("int", "float", "str") else None
+    if len(types) >= 2 and first in ("int", "float", "str") and set(types) == {first}:
+        return first
+    return None
+
+
+def standard_call(name, types, signatures):
+    """The type of math.sqrt(x), or of sqrt(x) after 'from math import sqrt'."""
+    if not STRICT:  # loose code does not learn library types
+        return None
+    if "." in name:
+        module, member = name.split(".", 1)
+        if module in signatures.get("\0stdlib", ()):
+            return stdtypes.return_type(module, member, types)
+        return None
+    found = signatures.get("\0from", {}).get(name)
+    return stdtypes.return_type(*found, types) if found else None
 
 
 FOUND = None  # a list while check_all() runs: mistakes are noted, not raised
@@ -493,6 +643,7 @@ FOUND = None  # a list while check_all() runs: mistakes are noted, not raised
 
 def check_block(block, env, signatures, return_type):
     for statement in block[1:]:
+        CURRENT[0] = statement
         try:
             check_statement(statement, env, signatures, return_type)
         except RamenTypeError as error:
@@ -641,6 +792,7 @@ def pattern_types(pattern, subject):
 
 
 def check_statement(statement, env, signatures, return_type):
+    global STRICT, IN_FUNCTION
     label, *children = statement
 
     if label.startswith(("use ", "usepy ", "from ", "pyimport ")):
@@ -654,6 +806,7 @@ def check_statement(statement, env, signatures, return_type):
             type_of(part, env, signatures)
 
     elif label == "do call":
+        NOTHING_OK[id(children[0])] = children[0]
         type_of(children[0], env, signatures)
 
     elif label == "do expr":
@@ -666,7 +819,7 @@ def check_statement(statement, env, signatures, return_type):
 
     elif label == "if":
         condition, *blocks = children
-        type_of(condition, env, signatures)
+        need_bool(type_of(condition, env, signatures), condition, "the condition of 'if'")
         then_env, else_env = dict(env), dict(env)
         check_block(blocks[0], then_env, signatures, return_type)
         if len(blocks) == 2:
@@ -675,7 +828,7 @@ def check_statement(statement, env, signatures, return_type):
 
     elif label == "while":
         condition, body = children
-        type_of(condition, env, signatures)
+        need_bool(type_of(condition, env, signatures), condition, "the condition of 'while'")
         body_env = dict(env)
         check_block(body, body_env, signatures, return_type)
         merge(env, dict(env), body_env)
@@ -683,13 +836,17 @@ def check_statement(statement, env, signatures, return_type):
     elif label.startswith("for "):
         names = label.split()[1]
         items, body, line = children
+        pair = pair_types(items, env, signatures) if STRICT and "," in names else None
+        if pair:
+            UNKNOWN_OK[id(items)] = items  # d.items() and enumerate(xs): the loop takes them apart
         items_type = type_of(items, env, signatures)
         if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"'for' needs a list, string or dict, not {items_type}")
         body_env = dict(env)
         if "," in names:
-            for name in names.split(","):
-                body_env[name] = None
+            parts = names.split(",")
+            for number, name in enumerate(parts):
+                body_env[name] = pair[number] if pair and len(parts) == 2 else None
         elif head(items_type) == "str":
             body_env[names] = "str"
         elif items[0] == "call range":
@@ -712,12 +869,18 @@ def check_statement(statement, env, signatures, return_type):
         scope = dict(env)  # a function can read file-level variables
         scope.update(parameters)
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
+        saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
+        saved_in, IN_FUNCTION = IN_FUNCTION, True
         try:
+            for parameter, written in parameters:
+                check_written(written, f"parameter {parameter!r}", line)
+            check_written(wanted, "the return type", line)
             check_block(body, scope, signatures, wanted)
-            if wanted and not always_returns(body):
+            if wanted and wanted != "None" and not always_returns(body):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
+            STRICT, IN_FUNCTION = saved_strict, saved_in
             if TYPED:
                 TYPED.end_function(before)
 
@@ -727,7 +890,11 @@ def check_statement(statement, env, signatures, return_type):
     elif label == "return":
         value, line = children
         got = type_of(value, env, signatures)
-        if return_type and value[0] != "noval":
+        if return_type == "None":
+            if value[0] != "noval":
+                fail(line, "this function is declared '-> None', so it cannot return a "
+                           "value; write just 'return'")
+        elif return_type and value[0] != "noval":
             check_assignable(value, return_type, got, line, env, signatures,
                              f"this function must return {return_type}, not {got}",
                              f"this function must return {return_type}")
@@ -757,8 +924,12 @@ def check_statement(statement, env, signatures, return_type):
         target, name, value, line = children
         kind = type_of(target, env, signatures)
         got = type_of(value, env, signatures)
+        if FIELD_SINK is not None and target[0] == "name self":
+            FIELD_SINK.setdefault(name, []).append(got)
         for owner in ancestors(kind, signatures):
             wanted = signatures[owner].fields.get(name)
+            if wanted is None and STRICT:
+                wanted = signatures[owner].inferred.get(name)
             if wanted and not compatible(wanted, got, signatures):
                 fail(line, f"field {name!r} is {wanted}, so it cannot be given {got}")
 
@@ -811,7 +982,14 @@ def check_statement(statement, env, signatures, return_type):
 
     else:  # "let NAME", "letmut NAME" or "set NAME"
         keyword, name = label.split()
-        got = type_of(children[0], env, signatures)
+        if keyword != "set" and children[2]:  # a typed let vouches for what it is given
+            UNKNOWN_OK[id(children[0])] = children[0]
+        try:
+            got = type_of(children[0], env, signatures)
+        except RamenTypeError:
+            if keyword != "set" and children[2]:
+                env[name] = children[2]  # one mistake, not a second one at every later use
+            raise
         line = children[1]
 
         if keyword == "set":
@@ -822,12 +1000,15 @@ def check_statement(statement, env, signatures, return_type):
         else:
             wanted = children[2]  # the written type, or None
             check_type_name(wanted, line, signatures)
+            check_written(wanted, f"{name!r}", line)
             check_assignable(children[0], wanted, got, line, env, signatures,
                              f"{name!r} is declared {wanted}, but the value is {got}",
                              f"{name!r} is declared {wanted}")
+            if wanted and arguments_of(wanted) and got != wanted                     and (STRICT or not IN_FUNCTION):
+                DEEP_LETS[id(statement)] = statement  # the value is not known to be right
             if wanted:
                 env[name] = wanted
-            elif keyword == "letmut":
+            elif keyword == "letmut" and not STRICT:
                 env[name] = bare(got)  # a changeable value may hold anything later
             else:
                 env[name] = got
@@ -858,12 +1039,19 @@ def check_class(name, children, env, signatures):
                 before = TYPED.begin_function(f"{name}.{method}", fn_line,
                                               [("self", name)] + parameters[1:], wanted,
                                               body, owner=name)
+            global STRICT, IN_FUNCTION
+            saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
+            saved_in, IN_FUNCTION = IN_FUNCTION, True
             try:
+                for parameter, written in parameters[1:]:
+                    check_written(written, f"parameter {parameter!r}", fn_line)
+                check_written(wanted, "the return type", fn_line)
                 check_block(body, scope, signatures, wanted)
-                if wanted and not always_returns(body):
+                if wanted and wanted != "None" and not always_returns(body):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
+                STRICT, IN_FUNCTION = saved_strict, saved_in
                 if TYPED:
                     TYPED.end_function(before)
         else:
@@ -873,6 +1061,58 @@ def check_class(name, children, env, signatures):
             if not compatible(declared, got, signatures):
                 fail(field_line, f"field {member[0].split()[1]!r} is declared "
                                  f"{declared}, but the value is {got}")
+
+
+def pair_types(items, env, signatures):
+    """The types of k and v in 'for k, v in d.items()' and of i and x in
+    'for i, x in enumerate(xs)', or None. Only annotated code uses this."""
+    if items[0] == "mcall" and items[2] == "items" and len(items) == 4:
+        kind = type_of(items[1], env, signatures)
+        if head(kind) == "dict" and len(arguments_of(kind)) == 2                 and not unknown(kind):
+            return arguments_of(kind)
+    if items[0] == "call enumerate" and len(items) == 3:
+        kind = type_of(items[2], env, signatures)
+        if head(kind) == "list" and not unknown(kind):
+            return ("int", element_of(kind))
+    return None
+
+
+def is_annotated(parameters, return_type):
+    """Every parameter has a written type and there is a written '->' type."""
+    return bool(return_type) and all(written for _, written in parameters)
+
+
+def infer_fields(tree, env, signatures):
+    """Give each class the types of the fields that have no written type: what 'init' assigns
+    to them (self.title = title, with title: str, makes title a str) or their default value
+    (let legs = 4). A field assigned different types, or something of unknown type, stays
+    unknown. The init body is read with the real checker, but nothing it finds is reported."""
+    global FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION
+    saved = FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION
+    try:
+        for statement in tree[1:]:
+            if not statement[0].startswith("class "):
+                continue
+            name = statement[0].split()[1]
+            sink = {}
+            FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION = [], None, False, sink, True
+            for member in statement[3][1:]:
+                if member[0] == "fn init":
+                    scope = dict(env)
+                    scope.update((p[0], p[1]) for p in member[1][1:])
+                    scope["self"] = name
+                    check_block(member[2], scope, signatures, None)
+                elif member[0].startswith("field ") and not member[3]:
+                    try:
+                        sink.setdefault(member[0].split()[1], []).append(
+                            type_of(member[1], dict(env), signatures))
+                    except RamenTypeError:
+                        sink.setdefault(member[0].split()[1], []).append(None)
+            signatures[name].inferred = {
+                field: kind for field, types in sink.items()
+                if (kind := uniform(types)) is not None and field not in signatures[name].fields}
+    finally:
+        FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION = saved
 
 
 def always_returns(block):
@@ -897,13 +1137,37 @@ def always_returns(block):
     return False
 
 
+def python_names(block, found):
+    """Every name made by 'pyimport x as y' or 'import py x', anywhere in the file."""
+    for statement in block:
+        if not isinstance(statement, tuple) or not statement or not isinstance(statement[0], str):
+            continue
+        label = statement[0]
+        if label.startswith("pyimport "):
+            found.add(statement[2] or label.split()[1])
+        elif label.startswith("usepy "):
+            found.add(label.split()[1])
+        for child in statement[1:]:
+            if isinstance(child, tuple) and child and isinstance(child[0], str)                     and child[0] in ("body", "then", "else", "try", "except", "finally", "members"):
+                python_names(child[1:], found)
+            elif isinstance(child, tuple) and child and isinstance(child[0], tuple):
+                python_names(child, found)
+    return found
+
+
 def collect(tree, signatures):
     """Gather the types of every function and class first, so that calls can
     be checked anywhere in the file."""
+    signatures.setdefault("\0python", set()).update(python_names(tree[1:], set()))
     for statement in tree[1:]:
         label = statement[0]
         if label.startswith(("use ", "from ", "pyimport ")):
             signatures["\0imports"] = True
+        if label.startswith("use ") and label.split()[1] in stdtypes.MODULES:
+            signatures.setdefault("\0stdlib", set()).add(label.split()[1])
+        if label.startswith("from ") and label.split()[1] in stdtypes.MODULES:
+            for imported in statement[2]:
+                signatures.setdefault("\0from", {})[imported] = (label.split()[1], imported)
         if label.startswith("fn "):
             name = label.split()[1]
             parameters = [(p[0], p[1]) for p in statement[1][1:]]
@@ -937,12 +1201,16 @@ def check_all(tree, typed=None):
 def check(tree, env=None, signatures=None, typed=None):
     """Check a program. The REPL passes in what it already knows. Pass a TypedTree as
     'typed' to have the types of annotated functions recorded into it."""
-    global TYPED
+    global TYPED, PYTHON
     env = {} if env is None else env
     signatures = {} if signatures is None else signatures
     saved, TYPED = TYPED, typed
+    NOTHING_OK.clear()
+    UNKNOWN_OK.clear()
     try:
         collect(tree, signatures)
+        PYTHON = signatures["\0python"]
+        infer_fields(tree, env, signatures)
         check_block(tree, env, signatures, None)
     finally:
         TYPED = saved

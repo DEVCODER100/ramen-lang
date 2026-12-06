@@ -1,0 +1,55 @@
+# Strict mode: a function whose parameters AND return type are all written is "annotated".
+# Annotated code is checked like Rust: no unknown types, conditions must be bool,
+# dict.get gives an Option. A function without '->' stays flexible (loose) as always.
+#   ramen check examples/strict.rmn     shows the strict errors if you break a rule
+#   ramen types examples/strict.rmn     shows the type of every expression
+
+class Counter:
+    fn init(self, start: int):
+        self.count = start          # the field's type (int) comes from what init assigns
+
+    fn bump(self, by: int) -> int:
+        self.count += by
+        return self.count
+
+fn describe(scores: dict[str, int], name: str) -> str:
+    match scores.get(name):         # dict.get gives an Option here
+        case Some(points):
+            if points >= 10:        # a condition must be a bool
+                return name + " is winning"
+            return name + " has " + str(points)
+        case None:
+            return name + " is not playing"
+
+fn average(xs: list[int]) -> float:
+    if len(xs) == 0:
+        return 0.0
+    let mut total = 0               # let mut keeps its full type: int
+    for x in xs:
+        total += x
+    return total / len(xs)
+
+fn show(message: str) -> None:      # -> None: returns nothing
+    print(message)
+
+# Loose code: no '->', so nothing is checked this strictly.
+fn read_scores():
+    return {"ann": 12, "bob": 4}
+
+fn pass_along(xs):
+    return xs
+
+# A typed let is how a value of unknown type enters strict code. It is checked when it runs.
+let scores: dict[str, int] = read_scores()
+show(describe(scores, "ann"))
+show(describe(scores, "bob"))
+show(describe(scores, "eve"))
+show(str(average([3, 4, 8])))
+let mut counter = Counter(5)
+show(str(counter.bump(2)))
+
+# Loose code may pass anything, but the call into annotated code looks inside the list.
+try:
+    average(pass_along(["a", 1]))
+except e:
+    print("caught:", e.message)

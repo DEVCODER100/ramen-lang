@@ -9,7 +9,7 @@ import os
 let args = os.args()
 let url = "https://example.com"
 
-fn title_of(page: str) -> Option:
+fn title_of(page: str) -> Option[str]:
     let start = page.find("<title>")
     let stop = page.find("</title>")
     if start == -1 or stop == -1:

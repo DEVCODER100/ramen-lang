@@ -15,7 +15,7 @@ class Task:
         self.title = title
         self.done = done
 
-    fn to_dict(self) -> dict:
+    fn to_dict(self):
         return {"title": self.title, "done": self.done}
 
     fn to_str(self) -> str:
@@ -23,7 +23,7 @@ class Task:
             return f"[x] {self.title}"
         return f"[ ] {self.title}"
 
-fn load() -> list:
+fn load():
     if not io.exists(FILE):
         return []
     let mut tasks = []
@@ -34,7 +34,7 @@ fn load() -> list:
 fn save(tasks: list):
     io.write_file(FILE, json.stringify([t.to_dict() for t in tasks], 2))
 
-fn pick(tasks: list, text: str) -> Result:
+fn pick(tasks: list[Task], text: str) -> Result[int, str]:
     match parse_int(text):
         case Ok(n):
             if n < 1 or n > len(tasks):
