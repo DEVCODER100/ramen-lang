@@ -85,6 +85,8 @@ FIXES = [
     ("must be a bool", "Write a comparison, such as 'x != 0', 'len(xs) > 0' or 's != \"\"'."),
     ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
     ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),
+    ("so return needs a value", "Write 'return' followed by a value of that type, or change "
+                                "the type after '->'."),
     ("is declared", "Change the value, or change the written type."),
     ("cannot be given", "Use a new variable for a value of a different type."),
     ("promises to return", "Add a 'return' at the end of the function."),

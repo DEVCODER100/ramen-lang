@@ -912,6 +912,9 @@ def check_statement(statement, env, signatures, return_type):
             if value[0] != "noval":
                 fail(line, "this function is declared '-> None', so it cannot return a "
                            "value; write just 'return'")
+        elif return_type and value[0] == "noval" and STRICT:
+            fail(line, f"this function returns {return_type}, so return needs a value; "
+                       "write 'return' followed by a value")
         elif return_type and value[0] != "noval":
             check_assignable(value, return_type, got, line, env, signatures,
                              f"this function must return {return_type}, not {got}",

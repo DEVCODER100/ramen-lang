@@ -50,3 +50,34 @@ class ConstructorTests(StrictHelpers):
                 "        Animal.init(self, %s)\n        self.n = n\n")
         self.prints(base % "name" + "let d = Dog(\"Rex\", 2)\nprint(d.name)", "Rex")
         self.strict_error(base % "n" + "Dog(\"Rex\", 2)", "needs 'name' to be str", 6)
+
+
+class ReturnRuleTests(StrictHelpers):
+    def test_a_bare_return_needs_a_value_in_annotated_code(self):
+        problem = self.strict_error("fn f(n: int) -> int:\n    if n > 0:\n        return\n"
+                                    "    return 1\nf(1)", "return needs a value", 3)
+        self.assertIn("followed by a value", problem["fix"])
+        self.strict_error("class A:\n    fn m(self, n: int) -> int:\n        return\n"
+                          "A().m(1)", "return needs a value", 3)
+
+    def test_a_bare_return_is_fine_when_the_function_gives_nothing(self):
+        self.prints("fn f(n: int) -> None:\n    if n > 0:\n        return\n    print(\"no\")\n"
+                    "f(1)\nf(0)", "no")
+
+    def test_a_bare_return_in_loose_code_is_not_a_check_error(self):
+        # not annotated (no type on n): the checker leaves it alone, as before
+        self.fails("fn f(n) -> int:\n    return\nprint(f(1))", "RuntimeError", 2, "must be int")
+
+    def test_every_path_must_return(self):
+        problem = self.strict_error("fn f(n: int) -> int:\n    if n > 0:\n        return 1\n"
+                                    "f(1)", "can end without 'return'", 1)
+        self.assertIn("Add a 'return'", problem["fix"])
+        self.strict_error("class A:\n    fn m(self, n: int) -> int:\n        if n > 0:\n"
+                          "            return 1\nA().m(1)", "can end without 'return'", 2)
+
+    def test_every_path_returning_is_accepted(self):
+        self.prints("fn f(n: int) -> int:\n    if n > 0:\n        return 1\n    else:\n"
+                    "        return 2\nprint(f(1))\nprint(f(-1))", "1", "2")
+        self.prints("fn f(o: Option[int]) -> int:\n    match o:\n        case Some(x):\n"
+                    "            return x\n        case None:\n            return 0\n"
+                    "print(f(Some(3)))\nprint(f(None))", "3", "0")
