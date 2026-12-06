@@ -41,6 +41,20 @@ EXAMPLE = {"list": "list[int]", "dict": "dict[str, int]", "Option": "Option[int]
 #               | "[" expression "for" NAME "in" or ("if" or)? "]"
 #               | "{" (expression ":" expression ("," ...)*)? "}"
 
+def leaf(label):
+    """A node with no children. Python shares a tuple written as a constant, such as
+    ("list",), between every use; the typed tree is keyed by the node object, so each use
+    needs its own tuple (a tuple built from a variable is always a new object)."""
+    return (label,)
+
+
+def copy_node(node):
+    """A copy of a tree in which no tuple is shared with the original."""
+    if isinstance(node, tuple):
+        return tuple(copy_node(child) for child in node)
+    return node
+
+
 def number_node(text, line):
     """A whole number. One that does not fit in 64 bits becomes a 'bignum',
     which is an 'integer overflow' error when its line runs."""
@@ -314,7 +328,7 @@ class Parser:
             self.advance()
             next_kind, _, next_line = self.peek()
             if next_kind in ("END", "DEDENT") or next_line != line:
-                return ("return", ("noval",), line)  # a bare 'return'
+                return ("return", leaf("noval"), line)  # a bare 'return'
             value = self.expression()
             self.end_of_line()
             return ("return", value, line)
@@ -329,7 +343,7 @@ class Parser:
         if kind == "PASS":
             self.advance()
             self.end_of_line()
-            return ("pass",)
+            return leaf("pass")
 
         if kind == "WHILE":
             self.advance()
@@ -402,7 +416,7 @@ class Parser:
             value = self.expression()
             self.end_of_line()
             if kind2 == "AUGMENT":
-                value = (text2, target, value, line2)
+                value = (text2, copy_node(target), value, line2)  # own copy of the target
             return self.assignment(target, value, line2, line)
         if label.startswith("call "):
             self.end_of_line()
@@ -570,7 +584,7 @@ class Parser:
                 items = self.comma_list(self.pattern)
                 return ("p_ctor", text, line, *items)
             if text == "_":
-                return ("p_wild",)
+                return leaf("p_wild")
             return ("p_name", text)
         self.error("a pattern")
 
@@ -752,7 +766,7 @@ class Parser:
     def list_literal(self, line):
         if self.peek()[0] == "RBRACKET":
             self.advance()
-            return ("list",)
+            return leaf("list")
         first = self.expression()
         if self.peek()[0] == "FOR":  # [x * 2 for x in numbers if x > 0]
             self.advance()
