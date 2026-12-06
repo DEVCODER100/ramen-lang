@@ -40,6 +40,7 @@ class ClassInfo:
         self.name = name
         self.base = base  # a class name, or None
         self.fields = {}  # name -> declared type
+        self.inferred = {}  # name -> type found from what init assigns (annotated code only)
         self.methods = {}  # name -> (parameters without self, return type)
 
 
@@ -179,6 +180,8 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+STRICT = False  # True while the body of an annotated function is being checked
+FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
 TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtree.py)
 
@@ -294,6 +297,10 @@ def find_type(node, env, signatures):
         for owner in ancestors(target, signatures):
             if name in signatures[owner].fields:
                 return signatures[owner].fields[name]
+        if STRICT:  # a field with no written type: what init gives it
+            for owner in ancestors(target, signatures):
+                if name in signatures[owner].inferred:
+                    return signatures[owner].inferred[name]
         return None
 
     if label == "mcall":
@@ -758,12 +765,15 @@ def check_statement(statement, env, signatures, return_type):
         scope = dict(env)  # a function can read file-level variables
         scope.update(parameters)
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
+        global STRICT
+        saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
         try:
             check_block(body, scope, signatures, wanted)
             if wanted and wanted != "None" and not always_returns(body):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
+            STRICT = saved_strict
             if TYPED:
                 TYPED.end_function(before)
 
@@ -807,8 +817,12 @@ def check_statement(statement, env, signatures, return_type):
         target, name, value, line = children
         kind = type_of(target, env, signatures)
         got = type_of(value, env, signatures)
+        if FIELD_SINK is not None and target[0] == "name self":
+            FIELD_SINK.setdefault(name, []).append(got)
         for owner in ancestors(kind, signatures):
             wanted = signatures[owner].fields.get(name)
+            if wanted is None and STRICT:
+                wanted = signatures[owner].inferred.get(name)
             if wanted and not compatible(wanted, got, signatures):
                 fail(line, f"field {name!r} is {wanted}, so it cannot be given {got}")
 
@@ -908,12 +922,15 @@ def check_class(name, children, env, signatures):
                 before = TYPED.begin_function(f"{name}.{method}", fn_line,
                                               [("self", name)] + parameters[1:], wanted,
                                               body, owner=name)
+            global STRICT
+            saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
             try:
                 check_block(body, scope, signatures, wanted)
                 if wanted and wanted != "None" and not always_returns(body):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
+                STRICT = saved_strict
                 if TYPED:
                     TYPED.end_function(before)
         else:
@@ -923,6 +940,44 @@ def check_class(name, children, env, signatures):
             if not compatible(declared, got, signatures):
                 fail(field_line, f"field {member[0].split()[1]!r} is declared "
                                  f"{declared}, but the value is {got}")
+
+
+def is_annotated(parameters, return_type):
+    """Every parameter has a written type and there is a written '->' type."""
+    return bool(return_type) and all(written for _, written in parameters)
+
+
+def infer_fields(tree, env, signatures):
+    """Give each class the types of the fields that have no written type: what 'init' assigns
+    to them (self.title = title, with title: str, makes title a str) or their default value
+    (let legs = 4). A field assigned different types, or something of unknown type, stays
+    unknown. The init body is read with the real checker, but nothing it finds is reported."""
+    global FOUND, TYPED, STRICT, FIELD_SINK
+    saved = FOUND, TYPED, STRICT, FIELD_SINK
+    try:
+        for statement in tree[1:]:
+            if not statement[0].startswith("class "):
+                continue
+            name = statement[0].split()[1]
+            sink = {}
+            FOUND, TYPED, STRICT, FIELD_SINK = [], None, False, sink
+            for member in statement[3][1:]:
+                if member[0] == "fn init":
+                    scope = dict(env)
+                    scope.update((p[0], p[1]) for p in member[1][1:])
+                    scope["self"] = name
+                    check_block(member[2], scope, signatures, None)
+                elif member[0].startswith("field ") and not member[3]:
+                    try:
+                        sink.setdefault(member[0].split()[1], []).append(
+                            type_of(member[1], dict(env), signatures))
+                    except RamenTypeError:
+                        sink.setdefault(member[0].split()[1], []).append(None)
+            signatures[name].inferred = {
+                field: kind for field, types in sink.items()
+                if (kind := uniform(types)) is not None and field not in signatures[name].fields}
+    finally:
+        FOUND, TYPED, STRICT, FIELD_SINK = saved
 
 
 def always_returns(block):
@@ -999,6 +1054,7 @@ def check(tree, env=None, signatures=None, typed=None):
     NOTHING_OK.clear()
     try:
         collect(tree, signatures)
+        infer_fields(tree, env, signatures)
         check_block(tree, env, signatures, None)
     finally:
         TYPED = saved

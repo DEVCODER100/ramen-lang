@@ -2,6 +2,7 @@
 
 import unittest
 
+from checker import RamenTypeError
 from tests.test_typed_tree import found, record
 
 
@@ -69,6 +70,62 @@ class StandardLibraryTypeTests(unittest.TestCase):
         seen = types_in("let a = sqrt(x)", "x: float",
                         "from math import sqrt\nfn sqrt(x: float) -> str:\n    return \"\"\n")
         self.assertEqual(seen["sqrt(x)"], "str")
+
+
+CLASSES = """\
+class Animal:
+    let legs = 4
+    let name: str = ""
+
+    fn init(self, name: str, tricks: list[str]):
+        self.name = name
+        self.tricks = tricks
+        self.mood = "calm"
+
+class Dog(Animal):
+    fn init(self, name: str):
+        Animal.init(self, name, [])
+        self.age = 1
+        self.nick = name
+        self.nick = 5
+
+    fn loose(self):
+        self.late = 1
+"""
+
+
+class FieldTypeTests(unittest.TestCase):
+    def fields(self, body):
+        source = CLASSES + "fn probe(a: Animal, d: Dog) -> None:\n" + "".join(
+            f"    {line}\n" for line in body.split("\n"))
+        return found(record(source), "probe")
+
+    def test_fields_come_from_init_and_defaults(self):
+        seen = self.fields("let x = a.tricks\nlet y = a.mood\nlet z = a.legs")
+        self.assertEqual((seen["a.tricks"], seen["a.mood"], seen["a.legs"]),
+                         ("list[str]", "str", "int"))
+
+    def test_a_written_field_type_wins(self):
+        self.assertEqual(self.fields("let x = a.name")["a.name"], "str")
+
+    def test_fields_of_a_subclass_and_its_parents(self):
+        seen = self.fields("let x = d.age\nlet y = d.mood\nlet z = d.tricks")
+        self.assertEqual((seen["d.age"], seen["d.mood"], seen["d.tricks"]),
+                         ("int", "str", "list[str]"))
+
+    def test_two_different_types_make_a_field_unknown(self):
+        self.assertIsNone(self.fields("let x = d.nick")["d.nick"])
+
+    def test_a_field_set_only_outside_init_is_unknown(self):
+        self.assertIsNone(self.fields("let x = d.late")["d.late"])
+
+    def test_loose_code_does_not_see_inferred_fields(self):
+        # in an unannotated function the field stays unknown, so this is not an error
+        record(CLASSES + 'fn probe2():\n    let a = Animal("x", [])\n    return a.mood + 1\n')
+
+    def test_a_method_cannot_give_a_field_another_type(self):
+        with self.assertRaises(RamenTypeError):
+            record(CLASSES + "fn probe(a: Animal) -> None:\n    a.mood = 5\n")
 
 
 if __name__ == "__main__":
