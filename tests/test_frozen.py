@@ -153,6 +153,13 @@ class FrozenValues(ProgramHelpers):
             "let b = Q()\ntry:\n    b.tags.append(1)\nexcept e:\n    print(e.message[:17])"),
             ["[1]", "cannot change 'b'"])
 
+    def test_each_object_gets_its_own_copy_of_a_class_default(self):
+        self.assertEqual(self.run_program(
+            "class Q:\n    let tags = []\nlet mut a = Q()\nlet mut b = Q()\n"
+            "a.tags.append(1)\nb.tags.append(2)\nb.tags.append(3)\nprint(a.tags, b.tags)\n"
+            "print(Q().tags)"),
+            ["[1] [2, 3]", "[]"])
+
     def test_very_deep_values_give_a_ramen_error_not_a_crash(self):
         output, problem = self.run_both(self.write(
             "deep.rmn", "let mut n = []\nfor i in range(3000):\n    n = [n]\nlet x = n\n"))
