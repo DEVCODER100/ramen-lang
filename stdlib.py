@@ -5,6 +5,8 @@ lib/ folder). If there is none, it uses the modules in this file.
 Each module is a dictionary: name -> function, or name -> value.
 """
 
+import http.client
+import inspect
 import json as python_json
 import math as python_math
 import os as python_os
@@ -50,25 +52,44 @@ def text(value, what="the argument"):
 
 # ----- io -----
 
+def path_text(value):
+    """A file path: a str without a null character (the OS refuses those)."""
+    path = text(value, "the path")
+    if "\0" in path:
+        raise StdlibError("the path contains a null character")
+    return path
+
+
+def file_text(value):
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise StdlibError("the text cannot be written as UTF-8") from None
+    return value
+
+
 def read_file(path):
-    with open(text(path, "the path"), encoding="utf-8") as file:
-        return file.read()
+    with open(path_text(path), encoding="utf-8") as file:
+        try:
+            return file.read()
+        except UnicodeDecodeError:
+            raise StdlibError(f"{path} is not valid UTF-8 text") from None
 
 
 def write_file(path, content):
-    with open(text(path, "the path"), "w", encoding="utf-8", newline="") as file:
-        file.write(text(content, "the text"))
+    with open(path_text(path), "w", encoding="utf-8", newline="") as file:
+        file.write(file_text(text(content, "the text")))
     return NONE
 
 
 def append_file(path, content):
-    with open(text(path, "the path"), "a", encoding="utf-8", newline="") as file:
-        file.write(text(content, "the text"))
+    with open(path_text(path), "a", encoding="utf-8", newline="") as file:
+        file.write(file_text(text(content, "the text")))
     return NONE
 
 
 def file_exists(path):
-    return python_os.path.exists(text(path, "the path"))
+    return python_os.path.exists(path_text(path))
 
 
 def read_line(prompt=""):
@@ -86,7 +107,7 @@ IO = {"read_file": read_file, "write_file": write_file, "append_file": append_fi
 
 # ----- math -----
 
-def math_function(function, name):
+def math_function(function, name, arity=(1, 1)):
     def wrapper(*args):
         try:
             result = function(*[number(a) for a in args])
@@ -95,19 +116,20 @@ def math_function(function, name):
         if type(result) is int and not INT_MIN <= result <= INT_MAX:
             raise StdlibError(f"integer overflow in {name} (ints are 64-bit)")
         return result
+    wrapper.arity = arity
     return wrapper
 
 
 MATH = {
     "sqrt": math_function(python_math.sqrt, "sqrt"),
-    "pow": math_function(lambda a, b: float(python_math.pow(a, b)), "pow"),
+    "pow": math_function(lambda a, b: float(python_math.pow(a, b)), "pow", (2, 2)),
     "floor": math_function(python_math.floor, "floor"),
     "ceil": math_function(python_math.ceil, "ceil"),
     "abs": math_function(abs, "abs"),
     "sin": math_function(python_math.sin, "sin"),
     "cos": math_function(python_math.cos, "cos"),
     "tan": math_function(python_math.tan, "tan"),
-    "log": math_function(python_math.log, "log"),
+    "log": math_function(python_math.log, "log", (1, 2)),
     "exp": math_function(python_math.exp, "exp"),
     "pi": python_math.pi,
     "e": python_math.e,
@@ -128,28 +150,44 @@ def random_int(low, high):
     return python_random.randint(low, high)
 
 
+def random_float():
+    return python_random.random()
+
+
 def random_seed(value):
+    if type(value) not in (int, float, str):
+        raise StdlibError(f"the seed must be a number or a str, not {type_name(value)}")
     python_random.seed(value)
     return NONE
 
 
-RANDOM = {"random": python_random.random, "randint": random_int,
+RANDOM = {"random": random_float, "randint": random_int,
           "choice": random_choice, "seed": random_seed}
 
 
 # ----- time -----
 
+def now():
+    return python_time.time()
+
+
 def sleep(seconds):
-    python_time.sleep(max(0, number(seconds, "the seconds")))
+    try:
+        python_time.sleep(max(0, number(seconds, "the seconds")))
+    except OverflowError:
+        raise StdlibError("the seconds are too large") from None
     return NONE
 
 
 def format_time(seconds, pattern="%Y-%m-%d %H:%M:%S"):
-    return python_time.strftime(text(pattern, "the pattern"),
-                                python_time.localtime(number(seconds, "the time")))
+    try:
+        return python_time.strftime(text(pattern, "the pattern"),
+                                    python_time.localtime(number(seconds, "the time")))
+    except (ValueError, OverflowError, OSError):
+        raise StdlibError("that time or pattern cannot be formatted") from None
 
 
-TIME = {"now": python_time.time, "sleep": sleep, "format": format_time}
+TIME = {"now": now, "sleep": sleep, "format": format_time}
 
 
 # ----- json -----
@@ -206,7 +244,10 @@ def program_args():
 
 
 def environment(name, default=NONE):
-    return python_os.environ.get(text(name, "the name"), default)
+    name = text(name, "the name")
+    if "=" in name or "\0" in name or name == "":
+        return default
+    return python_os.environ.get(name, default)
 
 
 def exit_program(code=0):
@@ -216,16 +257,20 @@ def exit_program(code=0):
 
 
 def list_folder(path):
-    return sorted(python_os.listdir(text(path, "the path")))
+    return sorted(python_os.listdir(path_text(path)))
+
+
+def current_folder():
+    return python_os.getcwd()
 
 
 def remove_file(path):
-    python_os.remove(text(path, "the path"))
+    python_os.remove(path_text(path))
     return NONE
 
 
 OS = {"args": program_args, "env": environment, "exit": exit_program,
-      "cwd": python_os.getcwd, "exists": file_exists, "listdir": list_folder,
+      "cwd": current_folder, "exists": file_exists, "listdir": list_folder,
       "remove": remove_file}
 
 SYS = {"args": program_args, "env": environment, "exit": exit_program,
@@ -244,9 +289,9 @@ def http_request(url, data=None, timeout=10):
     text(url, "the url")
     if not url.startswith(("http://", "https://")):
         raise StdlibError("the url must start with http:// or https://")
-    request = urllib.request.Request(url, data=data,
-                                     headers={"User-Agent": "RAMEN"})
     try:
+        request = urllib.request.Request(url, data=data,
+                                         headers={"User-Agent": "RAMEN"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return reply_to_dict(response, response.read(), response.status)
     except urllib.error.HTTPError as error:  # 404 and friends are answers too
@@ -254,6 +299,8 @@ def http_request(url, data=None, timeout=10):
     except (urllib.error.URLError, TimeoutError, OSError) as error:
         raise StdlibError(f"could not reach {url}: "
                           f"{getattr(error, 'reason', error)}") from None
+    except (ValueError, http.client.HTTPException):  # a malformed address
+        raise StdlibError(f"{url} is not a valid address") from None
 
 
 def http_get(url):
@@ -278,6 +325,8 @@ def http_serve(port, routes, limit=0):
 
     if type(port) is not int or base_type(routes) is not dict or type(limit) is not int:
         raise StdlibError("serve needs a port (int), routes (dict) and a limit (int)")
+    if not 0 <= port <= 65535:
+        raise StdlibError("the port must be between 0 and 65535")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -310,6 +359,28 @@ HTTP = {"get": http_get, "post": http_post, "get_json": http_get_json,
 
 MODULES = {"io": IO, "math": MATH, "random": RANDOM, "time": TIME, "json": JSON,
            "os": OS, "sys": SYS, "http": HTTP}
+
+
+def arity_problem(function, count):
+    """Say how a call with 'count' arguments is wrong, or None if it is fine."""
+    low, high = getattr(function, "arity", None) or signature_arity(function)
+    if low <= count <= high:
+        return None
+    wanted = str(low) if low == high else f"{low} to {high}" if high < 1000 else f"at least {low}"
+    return f"it takes {wanted} argument{'' if high == 1 else 's'}, not {count}"
+
+
+def signature_arity(function):
+    low = high = 0
+    for parameter in inspect.signature(function).parameters.values():
+        if parameter.kind is parameter.VAR_POSITIONAL:
+            high = 1000
+        elif parameter.default is parameter.empty:
+            low += 1
+            high += 1
+        else:
+            high += 1
+    return low, high
 
 
 def get_module(name):

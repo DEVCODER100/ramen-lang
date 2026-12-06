@@ -909,13 +909,16 @@ def call_native(module, module_name, member, args, line):
     function = module["members"].get(member)
     if function is None or not callable(function):
         raise RamenError(f"Line {line}: {module_name!r} has no function {member!r}")
+    problem = stdlib.arity_problem(function, len(args))
+    if problem:
+        raise RamenError(f"Line {line}: {name} failed: {problem}")
     try:
         return function(*args)
     except stdlib.StdlibError as error:
         raise RamenError(f"Line {line}: {name} failed: {error}") from None
-    except (OSError, ValueError, TypeError, OverflowError) as error:
+    except OSError as error:  # the file, folder or network said no
         raise RamenError(f"Line {line}: {name} failed: "
-                         f"{getattr(error, 'strerror', None) or error}") from None
+                         f"{error.strerror or error}") from None
 
 
 def call_named(name, args, line):
