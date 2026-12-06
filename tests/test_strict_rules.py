@@ -194,6 +194,32 @@ class DictGetTests(StrictHelpers):
         self.assertEqual(seen["d.get(\"a\")"], "Option[list[int]]")
 
 
+class PyimportTests(StrictHelpers):
+    """Rule 4: Python values cannot be used in annotated code."""
+
+    def test_pyimport_value_in_annotated_code(self):
+        problem = self.strict_error("pyimport statistics as st\nfn f() -> float:\n"
+                                    "    return st.mean([1, 2])", "comes from pyimport", 3)
+        self.assertIn("without a '->'", problem["fix"] + problem["message"])
+
+    def test_import_py_value_in_annotated_code(self):
+        self.strict_error("import py math\nfn f(n: int) -> int:\n    return math.factorial(n)",
+                          "`math` comes from pyimport", 3)
+
+    def test_inside_a_method(self):
+        self.strict_error("pyimport statistics as st\nclass A:\n    fn m(self) -> float:\n"
+                          "        return st.mean([1])", "comes from pyimport", 4)
+
+    def test_loose_code_can_use_python(self):
+        self.prints("import py math\npyimport statistics as st\nfn f(n):\n"
+                    "    return math.factorial(n)\nfn g():\n    return st.mean([1, 3])\n"
+                    "print(f(4), g())", "24 2")
+
+    def test_rmn_math_module_is_not_python(self):
+        self.prints("import math\nfn f(x: float) -> float:\n    return math.sqrt(x)\n"
+                    "print(f(9.0))", "3.0")
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

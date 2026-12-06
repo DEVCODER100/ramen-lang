@@ -80,6 +80,8 @@ FIXES = [
                             "for example 'let n: int = f()', or add the missing type."),
     ("does not say what is inside", "Write the full type, for example list[int] or "
                                     "dict[str, int]."),
+    ("comes from pyimport", "Use a function without a '->' return type for Python code, "
+                            "or use RAMEN's own modules (io, json, math ...)."),
     ("must be a bool", "Write a comparison, such as 'x != 0', 'len(xs) > 0' or 's != \"\"'."),
     ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
     ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),

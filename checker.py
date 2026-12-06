@@ -195,6 +195,12 @@ TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtr
 def type_of(node, env, signatures):
     """Work out the type of an expression without running it. When a TypedTree is being
     filled, the answer is also recorded (only inside annotated functions)."""
+    if STRICT and node[0].startswith(("name ", "call ")) and signatures.get("\0python"):
+        root = node[0].split()[1].split(".")[0]
+        if root in signatures["\0python"]:
+            fail(position(node) or position(CURRENT[0]),
+                 f"`{root}` comes from pyimport (Python), so it cannot be used in annotated "
+                 "code; put this code in a function without a '->' return type")
     result = find_type(node, env, signatures)
     if result == "None" and id(node) not in NOTHING_OK:
         label = node[0]
@@ -1121,9 +1127,30 @@ def always_returns(block):
     return False
 
 
+def python_names(block, found):
+    """Every name made by 'pyimport x as y' or 'import py x', anywhere in the file."""
+    for statement in block:
+        if not isinstance(statement, tuple) or not statement or not isinstance(statement[0], str):
+            continue
+        label = statement[0]
+        if label.startswith("pyimport "):
+            found.add(statement[2] or label.split()[1])
+        elif label.startswith("usepy "):
+            found.add(label.split()[1])
+        for child in statement[1:]:
+            if isinstance(child, tuple) and child and isinstance(child[0], str)                     and child[0] in ("body", "then", "else", "try", "except", "finally", "members"):
+                python_names(child[1:], found)
+            elif isinstance(child, tuple) and child and isinstance(child[0], tuple):
+                python_names(child, found)
+    return found
+
+
 def collect(tree, signatures):
     """Gather the types of every function and class first, so that calls can
     be checked anywhere in the file."""
+    names = python_names(tree[1:], set())
+    if names:
+        signatures["\0python"] = names
     for statement in tree[1:]:
         label = statement[0]
         if label.startswith(("use ", "from ", "pyimport ")):
