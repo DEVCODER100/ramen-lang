@@ -180,6 +180,8 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+IN_FUNCTION = False  # True inside any function or method
+DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
@@ -765,15 +767,16 @@ def check_statement(statement, env, signatures, return_type):
         scope = dict(env)  # a function can read file-level variables
         scope.update(parameters)
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
-        global STRICT
+        global STRICT, IN_FUNCTION
         saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
+        saved_in, IN_FUNCTION = IN_FUNCTION, True
         try:
             check_block(body, scope, signatures, wanted)
             if wanted and wanted != "None" and not always_returns(body):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
-            STRICT = saved_strict
+            STRICT, IN_FUNCTION = saved_strict, saved_in
             if TYPED:
                 TYPED.end_function(before)
 
@@ -889,6 +892,8 @@ def check_statement(statement, env, signatures, return_type):
             check_assignable(children[0], wanted, got, line, env, signatures,
                              f"{name!r} is declared {wanted}, but the value is {got}",
                              f"{name!r} is declared {wanted}")
+            if wanted and arguments_of(wanted) and got != wanted                     and (STRICT or not IN_FUNCTION):
+                DEEP_LETS[id(statement)] = statement  # the value is not known to be right
             if wanted:
                 env[name] = wanted
             elif keyword == "letmut":
@@ -922,15 +927,16 @@ def check_class(name, children, env, signatures):
                 before = TYPED.begin_function(f"{name}.{method}", fn_line,
                                               [("self", name)] + parameters[1:], wanted,
                                               body, owner=name)
-            global STRICT
+            global STRICT, IN_FUNCTION
             saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
+            saved_in, IN_FUNCTION = IN_FUNCTION, True
             try:
                 check_block(body, scope, signatures, wanted)
                 if wanted and wanted != "None" and not always_returns(body):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
-                STRICT = saved_strict
+                STRICT, IN_FUNCTION = saved_strict, saved_in
                 if TYPED:
                     TYPED.end_function(before)
         else:

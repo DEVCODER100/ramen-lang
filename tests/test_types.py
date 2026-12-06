@@ -145,8 +145,9 @@ class ElementTypes(ProgramHelpers):
         self.prints("let a: list[int] = []\nlet b: list = [1, \"a\", 2.5]\n"
                     "let c = [1, \"a\"]\nlet d: list[str] = []\nprint(a, b, c, d)",
                     "[] [1, 'a', 2.5] [1, 'a'] []")
-        # unknown contents fit any typed list
-        self.prints("let b = [1, \"a\"]\nlet c: list[int] = b\nprint(c)", "[1, 'a']")
+        # unknown contents pass the checker, but a typed let looks inside at run time (Part 2d)
+        self.fails("let b = [1, \"a\"]\nlet c: list[int] = b\nprint(c)", "RuntimeError", 2,
+                   "item 1 is str")
 
     def test_wrong_items_in_a_declared_literal(self):
         self.fails("let xs: list[int] = [\"a\"]", "TypeError", 1,

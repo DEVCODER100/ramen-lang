@@ -5,7 +5,7 @@ Each instruction is a tuple: (operation, argument, line number).
 
 import sys
 
-from checker import BINARY, RamenTypeError, check
+from checker import BINARY, DEEP_LETS, RamenTypeError, check
 from interpreter import root_name
 from lexer import lex
 from parser import parse
@@ -315,7 +315,8 @@ class Compiler:
             if keyword == "set":
                 self.emit("STORE", name, line)
             else:
-                self.emit("DECLARE", (name, keyword == "letmut", children[2]), line)
+                self.emit("DECLARE", (name, keyword == "letmut", children[2],
+                                      id(statement) in DEEP_LETS), line)
 
     def function(self, name, children):
         """(name, parameters, return type, code) of a 'fn' node."""

@@ -15,7 +15,8 @@ import methods
 import pyffi
 import stdlib
 import values as v
-from checker import RamenTypeError, check
+import runtime_types
+from checker import DEEP_LETS, RamenTypeError, check
 from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
@@ -581,6 +582,13 @@ def require(value, wanted, line, what):
     if wanted and wanted != "None" and not has_type(value, wanted):
         shown = type_name(value) if value is not None else "no value"
         raise RamenError(f"Line {line}: {what} must be {wanted}, but got {shown}")
+
+
+def require_inside(value, wanted, line, what):
+    """Like require, but also looks inside lists, dicts, Some, Ok and Err."""
+    problem = runtime_types.mismatch(value, wanted)
+    if problem:
+        raise RamenError(f"Line {line}: {what} must be {wanted}, but {problem}")
 
 
 # ----- Python modules the old way: 'import py math' -----
@@ -1282,6 +1290,8 @@ def execute(statement, variables):
         else:
             line, declared = children[1], children[2]
             require(value, declared, line, f"{name!r}")
+            if id(statement) in DEEP_LETS:
+                require_inside(value, declared, line, f"{name!r}")
             value = bind_value(name, value, keyword == "letmut", line)
             variables[name] = (value, keyword == "letmut", declared)
 
