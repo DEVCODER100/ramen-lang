@@ -1036,6 +1036,9 @@ def change_variable(variables, name, value, line):
                          "(declare it with 'let mut' to allow changes)")
     declared = variables[name][2]
     require(value, declared, line, f"{name!r}")
+    if is_frozen(value):
+        raise RamenError(f"Line {line}: cannot give {name!r} a frozen value: "
+                         "it must stay changeable (use .copy() to get a changeable copy)")
     variables[name] = (value, MUTABLE, declared)
 
 

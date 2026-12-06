@@ -188,8 +188,8 @@ Output:
   from a frozen value are still frozen. `let mut` values are never frozen by anything.
 - A parameter or loop variable cannot be given a new value (`n = 3` is an error). Its value
   is changeable or frozen like any other value.
-- Assigning a frozen value to an existing `let mut` name (`z = a`) is allowed. The value stays
-  frozen, so `z.append(1)` is then an error.
+- A `let mut` name can never hold a frozen value: `z = a` with a frozen `a` is an error
+  (`cannot give 'z' a frozen value`), like `let mut z = a`. Use `z = a.copy()`.
 - `pyimport` objects are never frozen, because they belong to Python: Python's own methods
   are not checked. A `let` name still refuses `r.x = v` (the old name rule), a `let mut` name allows it.
 - A class body's `let tags = []` is a default for each new object. The field follows the
@@ -314,8 +314,10 @@ There are three stages, and each has a type name in the message and in `--json`.
 - `--json` format: both `check --json` and `run --json` print, to stdout, one report
   `{"ok": bool, "file": ..., "errors": [error, ...]}`. Each error is an object with `type`,
   `line`, `column`, `message`, `fix`, `file`, `trace` and `function`. `run --json` stops at the
-  first error, so `errors` has one entry, and the report is the last line of stdout (after
-  anything the program printed). A program that succeeds prints no report.
+  first error, so `errors` has one entry. When the program succeeds, `run --json` prints
+  `{"ok": true, ..., "errors": []}`. The report is always the last line of stdout, on its own
+  line (a newline is printed first if the program left a line unfinished, e.g. an `input()`
+  prompt). `exit(n)` ends the program, and the report has `ok` true only for `n` = 0.
 
 ```ramen
 try:

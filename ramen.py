@@ -273,6 +273,22 @@ def split_flags(arguments):
     return flags, rest
 
 
+class LastCharTracker:
+    """Passes everything on to the real stdout and remembers if a line was left unfinished."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.unfinished_line = False
+
+    def write(self, text):
+        if text:
+            self.unfinished_line = not text.endswith("\n")
+        return self.stream.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 def main(argv=None):
     sys.setrecursionlimit(10000)
     # Print any language, even when output goes to a pipe or a file
@@ -326,6 +342,9 @@ def main(argv=None):
                 print(f"{len(problems)} problems found", file=sys.stderr)
         sys.exit(1 if problems else 0)
 
+    tracker = None
+    if as_json and command == "run":
+        tracker = sys.stdout = LastCharTracker(sys.stdout)
     try:
         if arguments and (command == "run" or len(arguments) == 1):
             problem = run_file(arguments[0], command, mode, program_args,
@@ -336,8 +355,15 @@ def main(argv=None):
     except KeyboardInterrupt:
         sys.exit("Stopped.")
 
+    if tracker is not None:
+        sys.stdout = tracker.stream
+        if tracker.unfinished_line:  # the report must start on its own line
+            print()
     if problem and problem["type"] == "Exit":
         sys.stdout.flush()
+        if tracker is not None:
+            print(json.dumps({"ok": problem["code"] == 0, "file": arguments[0],
+                              "errors": []}))
         sys.exit(problem["code"])
 
     # 'check --json' always prints one report, for tools and AI assistants
@@ -351,6 +377,8 @@ def main(argv=None):
     if problem is None:
         if command == "check":
             print("OK")
+        elif tracker is not None:  # 'run --json' ends with the same report as 'check --json'
+            print(json.dumps({"ok": True, "file": arguments[0], "errors": []}))
         return
 
     sys.stdout.flush()  # show the program's output before the error

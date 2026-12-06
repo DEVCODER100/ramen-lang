@@ -112,10 +112,11 @@ class FrozenValues(ProgramHelpers):
             "let mut u = a + [4]\nu.append(5)\nprint(s, t, u, a)"),
             ["[1, 2, 3, 0] [3, 1, 9] [3, 1, 2, 4, 5] [3, 1, 2]"])
 
-    def test_reassigning_a_let_mut_name_to_a_frozen_value(self):
+    def test_a_let_mut_name_cannot_be_given_a_frozen_value(self):
         (message,) = self.run_program(
-            "let a = [1]\nlet mut z = [0]\nz = a\ntry:\n    z.append(1)\nexcept e:\n    print(e.message)")
-        self.assertIn("cannot change 'z'", message)
+            "let a = [1]\nlet mut z = [0]\ntry:\n    z = a\nexcept e:\n    print(e.message)")
+        self.assertIn("cannot give 'z' a frozen value", message)
+        self.assertIn(".copy()", message)
 
     def test_frozen_values_still_work_everywhere_else(self):
         self.assertEqual(self.run_program(

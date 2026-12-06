@@ -187,6 +187,6 @@ import py math            # the old way: only a short allow list
 - `check` finds syntax and type errors in that one file. It does **not** find
   missing variables or functions, changes to a `let` variable, index errors,
   or errors inside imported files. `run` finds those.
-- `run --json` stops at the **first** error and prints the same kind of report as `check --json`, with one entry in `errors`, to stdout as the last line (after anything the program printed). If the program succeeds it prints no report.
+- `run --json` stops at the **first** error and prints the same kind of report as `check --json`, with one entry in `errors`, to stdout as the last line (after anything the program printed). If the program succeeds it prints `{"ok": true, ..., "errors": []}` as the last line.
 - `column` counts characters from 1. `line` and `column` can be `null`.
 - The exit code is 0 for success and 1 for an error.
