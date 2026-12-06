@@ -204,14 +204,15 @@ Output:
   `xs.count("a")` is `0`, `d.get(5)` is `None`, `[1] + ["a"]` is a list of unknown contents.
 - `xs.pop()` is an `int` and `d.pop(k)` a `V`. `d.try_get(k)` is an `Option[V]`. `d.get(k)`
   has **no known type** (it gives `None` for a missing key, so `case None` must stay possible);
-  `d.get(k, default)` is a `V` when the default fits. Strict mode (Part 2d) makes `get`
-  return an `Option`.
+  `d.get(k, default)` is a `V` when the default fits. In annotated code (section 14) `get`
+  returns an `Option[V]`.
 - Contents are compared exactly for lists and dicts (they can change): a `list[Dog]` is **not**
   a `list[Animal]`. `Option` and `Result` are read-only, so `Option[Dog]` fits `Option[Animal]`.
   A list written out as `[Dog()]` may be given to `list[Animal]`.
 - An unannotated `let mut xs = [1, 2]` keeps **unknown contents**, so it may hold anything
   later. An unannotated `let xs = [1, 2]` (frozen) is a `list[int]`. Write
-  `let mut xs: list[int] = [1, 2]` to get the strict checking for a changeable list.
+  `let mut xs: list[int] = [1, 2]` to get the strict checking for a changeable list. Inside
+  an annotated function `let mut` keeps the full type (section 14).
 
 ```ramen
 fn total(xs: list[int]) -> int:
@@ -235,12 +236,13 @@ Output:
 
 For every **annotated** function (every parameter has a type and there is a `->` return type,
 which may be `-> None`; a method counts when everything except `self` is written), the checker can record the type it found for every
-expression and every variable. This record is the typed tree. It only records: it never adds
-an error, and loose code is not recorded at all.
+expression and every variable. This record is the typed tree. Loose code is not recorded at
+all. Annotated code is also checked by the strict rules of section 14, so a file with unknown
+types in an annotated function is reported as an error and has no typed tree.
 
 - A type is written like an annotation (`int`, `list[int]`, `Option[int]`, a class name).
-  **`?` means unknown** (`null` in JSON): the checker could not tell. Today that is, for
-  example, `d.get(k)` and a value that comes from an untyped function.
+  **`?` means unknown** (`null` in JSON): the checker could not tell. In annotated code the
+  only unknown expressions left are the ones section 14 allows, such as a bare `return`.
 - An empty `[]` or `{}` written where a type is declared gets that type
   (`let xs: list[int] = []` records `[]` as `list[int]`). Without a declaration it is `list`
   (contents unknown).
@@ -426,7 +428,7 @@ caught: index 5 is out of range (length is 1)
 
 - `d[key]` and `items[i]` are errors when the key or index does not exist.
 - `d.get(key)` gives the value, or `None` when the key is missing. `d.get(key, default)`
-  gives `default`. **`get` does not return an `Option`.** This is deliberate: a value stored
+  gives `default`. **In loose code `get` does not return an `Option`** (annotated code does, see section 14). This is deliberate: a value stored
   as `None` and a missing key cannot be told apart with `get`.
 - When the difference matters, use `d.try_get(key)` or `items.try_get(i)`. They return
   `Some(value)` or `None` (an `Option`) and work with `match`, `is_some`, `unwrap_or`.
@@ -485,31 +487,61 @@ version; until then these are the rules.
 
 | Question | Decision | Why |
 |---|---|---|
-| Does `dict.get` return an `Option`? | **No.** It returns the value or `None`. `try_get` is the `Option` version. | `try_get` already exists, so both needs are met. Changing `get` would break every lesson and example. |
-| Are `and` / `or` bool-only? | **No.** They accept any value and return an operand. | Chosen by the language author on 2026-12-06, together with the truthiness list above. |
+| Does `dict.get` return an `Option`? | **In loose code, no**: it returns the value or `None`; `try_get` is the `Option` version. **In annotated code, yes** (section 14). | `try_get` already exists, so both needs are met. Changing `get` would break every lesson and example. |
+| Are `and` / `or` bool-only? | **In loose code, no**: they accept any value and return an operand. **In annotated code, yes** (section 14). | Chosen by the language author on 2026-12-06, together with the truthiness list above. |
 | Do functions become values? | **Not in v0.2.0.** | It needs a new value kind, a call-by-value opcode, closure rules and changes in the checker, VM and native backend. Planned for a later version. |
 | Do keyword arguments come in? | **Not in v0.2.0.** | Needs parser, checker and both backends to agree on name matching and defaults. Planned for a later version, together with default values. |
 | `//` and `%` on negative numbers | **Floor**, like Python. | Chosen by the language author on 2026-12-06. |
 | Block scope for `let` | **None.** Names live until the end of the function or file. | It is how the implementation works today; documented, not endorsed. |
 
-## 14. PLANNED, not implemented yet: strict (annotated) code
+## 14. Strict mode: annotated code
 
-**Nothing in this section is true today.** It is the design for a later version, so that
-the checker and the compiler can follow one set of rules. v0.2.x runs all code the flexible way.
+A function is **annotated** when every parameter has a written type **and** it has a written
+`->` return type (`-> None` for a function that returns nothing; a method does not need a type
+for `self`). Everything else is **loose** and behaves exactly as in the sections above. A
+`.rmn` file can mix both. `check`, `run` and `types` apply the strict rules to annotated
+functions only; the errors are ordinary `TypeError`s with a line, a column and a fix.
 
-- A function is **annotated** when every parameter has a type and it has an explicit `->`
-  return type (`-> None` for a function that returns nothing).
-  Everything else is untyped and stays as flexible as today.
-- Inside annotated code, a type the checker does not know is an **error**, not "allowed".
-- Inside annotated code, `and`, `or`, `not` and the conditions of `if` and `while` must be
-  `bool`. The truthiness rules of section 2 apply to untyped code only.
-- Inside annotated code, `dict.get(key)` returns an `Option` (`Some(v)` or `None`) instead of
-  the value or `None`.
-- Values that come from `pyimport` can never be used in annotated code and can never be
-  compiled.
-- Functions as values, keyword arguments and default arguments are postponed until after
-  the compiler exists.
-- Annotated functions that use only the core features may later be compiled to native code.
+1. **No unknown types.** Every expression inside an annotated function must have a known type.
+   - An unknown type is an error such as ``its type is unknown: the type of `x` is not known
+     here; add a type to `let x` ``, reported once, at the first unknown expression of a
+     statement.
+   - **A typed `let` vouches for a value** the checker cannot see into:
+     `let n: int = untyped_fn()`. The value is checked when the line runs, on both engines;
+     for `list[T]`, `dict[K, V]`, `Option[T]` and `Result[T, E]` it looks at every item.
+     This also works for file-level lets (`let FILE: str = os.env("F", "x")`).
+   - Allowed to be unknown on their own, because the place they stand in decides: a bare
+     `return`, `None`, `[]`, `{}`, `Some(x)`, `Ok(x)`, `Err(e)`, and a call on its own line
+     whose result is thrown away (its arguments are still checked).
+   - A type that does not say what is inside is unknown: plain `list`, `dict`, `Option`,
+     `Result`, `any`, and `[1, "a"]`. Write `list[int]` and so on.
+   - `let mut xs = [1, 2]` keeps its full type (`list[int]`) in annotated code, so giving it
+     another type later is an error. In loose code it still forgets its contents.
+   - The checker knows more here than in loose code: the fields of a class are the types
+     `init` assigns (`self.title = title` with `title: str` makes `title` a `str`; two
+     different types, or an unknown one, make it unknown); `for k, v in d.items()` and
+     `for i, x in enumerate(xs)` type their variables.
+   - Known types for `abs`, `round`, `sum` (of `list[int]`), `min`, `max`, and for `math`, `io`,
+     `os`, `sys`, `time` and `random` (see `stdtypes.py`). `json` and `http` answers are
+     unknown: bring them in with a typed `let`.
+2. **Bool conditions.** The conditions of `if`, `elif` and `while`, and the operands of `and`,
+   `or` and `not`, must be `bool` (no truthiness). Loose code keeps section 2.
+3. **`dict.get(k)` is an `Option[V]`** in annotated code (the engines run it as `try_get`).
+   `d.get(k, default)` still gives the value type. Loose code still gets the value or `None`.
+4. **`pyimport` and `import py` values cannot be used** in annotated code (an error that
+   names the value). Use them from loose functions.
+5. **The boundary.** When loose code calls an annotated function (also a method or a
+   constructor), the arguments are looked at inside at run time: every item of a list, every
+   key and value of a dict, and what is inside `Some`/`Ok`/`Err`. A wrong one is a
+   `RuntimeError` naming the parameter and the item (`'xs' must be list[int], but item 1 is
+   str`). Calls from annotated code to annotated code are not checked again (the checker has
+   already done it). A loose function with written parameter types keeps the old first-word
+   check only.
+6. **Errors.** Every strict error has a line, a column, a message and a fix, and `check
+   --json` lists them like any other error.
+
+Not changed in this part: functions as values, keyword and default arguments, native
+compilation (`--native` refuses `-> None` and everything else it did not support).
 
 ## 15. Known gaps
 

@@ -1,0 +1,6 @@
+ann is winning
+bob has 4
+eve is not playing
+5.0
+7
+caught: 'xs' must be list[int], but item 0 is str
