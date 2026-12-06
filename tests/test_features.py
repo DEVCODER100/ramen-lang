@@ -114,6 +114,46 @@ class FeatureTests(ProgramHelpers):
     def test_division_needs_a_value(self):
         self.fails_at("print(5 //)", "SyntaxError", 1, 11, "expected a value")
 
+    # ----- 4. True and False -----
+
+    def test_true_and_false_are_values(self):
+        self.prints('print(True)\nprint(False)\nprint(str(True) + "!")\n'
+                    "print(True == (1 < 2))\nprint([True, False])",
+                    "True", "False", "True!", "True", "[True, False]")
+
+    def test_bool_is_not_an_int(self):
+        self.prints("print(True == 1)\nprint(False == 0)", "False", "False")
+
+    def test_bool_variables_and_types(self):
+        self.prints("let a: bool = True\nlet mut b = False\nb = a\nprint(b)", "True")
+
+    def test_bool_functions(self):
+        self.prints("fn big(n: int) -> bool:\n    return n > 1\nprint(big(2))\nprint(big(0))\n"
+                    "fn show(flag: bool):\n    if flag:\n        print(\"on\")\n"
+                    "    else:\n        print(\"off\")\nshow(True)\nshow(False)",
+                    "True", "False", "on", "off")
+
+    def test_loop_on_a_bool(self):
+        self.prints("let mut go = True\nwhile go:\n    print(1)\n    go = False", "1")
+
+    def test_bool_in_int_places_is_a_type_error(self):
+        self.fails_at("let c: int = True", "TypeError", 1, 1, "declared int")
+        self.fails_at("let mut b = True\nb = 1", "TypeError", 2, 1, "cannot be given int")
+        self.fails_at("fn f() -> int:\n    return True\nprint(f())", "TypeError", 2, 5,
+                      "must return int, not bool")
+        self.fails_at("fn f(flag: bool):\n    print(flag)\nf(1)", "TypeError", 3, 1,
+                      "to be bool")
+
+    def test_bool_cannot_do_arithmetic_or_ordering(self):
+        self.fails_at("print(True + 1)", "TypeError", 1, 12, "between bool and int")
+        self.fails_at("print(True < False)", "TypeError", 1, 12, "between bool and bool")
+
+    def test_wrong_spelling_is_just_a_missing_variable(self):
+        self.fails_at("print(true)", "RuntimeError", 1, 7, "does not exist")
+
+    def test_bool_native_refused(self):
+        self.native_refuses("let a = True\nprint(a)", 1, "True and False")
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

@@ -45,7 +45,9 @@ RAMEN: 12
 - `print(value)` takes exactly one value.
 - Values: whole numbers `0 1 -2`, strings `"text"` (escapes `\n \" \\`),
   lists `[1, 2]`. Index from 0: `items[0]`.
-- Types: `int`, `str`, `bool`, `list`. A `bool` comes only from a comparison.
+- Types: `int`, `str`, `bool`, `list`. `True` and `False` are the `bool` values,
+  and a comparison makes one too. A `bool` is not an `int`: `True == 1` is
+  `False` and `True + 1` is an error.
 - Operators: `+` (two ints, two strings or two lists), `-` and `*` (ints),
   `-x` negates (`-2`, `5 - -3`), `//` whole division and `%` remainder (both
   round **down**: `-7 // 2` is `-4`, `-7 % 3` is `2`), `/` gives a decimal
@@ -56,14 +58,13 @@ RAMEN: 12
 ## Does NOT exist
 
 - Decimal literals (`1.5`)
-- `True`, `False`, `None`, `and`, `or`, `not`
+- `None`, `and`, `or`, `not`
 - `elif`, `break`, `continue`, `pass`, empty blocks
 - Single-quoted strings, f-strings
 - Methods such as `.append()`, dictionaries, tuples, classes
 - Changing one item: `items[0] = 5`
 
-Workarounds: add to a list with `items = items + [x]` (needs `let mut`).
-For "false" use `1 == 0`. To count down, loop upward and compute positions.
+Workaround: add to a list with `items = items + [x]` (needs `let mut`).
 
 ## Rules that differ from Python
 

@@ -1,0 +1,20 @@
+# True and False are real values of type bool
+let ready: bool = True
+let mut done = False
+
+fn is_even(n: int) -> bool:
+    return n % 2 == 0
+
+print(ready)
+print(done)
+print(is_even(4))
+print(is_even(7))
+
+if ready:
+    print("ready!")
+
+while done == False:
+    print("working")
+    done = True
+
+print(True == 1)
