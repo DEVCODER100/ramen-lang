@@ -217,7 +217,7 @@ LIST = {
 
 DICT = {
     "len": (len, 0, 0, "int", SAFE),
-    "get": (dict_get, 1, 2, "V", SAFE),
+    "get": (dict_get, 1, 2, None, SAFE),
     "try_get": (dict_try_get, 1, 1, "Option[V]", SAFE),
     "keys": (lambda table: list(table.keys()), 0, 0, "list[K]", SAFE),
     "values": (lambda table: list(table.values()), 0, 0, "list[V]", SAFE),
@@ -244,12 +244,11 @@ RESULT = {
 }
 
 # What the arguments must be (only the ones that are checked), per container type.
+# Only methods that PUT something in are checked. A question such as
+# [1, 2].count("a") or d.get(5) has a fine answer (0, None), so it is never an error.
 PARAMS = {
-    "list": {"append": ("T",), "insert": ("int", "T"), "remove": ("T",),
-             "extend": ("list[T]",), "index": ("T",), "count": ("T",)},
-    "dict": {"get": ("K",), "try_get": ("K",), "pop": ("K",), "update": ("dict[K, V]",)},
-    "Option": {"unwrap_or": ("T",)},
-    "Result": {"unwrap_or": ("T",)},
+    "list": {"append": ("T",), "insert": ("int", "T"), "extend": ("list[T]",)},
+    "dict": {"update": ("dict[K, V]",)},
 }
 
 # The letters each container type gives its type arguments, in order.

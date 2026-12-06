@@ -180,14 +180,19 @@ Output:
 - What the checker knows: `xs[0]` and `for x in xs` give the element type of `xs: list[int]`;
   for a `dict[K, V]`, `d[k]` is a `V` and `for k in d` gives a `K`. Literals have a type:
   `[1, 2]` is `list[int]`, `{"a": 1}` is `dict[str, int]`, `Some(1)` is `Option[int]`,
-  `Ok(1)` is `Result[int, ?]`, `parse_int(s)` is `Result[int, str]`, `range(n)` is
+  `Ok(1)` is `Result[int, any]` (`any` means unknown), `parse_int(s)` is `Result[int, str]`, `range(n)` is
   `list[int]`, `str.split()` is `list[str]`.
   A mixed list (`[1, "a"]`) or an empty one (`[]`) has unknown contents. `case Some(x)` on an
   `Option[int]` makes `x` an `int`.
-- Wrong use is a type error: `let xs: list[int] = ["a"]`, `xs.append("a")`,
-  `return ["a"]` from `-> list[int]`, `xs[0] = "a"`, `d[1]` on a `dict[str, int]`,
-  `list[int] + list[str]`. `xs.pop()` is an `int`; `d.get(k)` is a `V` (`get` still gives
-  `None` for a missing key at run time, and `try_get` is an `Option[V]`).
+- Wrong use is a type error when it **puts** a wrong value in: `let xs: list[int] = ["a"]`,
+  `xs.append("a")`, `xs.insert(0, "a")`, `xs.extend(["a"])`, `xs[0] = "a"`, `d["k"] = "a"` on a
+  `dict[str, int]`, `return ["a"]` from `-> list[int]`, or giving a `list[str]` to a parameter
+  that wants `list[int]`. A **question** is never an error, because it has a fine answer:
+  `xs.count("a")` is `0`, `d.get(5)` is `None`, `[1] + ["a"]` is a list of unknown contents.
+- `xs.pop()` is an `int` and `d.pop(k)` a `V`. `d.try_get(k)` is an `Option[V]`. `d.get(k)`
+  has **no known type** (it gives `None` for a missing key, so `case None` must stay possible);
+  `d.get(k, default)` is a `V` when the default fits. Strict mode (Part 2d) makes `get`
+  return an `Option`.
 - Contents are compared exactly for lists and dicts (they can change): a `list[Dog]` is **not**
   a `list[Animal]`. `Option` and `Result` are read-only, so `Option[Dog]` fits `Option[Animal]`.
   A list written out as `[Dog()]` may be given to `list[Animal]`.

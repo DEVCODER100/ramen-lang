@@ -249,8 +249,6 @@ def type_of(node, env, signatures):
             fail(line, f"index must be an int, not {index}")
         if kind == "dict":
             keys, values = (arguments_of(target) + (None, None))[:2]
-            if not compatible(keys, index, signatures):
-                fail(line, f"this dict needs {keys} keys, but the key is {index}")
             return values if values != "any" else None
         return element_of(target)
 
@@ -318,7 +316,15 @@ def check_method_call(node, env, signatures, as_value=True):
             if not compatible(want, got, signatures):
                 fail(line, f"{target}.{name} needs {want} for argument {number}, "
                            f"but got {got}")
-        return fill_in(returns, letters)
+        result = fill_in(returns, letters)
+        # d.get(k) may be None, so it has no type until strict mode (Part 2d) makes it an
+        # Option. With a default it is the contents type, if the default fits.
+        if name == "get":
+            result = letters.get("V") if len(types) == 2 and compatible(
+                letters.get("V"), types[1], signatures) else None
+        if name == "unwrap_or" and not compatible(result, types[0], signatures):
+            result = None  # the default is not the contents type: the answer could be either
+        return result
 
     if kind in ("int", "float", "bool", "Error"):
         fail(line, f"{target} has no method {name!r}")
@@ -365,19 +371,11 @@ def check_arguments(name, parameters, types, line, signatures):
             fail(line, f"{name!r} needs {parameter!r} to be {wanted}, but got {got}")
 
 
-def list_sum(left, right, bad, signatures):
-    """list[int] + list[int] is list[int]. list[int] + list[str] is a mistake.
-    If either side's contents are unknown, so are the contents of the result."""
-    if left == right:
-        return left
-    first, second = arguments_of(left), arguments_of(right)
-    if not first or not second:
-        return "list"
-    if first[0] == "any" or second[0] == "any":
-        return "list"
-    if not same_type(first[0], second[0], signatures):
-        bad()
-    return "list"
+def list_sum(left, right):
+    """list[int] + list[int] is list[int]. Anything else (list[int] + list[str],
+    or a list with unknown contents) is a list whose contents are unknown:
+    [1] + ["a"] runs fine, so it is not an error."""
+    return left if left == right else "list"
 
 
 def operator_type(label, left, right, line, signatures):
@@ -405,7 +403,7 @@ def operator_type(label, left, right, line, signatures):
                 return "float" if "float" in known else "int"
             if left == right and left in kinds:
                 if left == "list":
-                    return list_sum(full_left, full_right, bad, signatures)
+                    return list_sum(full_left, full_right)
                 return left
             bad()
         if known <= NUMBERS:

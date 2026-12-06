@@ -178,7 +178,7 @@ class ElementTypes(ProgramHelpers):
         self.fails("fn f(d: dict[str, int]):\n    d[\"a\"] = \"b\"", "TypeError", 2,
                    "holds int values")
         self.fails("fn f(d: dict[str, int]):\n    d[1] = 2", "TypeError", 2, "needs str keys")
-        self.fails("fn f(d: dict[str, int]):\n    return d[1]", "TypeError", 2, "needs str keys")
+        self.prints("fn f(d: dict[str, int]):\n    return d.get(1)\nprint(f({\"a\": 1}))", "None")
 
     def test_option_and_result_contents(self):
         self.fails("fn f() -> Option[int]:\n    return Some(\"a\")", "TypeError", 2,
@@ -202,8 +202,9 @@ class ElementTypes(ProgramHelpers):
     def test_adding_lists(self):
         self.prints("let a: list[int] = [1]\nlet b: list[int] = [2]\nlet c: list[int] = a + b\n"
                     "print(c)", "[1, 2]")
-        self.fails("fn f(a: list[int], b: list[str]):\n    return a + b", "TypeError", 2,
-                   "cannot use '+' between list[int] and list[str]")
+        # different contents, or unknown contents: it runs, so it is not an error
+        self.prints("print([1] + [\"a\"])\nlet a = [1]\nlet b = [\"x\"]\nlet c: list = a + b\n"
+                    "print(c)", "[1, 'a']", "[1, 'x']")
         self.wrong("let a: list[int] = [1]", "a + a", "list[str]", "list[int]")
         self.wrong("let a: list[int] = [1]", "a * 2", "list[str]", "list[int]")
 
@@ -239,7 +240,7 @@ class TypedMethods(ProgramHelpers):
         for expression, got in [
             ("xs.pop()", "int"), ("xs.pop(0)", "int"), ("xs.try_get(0)", "Option[int]"),
             ("xs.copy()", "list[int]"), ("xs.len()", "int"), ("xs.index(1)", "int"),
-            ("d.get(\"a\")", "float"), ("d.get(\"a\", 1.5)", "float"),
+            ("d.get(\"a\", 1.5)", "float"),
             ("d.try_get(\"a\")", "Option[float]"), ("d.keys()", "list[str]"),
             ("d.values()", "list[float]"), ("d.pop(\"a\")", "float"),
             ("d.copy()", "dict[str, float]"),
@@ -261,16 +262,21 @@ class TypedMethods(ProgramHelpers):
             ("xs.append(\"a\")", "list[int].append needs int for argument 1, but got str"),
             ("xs.insert(0, \"a\")", "needs int for argument 2, but got str"),
             ("xs.insert(\"a\", 1)", "needs int for argument 1, but got str"),
-            ("xs.remove(\"a\")", "needs int"),
-            ("xs.index(\"a\")", "needs int"),
-            ("xs.count(1.5)", "needs int"),
             ("xs.extend([\"a\"])", "needs list[int] for argument 1, but got list[str]"),
-            ("d.get(1)", "dict[str, int].get needs str for argument 1, but got int"),
-            ("d.pop(1)", "needs str"),
             ("d.update({1: 1})", "needs dict[str, int] for argument 1"),
-            ("let n = o.unwrap_or(\"a\")", "Option[int].unwrap_or needs int"),
         ]:
             self.fails(head + "    " + body, "TypeError", 2, words)
+
+    def test_questions_are_never_errors(self):
+        # a question with a "wrong" type has a fine answer, so it must still run
+        self.prints("let xs = [1, 2]\nlet d = {\"a\": 1}\nlet o = Some(1)\n"
+                    "print(xs.count(\"a\"), xs.index(1.0), d.get(5), d.try_get(5), d.get(5, 0))\n"
+                    "print(o.unwrap_or(\"z\"), 3 in xs, \"a\" in xs)",
+                    "0 0 None None 0", "1 False False")
+        # d.get(k) may be None, so `case None` must stay possible
+        self.prints("let d = {\"a\": 1}\nmatch d.get(\"b\"):\n    case None:\n"
+                    "        print(\"missing\")\n    case v:\n        print(v)", "missing")
+        self.prints("let d: dict[str, int] = {\"a\": 1}\nlet n: int = d.get(\"a\", 0)\nprint(n)", "1")
 
     def test_good_calls_still_work(self):
         self.prints("fn f(xs: list[int], d: dict[str, int]):\n    xs.append(1)\n"
