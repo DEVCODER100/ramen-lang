@@ -12,7 +12,7 @@ class Animal:
         return f"Animal({self.name})"
 
 class Dog(Animal):
-    fn init(self, name: str, tricks: list):
+    fn init(self, name: str, tricks: list[str]):
         Animal.init(self, name)
         self.tricks = tricks
 

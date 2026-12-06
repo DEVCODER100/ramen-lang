@@ -458,6 +458,8 @@ class Parser:
         if len({p[0] for p in parameters}) != len(parameters):
             raise SyntaxError(f"Line {line}: two parameters have the same name")
         return_type = self.return_type()
+        if name == "init" and self.in_class_body and return_type is None:
+            return_type = "None"  # a constructor gives nothing back: '-> None' is understood
         saved = (self.in_function, self.in_class_body, self.loop_depth)
         self.in_function, self.in_class_body, self.loop_depth = True, False, 0
         try:
