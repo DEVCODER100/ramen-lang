@@ -14,7 +14,7 @@ import time as python_time
 import urllib.error
 import urllib.request
 
-from values import NONE, ErrorValue, Ok, Err, Some, type_name
+from values import INT_MAX, INT_MIN, NONE, ErrorValue, Ok, Err, Some, type_name
 
 
 class StdlibError(Exception):
@@ -89,9 +89,12 @@ IO = {"read_file": read_file, "write_file": write_file, "append_file": append_fi
 def math_function(function, name):
     def wrapper(*args):
         try:
-            return function(*[number(a) for a in args])
+            result = function(*[number(a) for a in args])
         except (ValueError, OverflowError):
             raise StdlibError(f"math domain error in {name}") from None
+        if type(result) is int and not INT_MIN <= result <= INT_MAX:
+            raise StdlibError(f"integer overflow in {name} (ints are 64-bit)")
+        return result
     return wrapper
 
 
@@ -174,6 +177,8 @@ def from_json_value(value):
         return [from_json_value(item) for item in value]
     if type(value) is dict:
         return {key: from_json_value(item) for key, item in value.items()}
+    if type(value) is int and not INT_MIN <= value <= INT_MAX:
+        raise StdlibError("integer overflow: the JSON number does not fit in 64 bits")
     return value
 
 

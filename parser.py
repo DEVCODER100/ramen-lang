@@ -1,7 +1,7 @@
 import sys
 
 from lexer import Position, lex
-from values import NONE
+from values import INT_MAX, INT_MIN, NONE
 
 # Grammar (the rules of RAMEN). A "block" is an indented list of statements.
 #   statement  -> "let" "mut"? NAME (":" TYPE)? "=" expression
@@ -37,6 +37,15 @@ from values import NONE
 
 OPERATORS = {"PLUS": "+", "MINUS": "-", "STAR": "*", "SLASH": "/",
              "DSLASH": "//", "PERCENT": "%"}
+
+
+def number_node(text, line):
+    """A whole number. One that does not fit in 64 bits becomes a 'bignum',
+    which is an 'integer overflow' error when its line runs."""
+    digits = text.lstrip("-")
+    if len(digits) > 20 or not INT_MIN <= int(text) <= INT_MAX:
+        return (f"bignum {text}", line)
+    return (f"number {text}",)
 
 
 class Parser:
@@ -587,9 +596,10 @@ class Parser:
         if self.peek()[0] == "MINUS":
             line = self.advance()[2]
             operand = self.unary()
-            kind = operand[0].split()[0]
-            if kind in ("number", "float") and " " in operand[0]:
-                return (f"{kind} -{operand[0].split()[1]}",)  # -5 is just a number
+            kind, *rest = operand[0].split()
+            if kind in ("number", "bignum", "float") and rest:  # -5 is just a number
+                value = rest[0][1:] if rest[0].startswith("-") else "-" + rest[0]
+                return (f"float {value}",) if kind == "float" else number_node(value, line)
             return ("neg", operand, line)
         return self.postfix()
 
@@ -636,7 +646,7 @@ class Parser:
 
         if kind == "NUMBER":
             self.advance()
-            return (f"float {text}",) if "." in text else (f"number {text}",)
+            return (f"float {text}",) if "." in text else number_node(text, line)
 
         if kind == "STRING":
             self.advance()

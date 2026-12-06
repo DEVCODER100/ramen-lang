@@ -350,6 +350,97 @@ class FeatureTests(ProgramHelpers):
     def test_append_native_refused(self):
         self.native_refuses("let mut a = [1]\na.append(2)", 1, "lists")
 
+    # ----- B3. 64-bit integers -----
+
+    BIG = "9223372036854775807"  # the largest int
+    SMALL = "-9223372036854775807 - 1"  # the smallest int (-9223372036854775808)
+
+    def test_the_edges_of_64_bits_work(self):
+        self.prints(f"print({self.BIG})\nprint(-9223372036854775808)\nprint({self.SMALL})\n"
+                    f"print({self.BIG} + 0)\nprint({self.BIG} - {self.BIG})\n"
+                    "print(4611686018427387903 * 2)\nprint(- -5)\n"
+                    "print(- -9223372036854775807)",
+                    "9223372036854775807", "-9223372036854775808", "-9223372036854775808",
+                    "9223372036854775807", "0", "9223372036854775806", "5",
+                    "9223372036854775807")
+
+    def test_overflow_in_each_operator(self):
+        cases = [(f"{self.BIG} + 1", 27), (f"-{self.BIG} - 2", 28),
+                 ("4611686018427387904 * 2", 27)]
+        for source, column in cases:
+            with self.subTest(source):
+                self.fails_at(f"print({source})", "RuntimeError", 1, column,
+                              "integer overflow")
+
+    def test_overflow_of_negating_and_dividing_the_smallest_int(self):
+        self.fails_at(f"let m = {self.SMALL}\nprint(-m)", "RuntimeError", 2, 7,
+                      "integer overflow")
+        self.fails_at(f"let m = {self.SMALL}\nprint(m // -1)", "RuntimeError", 2, 9,
+                      "integer overflow")
+        self.prints(f"let m = {self.SMALL}\nprint(m % -1)\nprint(m + 1)", "0",
+                    "-9223372036854775807")
+
+    def test_overflow_in_a_loop_stops_the_program(self):
+        self.fails_at("let mut x = 1\nfor i in range(70):\n    x *= 2\nprint(x)",
+                      "RuntimeError", 3, 7, "integer overflow")
+        self.fails_at(f"let mut x = {self.BIG}\nx += 1", "RuntimeError", 2, 3,
+                      "integer overflow")
+
+    def test_overflow_inside_a_function_and_an_fstring(self):
+        self.fails_at("fn f(n: int) -> int:\n    return n * 4611686018427387904\n"
+                      "print(f(1))\nprint(f(2))", "RuntimeError", 2, 14, "integer overflow")
+        self.fails_at(f'print(f"{{{self.BIG} + 1}}")', "RuntimeError", 1, 30,
+                      "integer overflow")
+
+    def test_a_number_in_the_source_that_is_too_big(self):
+        # a RuntimeError when its line runs: the lines before it still print
+        self.fails_at("print(1)\nprint(9223372036854775808)", "RuntimeError", 2, 7,
+                      "integer overflow")
+        self.fails_at("print(-9223372036854775809)", "RuntimeError", 1, 7, "integer overflow")
+        self.fails_at("print(- -9223372036854775808)", "RuntimeError", 1, 7,
+                      "integer overflow")
+        self.fails_at("print(" + "9" * 5000 + ")", "RuntimeError", 1, 7, "integer overflow")
+        output, _ = self.run_both(self.write("main.rmn", "print(1)\nprint(9223372036854775808)"))
+        self.assertEqual(output, ["1"])
+
+    def test_the_message_names_the_limits(self):
+        _, problem = self.run_both(self.write("main.rmn", f"print({self.BIG} + 1)"))
+        self.assertIn("64-bit", problem["message"])
+        self.assertIn("-9223372036854775808", problem["message"])
+        self.assertIn("smaller numbers", problem["fix"])
+
+    def test_int_function_and_parse_int(self):
+        self.prints('print(int("9223372036854775807"))\nprint(parse_int("99999999999999999999"))'
+                    '\nprint(parse_int("5"))',
+                    "9223372036854775807",
+                    'Err("\'99999999999999999999\' does not fit in 64 bits")',
+                    "Ok(5)")
+        self.fails_at('print(int("9223372036854775808"))', "RuntimeError", 1, 7,
+                      "integer overflow")
+        self.fails_at('print(int("1" + "0" * 5000))', "RuntimeError", 1, 7, "integer overflow")
+        self.fails_at('print(int("abc"))', "RuntimeError", 1, 7, "cannot turn")
+        self.fails_at("let big = 1000000.0 * 1000000.0 * 1000000.0 * 1000.0\nprint(int(big))",
+                      "RuntimeError", 2, 7, "integer overflow")
+
+    def test_decimals_are_not_limited(self):
+        self.prints(f"print({self.BIG} + 1.5)\nprint(2 * 0.5)", "9.223372036854776e+18", "1.0")
+
+    def test_library_functions_obey_the_rule(self):
+        self.prints("import py math\nprint(math.factorial(20))", "2432902008176640000")
+        self.fails_at("import py math\nprint(math.factorial(21))", "RuntimeError", 2, 7,
+                      "integer overflow")
+        self.fails_at("import py math\nprint(math.lcm(4611686018427387904, 3))",
+                      "RuntimeError", 2, 7, "integer overflow")
+        self.fails_at("import math\nlet big = 1000000.0 * 1000000.0 * 1000000.0 * 1000.0\n"
+                      "print(math.floor(big))", "RuntimeError", 3, 7, "integer overflow")
+        self.fails_at('import json\nprint(json.parse("99999999999999999999"))',
+                      "RuntimeError", 2, 7, "integer overflow")
+
+    def test_overflow_is_a_run_error_not_a_check_error(self):
+        # `check` does not run the program, so it cannot see an overflow
+        output, problem = self.run_both(self.write("main.rmn", f"print({self.BIG} + 1)"))
+        self.assertEqual((output, problem["type"]), ([], "RuntimeError"))
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

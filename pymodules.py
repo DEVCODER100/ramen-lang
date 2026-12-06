@@ -6,12 +6,12 @@ To allow something new, add it here. Nothing else can be reached.
 import json
 import math
 
-MAX_FACTORIAL = 1000  # bigger ones take far too long
+MAX_FACTORIAL = 20  # 21! does not fit in a 64-bit int
 
 
 def factorial(n):
     if n > MAX_FACTORIAL:
-        raise ValueError(f"factorial is limited to {MAX_FACTORIAL}")
+        raise ValueError(f"integer overflow: factorial is limited to {MAX_FACTORIAL}")
     return math.factorial(n)
 
 

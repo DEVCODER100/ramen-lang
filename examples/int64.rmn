@@ -1,0 +1,22 @@
+# Ints are 64-bit signed numbers.
+let biggest = 9223372036854775807
+let smallest = -biggest - 1
+print(biggest)
+print(smallest)
+
+# 20! is the biggest factorial that fits.
+let mut f = 1
+for n in range(1, 21):
+    f = f * n
+print(f)
+
+# One more step would stop the program with "integer overflow":
+#     f = f * 21
+# so check first when the numbers might get big.
+fn safe_double(n: int) -> int:
+    if n > biggest // 2:
+        return biggest
+    return n * 2
+
+print(safe_double(5))
+print(safe_double(biggest))

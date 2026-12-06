@@ -122,6 +122,8 @@ class Compiler:
             kind, text = label.split()
             if kind == "number":
                 self.emit("CONST", int(text))
+            elif kind == "bignum":
+                self.emit("OVERFLOW", None, children[0])
             elif kind == "float":
                 self.emit("CONST", float(text))
             elif kind == "call":

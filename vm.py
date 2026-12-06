@@ -12,7 +12,7 @@ import operator
 import interpreter as base
 from compiler import compile_program
 from interpreter import BORROWED, RamenError
-from values import Function
+from values import INT_MAX, INT_MIN, Function
 
 # Whole-number maths is the most common thing a program does: skip the checks.
 INT_OPS = {"+": operator.add, "-": operator.sub, "*": operator.mul,
@@ -68,7 +68,11 @@ def execute(code, variables, return_type=None):
                     right = pop()
                     left = pop()
                     if type(left) is int and type(right) is int and arg in INT_OPS:
-                        push(INT_OPS[arg](left, right))
+                        result = INT_OPS[arg](left, right)  # a bool also fits
+                        if INT_MIN <= result <= INT_MAX:
+                            push(result)
+                        else:
+                            base.overflow(line)
                     else:
                         push(base.apply_operator(arg, left, right, line))
 
@@ -166,6 +170,9 @@ def execute(code, variables, return_type=None):
                         position = arg
                     else:
                         pop()
+
+                elif op == "OVERFLOW":
+                    base.overflow(line)
 
                 elif op == "NEG":
                     push(base.negate(pop(), line))

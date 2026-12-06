@@ -11,7 +11,7 @@ can do anything Python can. Only run programs you trust.
 import importlib
 import re
 
-from values import NONE, Err, ErrorValue, Ok, PyObject, Some
+from values import INT_MAX, INT_MIN, NONE, Err, ErrorValue, Ok, PyObject, Some
 
 
 class BridgeError(Exception):
@@ -59,6 +59,9 @@ def from_python(obj):
     if obj is None:
         return NONE
     kind = type(obj)
+    if kind is int and not INT_MIN <= obj <= INT_MAX:
+        raise BridgeError("integer overflow: a number from Python does not fit "
+                          "in 64 bits")
     if kind in (bool, int, float, str):
         return obj
     if kind in (list, tuple, set, frozenset):

@@ -19,6 +19,10 @@ class NoneType:
 
 NONE = NoneType()
 
+# RAMEN ints are 64-bit signed numbers
+INT_MIN = -2 ** 63
+INT_MAX = 2 ** 63 - 1
+
 
 class Some:
     """An Option that holds a value."""

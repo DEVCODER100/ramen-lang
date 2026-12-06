@@ -20,7 +20,7 @@ from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
 from stdlib import ExitProgram
-from values import (NONE, ClassDef, Err, ErrorValue, Function, Instance, Ok,
+from values import (INT_MAX, INT_MIN, NONE, ClassDef, Err, ErrorValue, Function, Instance, Ok,
                     PyObject, Some, equal, has_type, show, type_name)
 
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=")
@@ -111,6 +111,18 @@ def is_number(value):
     return type(value) in (int, float)
 
 
+def overflow(line):
+    raise RamenError(f"Line {line}: integer overflow (ints are 64-bit: "
+                     f"{INT_MIN} to {INT_MAX})")
+
+
+def fit(value, line):
+    """An int result must fit in 64 bits. Anything else passes through."""
+    if type(value) is int and not INT_MIN <= value <= INT_MAX:
+        overflow(line)
+    return value
+
+
 def apply_operator(label, left, right, line):
     """Do an operator, but only between types that make sense."""
     kinds = (type(left), type(right))
@@ -122,7 +134,7 @@ def apply_operator(label, left, right, line):
         return not equal(left, right)
     if label == "+":
         if numbers:
-            return left + right
+            return fit(left + right, line)
         if kinds[0] is kinds[1] and kinds[0] in (str, list):
             if len(left) + len(right) > MAX_LENGTH:
                 raise RamenError(f"Line {line}: the result is too big "
@@ -130,10 +142,10 @@ def apply_operator(label, left, right, line):
             return left + right
     elif label == "-":
         if numbers:
-            return left - right
+            return fit(left - right, line)
     elif label == "*":
         if numbers:
-            return left * right
+            return fit(left * right, line)
         if (kinds[0] in (str, list) and kinds[1] is int) or \
                 (kinds[1] in (str, list) and kinds[0] is int):
             sequence, count = (left, right) if kinds[1] is int else (right, left)
@@ -147,7 +159,7 @@ def apply_operator(label, left, right, line):
                 raise RamenError(f"Line {line}: division by zero")
             if label == "/":
                 return left / right
-            return left // right if label == "//" else left % right
+            return fit(left // right if label == "//" else left % right, line)
     elif label in ("<", ">", "<=", ">="):
         if numbers or (kinds[0] is kinds[1] and kinds[0] is str):
             return {"<": left < right, ">": left > right,
@@ -175,7 +187,7 @@ def contains(container, item, line):
 def negate(value, line):
     if not is_number(value):
         raise RamenError(f"Line {line}: cannot use '-' on {type_name(value)}")
-    return -value
+    return fit(-value, line)
 
 
 def make_text(value, spec, line):
@@ -397,12 +409,18 @@ def run_builtin(name, args, line):
         value = args[0]
         if kinds[0] is str:
             try:
-                return int(value.strip())
+                return fit(int(value.strip()), line)
             except ValueError:
+                if value.strip().lstrip("+-").isdigit():  # too many digits
+                    overflow(line)
                 raise RamenError(f"Line {line}: cannot turn {value!r} "
                                  "into an int") from None
         if kinds[0] in (int, float, bool):
-            return int(value)
+            try:
+                return fit(int(value), line)
+            except (ValueError, OverflowError):  # nan or infinity
+                raise RamenError(f"Line {line}: cannot turn {value!r} "
+                                 "into an int") from None
         raise RamenError(f"Line {line}: cannot turn {type_name(value)} into an int")
 
     if name == "float":
@@ -421,9 +439,12 @@ def run_builtin(name, args, line):
     if name == "parse_int":
         need(1, 1, "one string")
         try:
-            return Ok(int(args[0].strip()))
+            number = int(args[0].strip())
         except ValueError:
             return Err(f"{args[0]!r} is not a whole number")
+        if not INT_MIN <= number <= INT_MAX:
+            return Err(f"{args[0]!r} does not fit in 64 bits")
+        return Ok(number)
 
     if name == "parse_float":
         need(1, 1, "one string")
@@ -571,7 +592,7 @@ def call_python(module_name, member, args, line):
     if not usable:
         raise RamenError(f"Line {line}: {name} returned something RAMEN "
                          "cannot hold (a decimal, null or object)")
-    return result
+    return fit(result, line)
 
 
 # ----- modules -----
@@ -1088,6 +1109,9 @@ def evaluate(node, variables):
 
     if kind == "number":
         return int(text)
+
+    if kind == "bignum":  # a whole number that does not fit in 64 bits
+        overflow(children[0])
 
     if kind == "float":
         return float(text)

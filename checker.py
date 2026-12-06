@@ -184,7 +184,7 @@ def type_of(node, env, signatures):
 
     kind, name = label.split()
 
-    if kind == "number":
+    if kind in ("number", "bignum"):
         return "int"
     if kind == "float":
         return "float"

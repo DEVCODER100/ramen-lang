@@ -33,6 +33,7 @@ USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  o
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
+    ("integer overflow", "Use smaller numbers: ints are 64-bit (up to 9223372036854775807)."),
     ("division by zero", "Check the number you divide by before dividing."),
     ("no case matches", "Add a 'case _:' at the end to catch everything else."),
     ("must handle", "Add the missing case, or end the match with 'case _:'."),

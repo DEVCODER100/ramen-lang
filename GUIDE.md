@@ -3,6 +3,15 @@
 RAMEN looks like Python but is a much smaller language. **Use only what is on
 this page.** Python features that are not listed here do not exist.
 
+## Integer rule
+
+Every `int` is a **64-bit signed** number: from -9223372036854775808 to
+9223372036854775807. If any operation (`+ - * //`, `-x`, `int(...)`, a number in
+the source, a library function) gives a result outside that range, the program
+stops with a runtime error that says **integer overflow**, with its line and
+column. Nothing wraps around. `check` cannot see it: only `run` can. Decimals
+are not limited this way.
+
 ## Workflow
 
 1. Write `file.rmn`.
@@ -91,7 +100,7 @@ import py math
 - `import helpers` loads `helpers.rmn` from the same folder; use
   `helpers.name(...)`. Imports go outside all blocks.
 - Python is limited to `math.isqrt`, `math.gcd`, `math.lcm`, `math.factorial`
-  (up to 1000), `json.dumps`, `json.loads`.
+  (up to 20, because 21! overflows), `json.dumps`, `json.loads`.
 
 ## Errors
 
