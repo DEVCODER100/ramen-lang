@@ -1,0 +1,63 @@
+"""Tests for the core language features, one section per feature.
+Every program runs on the tree walker AND the VM (they must agree)."""
+
+import contextlib
+import importlib.util
+import io
+import os
+import unittest
+
+from ramen import run_file
+from tests.helpers import ROOT, ProgramHelpers
+
+HAS_LLVM = importlib.util.find_spec("llvmlite") is not None
+
+
+class FeatureTests(ProgramHelpers):
+    def fails_at(self, source, kind, line, column, words):
+        """Like fails(), but the column must match too."""
+        self.fails(source, kind, line, words)
+        _, problem = self.run_both(self.write("main.rmn", source))
+        self.assertEqual(problem["column"], column)
+
+    def native(self, source):
+        """Run with --native. Return (printed words, problem)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            problem = run_file(self.write("main.rmn", source), "run", mode="native")
+        return out.getvalue().split(), problem
+
+    def native_refuses(self, source, line, words):
+        if not HAS_LLVM:
+            self.skipTest("llvmlite is not installed")
+        _, problem = self.native(source)
+        self.assertIsNotNone(problem, "expected an error")
+        self.assertEqual((problem["type"], problem["line"]), ("NativeError", line))
+        self.assertIn(words, problem["message"])
+
+    # ----- 1. comments -----
+
+    def test_comment_on_its_own_line_and_after_code(self):
+        self.prints("# a note\nprint(1) # another note\n# last", "1")
+
+    def test_hash_inside_a_string_is_not_a_comment(self):
+        self.prints('print("a # b")\nprint(\'#\')', "a # b", "#")
+
+    def test_comments_inside_blocks_do_not_change_them(self):
+        self.prints("if 1 < 2:\n# odd indent\n    print(1)\n        # deeper\n"
+                    "    print(2)\n# back\nprint(3)", "1", "2", "3")
+
+    def test_comment_at_end_of_file_without_newline(self):
+        self.prints("print(1)\n# the end", "1")
+
+    def test_line_numbers_count_comment_lines(self):
+        self.fails_at("# one\n# two\nprint(1 + \"a\")", "TypeError", 3, 9, "cannot")
+
+    def test_comment_native(self):
+        if not HAS_LLVM:
+            self.skipTest("llvmlite is not installed")
+        self.assertEqual(self.native("# hi\nprint(1) # there"), (["1"], None))
+
+
+if __name__ == "__main__":
+    unittest.main()

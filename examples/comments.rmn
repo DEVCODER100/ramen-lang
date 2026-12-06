@@ -1,0 +1,9 @@
+# A comment starts with # and lasts until the end of the line.
+let name = "RAMEN"  # it can follow code too
+
+# A # inside a string is just a character:
+print(name + " # not a comment")
+
+if name == "RAMEN":
+    # comments can sit inside blocks
+    print("yes")

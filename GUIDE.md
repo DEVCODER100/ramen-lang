@@ -35,6 +35,7 @@ RAMEN: 12
 ## Syntax
 
 - Blocks: a `:` and then lines indented with **spaces**. One statement per line.
+- Comments: `#` to the end of the line. A `#` inside a string is just text.
 - A line continues only while a `(` or `[` is open. No trailing commas.
 - Variables: `let x = 1` (cannot change), `let mut x = 1` (then `x = 2`).
   Optional type: `let x: int = 1`.
@@ -51,7 +52,6 @@ RAMEN: 12
 
 ## Does NOT exist
 
-- Comments (`#`)
 - `-`, `/`, `%`, negative numbers, decimals
 - `True`, `False`, `None`, `and`, `or`, `not`
 - `elif`, `break`, `continue`, `pass`, empty blocks
