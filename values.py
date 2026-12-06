@@ -115,6 +115,7 @@ class Instance:
     def __init__(self, cls):
         self.cls = cls
         self.fields = {}
+        self.frozen = False  # made by 'let': its fields cannot change
 
 
 class PyObject:
@@ -124,17 +125,101 @@ class PyObject:
         self.obj = obj
 
 
+# ----- frozen values -----
+# 'let' makes a frozen, deep copy of a list, dict or object. A frozen list or dict is
+# an ordinary one of a subclass, so use base_type() to ask "is it a list?".
+
+class FrozenList(list):
+    """A list that cannot be changed."""
+
+
+class FrozenDict(dict):
+    """A dict that cannot be changed."""
+
+
+SIMPLE = (int, float, str, bool, NoneType)
+
+
+def base_type(value):
+    """type(value), but a frozen list or dict counts as list or dict."""
+    kind = type(value)
+    if kind is FrozenList:
+        return list
+    if kind is FrozenDict:
+        return dict
+    return kind
+
+
+def is_frozen(value):
+    kind = type(value)
+    return kind is FrozenList or kind is FrozenDict or (
+        kind is Instance and value.frozen)
+
+
+def freeze(value, memo=None):
+    """A frozen deep copy. A value that is already frozen is returned as it is."""
+    kind = type(value)
+    if kind in SIMPLE or is_frozen(value):
+        return value
+    memo = {} if memo is None else memo
+    if id(value) in memo:
+        return memo[id(value)]
+    if kind is list:
+        copy = memo[id(value)] = FrozenList()
+        copy.extend(freeze(item, memo) for item in value)
+        return copy
+    if kind is dict:
+        copy = memo[id(value)] = FrozenDict()
+        for key, item in value.items():
+            copy[key] = freeze(item, memo)
+        return copy
+    if kind is Instance:
+        copy = memo[id(value)] = Instance(value.cls)
+        copy.fields = {name: freeze(item, memo) for name, item in value.fields.items()}
+        copy.frozen = True
+        return copy
+    if kind in (Some, Ok, Err):
+        return kind(freeze(value.value, memo))
+    return value
+
+
+def thaw(value, memo=None):
+    """A changeable deep copy (this is what .copy() gives)."""
+    kind = base_type(value)
+    if kind in SIMPLE:
+        return value
+    memo = {} if memo is None else memo
+    if id(value) in memo:
+        return memo[id(value)]
+    if kind is list:
+        copy = memo[id(value)] = []
+        copy.extend(thaw(item, memo) for item in value)
+        return copy
+    if kind is dict:
+        copy = memo[id(value)] = {}
+        for key, item in value.items():
+            copy[key] = thaw(item, memo)
+        return copy
+    if kind is Instance:
+        copy = memo[id(value)] = Instance(value.cls)
+        copy.fields = {name: thaw(item, memo) for name, item in value.fields.items()}
+        return copy
+    if kind in (Some, Ok, Err):
+        return kind(thaw(value.value, memo))
+    return value
+
+
 def equal(left, right):
     """Equal only if the types match too (1 and True are different).
     A whole number and a decimal can be equal: 1 == 1.0."""
     if isinstance(left, (int, float)) and isinstance(right, (int, float)) \
             and type(left) is not bool and type(right) is not bool:
         return left == right
-    if type(left) is not type(right):
+    if base_type(left) is not base_type(right):
         return False
-    if type(left) is list:
+    if base_type(left) is list:
         return len(left) == len(right) and all(map(equal, left, right))
-    if type(left) is dict:
+    if base_type(left) is dict:
         return left.keys() == right.keys() and all(
             equal(left[key], right[key]) for key in left)
     return left == right
@@ -149,7 +234,7 @@ TYPE_NAMES = {int: "int", float: "float", str: "str", bool: "bool", list: "list"
 def type_name(value):
     if type(value) is Instance:
         return value.cls.name
-    return TYPE_NAMES.get(type(value), type(value).__name__)
+    return TYPE_NAMES.get(base_type(value), type(value).__name__)
 
 
 def has_type(value, wanted):
@@ -163,7 +248,7 @@ def has_type(value, wanted):
 
 def show(value, quote=False):
     """The text print() shows for a value. Strings inside lists get quotes."""
-    kind = type(value)
+    kind = base_type(value)
     if kind is str:
         return repr(value) if quote else value
     if kind is bool:

@@ -89,6 +89,9 @@ Ok(12) True
   (`{price:.2f}` formats).
 - Indexing and slicing: `items[0]`, `items[-1]`, `items[1:3]`, `items[::2]`,
   `d["key"]`. Change with `items[0] = 5` or `d["k"] = v` (needs `let mut`).
+  **`let` freezes the value**: a list, dict or object made with `let` can never be changed, not
+  even inside a function that receives it. Use `let mut`, or `let mut b = a.copy()` for a
+  changeable (deep) copy. `let mut b = a` is an error when `a` is frozen.
 - List comprehension: `[x * 2 for x in nums if x > 0]` (one `for`, one optional `if`).
 - Types: `int float str bool list dict Option Result` and class names.
   `list[int]` is allowed but only `list` is checked.
@@ -96,10 +99,11 @@ Ok(12) True
   `/` always gives a float. `//` and `%` round down. `str * int` and `list * int` repeat.
 - Methods: str: `upper lower strip split join replace find startswith endswith count
   title isdigit len`. list: `append pop insert remove extend sort reverse clear index
-  count try_get len`. dict: `get keys values items pop update clear try_get len`.
+  count try_get copy len`. dict: `get keys values items pop update clear try_get copy len`.
+  Objects have `copy()` too.
   `d.get(key)` gives the value or `None` (not an Option); `d.get(key, default)` gives the
   default. `d.try_get(key)` and `items.try_get(i)` give `Some(value)` or `None`. A method
-  that changes a list or dict needs a `let mut` variable.
+  that changes a list or dict needs a `let mut` variable (or a `.copy()`).
 - Built-ins: `len range str int float input type min max sum abs round enumerate
   sorted Some Ok Err Error parse_int parse_float`.
 - Classes: `class Dog(Animal):` with `let field = value`, `fn init(self, ...)`,

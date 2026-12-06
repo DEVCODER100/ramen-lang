@@ -5,7 +5,7 @@ most arguments, type it gives back or None, does it change the value?).
 The checker reads the same table, so both always agree.
 """
 
-from values import (NONE, Err, Ok, Some, equal, show)
+from values import (NONE, Err, Ok, Some, base_type, equal, show, thaw)
 
 
 class MethodError(Exception):
@@ -23,7 +23,7 @@ def str_split(text, sep=None):
 
 
 def str_join(sep, items):
-    if type(items) is not list or any(type(i) is not str for i in items):
+    if base_type(items) is not list or any(type(i) is not str for i in items):
         raise MethodError("join needs a list of strings")
     return sep.join(items)
 
@@ -35,7 +35,7 @@ def str_replace(text, old, new):
 
 
 def need(value, kind, what):
-    if type(value) is not kind:
+    if base_type(value) is not kind:
         raise MethodError(f"{what} must be a {kind.__name__}")
     return value
 
@@ -207,6 +207,7 @@ LIST = {
     "index": (list_index, 1, 1, "int", SAFE),
     "count": (list_count, 1, 1, "int", SAFE),
     "try_get": (list_try_get, 1, 1, "Option", SAFE),
+    "copy": (thaw, 0, 0, "list", SAFE),
 }
 
 DICT = {
@@ -219,6 +220,7 @@ DICT = {
     "pop": (dict_pop, 1, 2, None, MUT),
     "update": (dict_update, 1, 1, None, MUT),
     "clear": (dict_clear, 0, 0, None, MUT),
+    "copy": (thaw, 0, 0, "dict", SAFE),
 }
 
 OPTION = {
@@ -241,7 +243,7 @@ TABLE = {"str": STR, "list": LIST, "dict": DICT, "Option": OPTION, "Result": RES
 
 def table_for(value):
     """The method table for a value, or None."""
-    kind = type(value)
+    kind = base_type(value)
     if kind is str:
         return STR
     if kind is list:

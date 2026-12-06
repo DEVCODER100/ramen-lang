@@ -14,7 +14,7 @@ import time as python_time
 import urllib.error
 import urllib.request
 
-from values import INT_MAX, INT_MIN, NONE, Some, type_name
+from values import INT_MAX, INT_MIN, NONE, Some, base_type, type_name
 
 
 class StdlibError(Exception):
@@ -117,7 +117,7 @@ MATH = {
 # ----- random -----
 
 def random_choice(items):
-    if type(items) is not list or not items:
+    if base_type(items) is not list or not items:
         raise StdlibError("choice needs a list that is not empty")
     return python_random.choice(items)
 
@@ -157,7 +157,7 @@ TIME = {"now": python_time.time, "sleep": sleep, "format": format_time}
 def to_json_value(value):
     if value is NONE:
         return None
-    kind = type(value)
+    kind = base_type(value)
     if kind in (bool, int, float, str):
         return value
     if kind is list:
@@ -276,7 +276,7 @@ def http_serve(port, routes, limit=0):
     send. After 'limit' requests it stops (0 means: never stop)."""
     import http.server
 
-    if type(port) is not int or type(routes) is not dict or type(limit) is not int:
+    if type(port) is not int or base_type(routes) is not dict or type(limit) is not int:
         raise StdlibError("serve needs a port (int), routes (dict) and a limit (int)")
 
     class Handler(http.server.BaseHTTPRequestHandler):

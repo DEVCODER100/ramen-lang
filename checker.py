@@ -210,6 +210,8 @@ def check_method_call(node, env, signatures, as_value=True):
 
     if isinstance(signatures.get(target), ClassInfo):
         found = find_method(target, name, signatures)
+        if found is None and name == "copy" and not argument_nodes:
+            return target  # every object has .copy(), unless the class writes its own
         if found is None:
             if signatures.get("\0imports"):
                 return None  # it may come from a parent class in another file

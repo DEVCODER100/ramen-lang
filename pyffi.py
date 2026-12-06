@@ -11,7 +11,7 @@ can do anything Python can. Only run programs you trust.
 import importlib
 import re
 
-from values import INT_MAX, INT_MIN, NONE, Err, ErrorValue, Ok, PyObject, Some
+from values import INT_MAX, INT_MIN, NONE, Err, ErrorValue, Ok, PyObject, Some, base_type
 
 
 class BridgeError(Exception):
@@ -36,7 +36,7 @@ def to_python(value):
     """RAMEN value -> Python value."""
     if value is NONE:
         return None
-    kind = type(value)
+    kind = base_type(value)
     if kind in (bool, int, float, str):
         return value
     if kind is list:
