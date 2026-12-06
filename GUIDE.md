@@ -52,13 +52,15 @@ RAMEN: 12
   `-x` negates (`-2`, `5 - -3`), `//` whole division and `%` remainder (both
   round **down**: `-7 // 2` is `-4`, `-7 % 3` is `2`), `/` gives a decimal
   (`7 / 2` is `3.5`). Dividing by zero is a runtime error.
+  `and`, `or`, `not` work on bools (`not` binds tightest, then `and`, then
+  `or`). `and` and `or` stop early: `n != 0 and 10 // n > 1` never divides by 0.
   `== !=` (any), `< > <= >=` (two ints or two strings).
 - Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
 
 ## Does NOT exist
 
 - Decimal literals (`1.5`)
-- `None`, `and`, `or`, `not`
+- `None`
 - `elif`, `break`, `continue`, `pass`, empty blocks
 - Single-quoted strings, f-strings
 - Methods such as `.append()`, dictionaries, tuples, classes

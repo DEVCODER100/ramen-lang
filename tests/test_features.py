@@ -154,6 +154,43 @@ class FeatureTests(ProgramHelpers):
     def test_bool_native_refused(self):
         self.native_refuses("let a = True\nprint(a)", 1, "True and False")
 
+    # ----- 5. and, or, not -----
+
+    def test_and_or_not(self):
+        self.prints("print(True and False)\nprint(True or False)\nprint(not True)\n"
+                    "print(1 < 2 and 2 < 3)\nprint(not 1 > 2)",
+                    "False", "True", "False", "True", "True")
+
+    def test_precedence_not_then_and_then_or(self):
+        self.prints("print(True or False and False)\nprint((True or False) and False)\n"
+                    "print(not False and False)", "True", "False", "False")
+
+    def test_and_or_stop_early(self):
+        self.prints('fn noisy(x: bool) -> bool:\n    print("called")\n    return x\n'
+                    "print(False and noisy(True))\nprint(True or noisy(True))\n"
+                    "print(True and noisy(False))\nprint(False or noisy(True))",
+                    "False", "True", "called", "False", "called", "True")
+
+    def test_short_circuit_avoids_a_crash(self):
+        self.prints("let n = 0\nprint(n != 0 and 10 // n > 1)\n"
+                    "print(n == 0 or 10 // n > 1)", "False", "True")
+
+    def test_the_other_side_still_runs_when_needed(self):
+        self.fails_at("let n = 0\nprint(n == 0 and 10 // n > 1)", "RuntimeError", 2, 21,
+                      "division by zero")
+
+    def test_logic_result_is_a_bool_for_the_checker(self):
+        self.prints("let x: bool = 1 < 2 and 3 > 2\nprint(x)", "True")
+        self.fails_at("let y: int = 1 < 2 and 3 > 2", "TypeError", 1, 1, "declared int")
+
+    def test_logic_operators_need_operands(self):
+        self.fails_at("print(True and)", "SyntaxError", 1, 15, "expected a value")
+        self.fails_at("print(not)", "SyntaxError", 1, 10, "expected a value")
+
+    def test_logic_native_refused(self):
+        self.native_refuses("if 1 < 2 and 2 < 3:\n    print(1)", 1, "'and'")
+        self.native_refuses("if not 1 < 2:\n    print(1)", 1, "'not'")
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

@@ -1,0 +1,14 @@
+# and, or, not work on bools
+let age = 20
+let has_ticket = True
+
+if age >= 18 and has_ticket:
+    print("you may enter")
+
+print(not has_ticket)
+print(age < 10 or age > 60)
+
+# and / or stop early, so the right side may be skipped safely
+let people = 0
+print(people != 0 and 100 // people > 5)
+print(people == 0 or 100 // people > 5)
