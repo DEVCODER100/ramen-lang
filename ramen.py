@@ -182,8 +182,6 @@ def run_file(path, command, mode="vm", args=None, dump=False):
                 "message": "", "fix": "", "file": None, "trace": []}
     except RecursionError:
         return describe("RuntimeError", "the program is nested too deeply")
-    except ValueError:  # Python refuses to convert numbers with 4300+ digits
-        return describe("RuntimeError", "a number is too long")
     return None
 
 

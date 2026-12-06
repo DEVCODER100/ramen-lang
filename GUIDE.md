@@ -1,6 +1,6 @@
 # RAMEN guide for AI models
 
-RAMEN looks like Python but is a much smaller language. **Use only what is on
+RAMEN looks like Python but is a smaller language, with Rust-like safety. **Use only what is on
 this page.** Python features that are not listed here do not exist.
 
 ## Integer rule
@@ -11,6 +11,8 @@ the source, a library function) gives a result outside that range, the program
 stops with a runtime error that says **integer overflow**, with its line and
 column. Nothing wraps around. `check` cannot see it: only `run` can. Decimals
 are not limited this way.
+
+The full rules are in [SPEC.md](SPEC.md). This page is the short version for writing code.
 
 ## Workflow
 
@@ -41,66 +43,128 @@ Output:
 RAMEN: 12
 ```
 
+## Second example: missing values and errors
+
+```ramen
+let stock = {"apples": 3}
+match stock.try_get("pears"):
+    case Some(n):
+        print("have", n)
+    case _:
+        print("no pears")
+
+fn safe_div(a: int, b: int) -> Result:
+    try:
+        return Ok(a // b)
+    except e:
+        return Err(e.message)
+
+print(safe_div(7, 2), safe_div(7, 0))
+print(parse_int("12"), parse_int("x1").is_err())
+```
+
+Output:
+
+```text
+no pears
+Ok(3) Err('division by zero')
+Ok(12) True
+```
+
 ## Syntax
 
 - Blocks: a `:` and then lines indented with **spaces**. One statement per line.
 - Comments: `#` to the end of the line. A `#` inside a string is just text.
-- A line continues only while a `(` or `[` is open. No trailing commas.
-- Variables: `let x = 1` (cannot change), `let mut x = 1` (then `x = 2`).
+- A line continues while a `(`, `[` or `{` is open. A trailing comma is allowed.
+- Variables: `let x = 1` (cannot change), `let mut x = 1` (then `x = 2`, `x += 1`).
   Optional type: `let x: int = 1`.
-- `if cond:` / `elif cond:` / `else:` (any number of `elif`, `else` is optional).
-- `while cond:` and `for item in list_or_string:`.
-  `break` leaves the loop and `continue` jumps to the next round. They are
-  an error outside a loop (also inside a function that is only *beside* a loop).
-- `fn name(a: int, b) -> int:` with `return value`. Types are optional.
-- `print(value)` takes exactly one value.
-- Values: whole numbers `0 1 -2`, strings `"text"` (escapes `\n \" \\`),
-  lists `[1, 2]`. Index from 0: `items[0]`.
-- Types: `int`, `str`, `bool`, `list`. `True` and `False` are the `bool` values,
-  and a comparison makes one too. A `bool` is not an `int`: `True == 1` is
-  `False` and `True + 1` is an error.
-- Operators: `+` (two ints, two strings or two lists), `-` and `*` (ints),
-  `-x` negates (`-2`, `5 - -3`), `//` whole division and `%` remainder (both
-  round **down**: `-7 // 2` is `-4`, `-7 % 3` is `2`), `/` gives a decimal
-  (`7 / 2` is `3.5`). Dividing by zero is a runtime error.
-  `and`, `or`, `not` work on bools (`not` binds tightest, then `and`, then
-  `or`). `and` and `or` stop early: `n != 0 and 10 // n > 1` never divides by 0.
-  `== !=` (any), `< > <= >=` (two ints or two strings).
-- Lists change in place, if declared `let mut`: `items[0] = 5` (negative indexes
-  count from the end) and `items.append(x)`. A bad index is a runtime error.
-  `append` is a statement: `let y = items.append(1)` is an error.
-- Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
+- `if cond:` / `elif cond:` / `else:`, `while cond:`, `for item in list_str_or_dict:`,
+  `for k, v in d.items():`, `for i, x in enumerate(items):`.
+  `break` and `continue` work only inside a loop. `pass` is an empty statement.
+- `fn name(a: int, b) -> int:` with `return value` (or a bare `return`).
+  Types are optional. Functions go at the top level of a file (or in a class).
+- `print(a, b)` prints its values separated by a space.
+- Values: `1`, `2.5`, `"text"` or `'text'` (escapes `\n \t \" \' \\`), `True`,
+  `False`, `None`, lists `[1, 2]`, dicts `{"a": 1}`, f-strings `f"x = {x + 1}"`
+  (`{price:.2f}` formats).
+- Indexing and slicing: `items[0]`, `items[-1]`, `items[1:3]`, `items[::2]`,
+  `d["key"]`. Change with `items[0] = 5` or `d["k"] = v` (needs `let mut`).
+- List comprehension: `[x * 2 for x in nums if x > 0]` (one `for`, one optional `if`).
+- Types: `int float str bool list dict Option Result` and class names.
+  `list[int]` is allowed but only `list` is checked.
+- Operators: `+ - * / // % ==  != < > <= >=  and or not  in  not in`.
+  `/` always gives a float. `//` and `%` round down. `str * int` and `list * int` repeat.
+- Methods: str: `upper lower strip split join replace find startswith endswith count
+  title isdigit len`. list: `append pop insert remove extend sort reverse clear index
+  count try_get len`. dict: `get keys values items pop update clear try_get len`.
+  `d.get(key)` gives the value or `None` (not an Option); `d.get(key, default)` gives the
+  default. `d.try_get(key)` and `items.try_get(i)` give `Some(value)` or `None`. A method
+  that changes a list or dict needs a `let mut` variable.
+- Built-ins: `len range str int float input type min max sum abs round enumerate
+  sorted Some Ok Err Error parse_int parse_float`.
+- Classes: `class Dog(Animal):` with `let field = value`, `fn init(self, ...)`,
+  `fn to_str(self)`. Build with `Dog("Rex")`. Call a parent's method with
+  `Animal.init(self, name)`. A `let` object cannot have its fields changed.
+- Errors: `try:` / `except e:` / `finally:`, `raise "message"`, `raise Error("m")`,
+  bare `raise` inside `except`, `assert cond, "message"`. `e.message`, `e.line`.
+- `Some(x)` / `None` is an Option, `Ok(x)` / `Err(e)` is a Result. Methods: `is_some
+  is_none is_ok is_err unwrap unwrap_or unwrap_err`.
+- `match value:` with `case` patterns: literals, names, `_`, `1 | 2`, `[a, b]`,
+  `Some(x)`, `Ok(x)`, `Err(e)`, `ClassName(a, b)`, and a guard `case n if n > 5:`.
+  A match on an Option or Result must cover both cases (or use `case _:`).
+  If no case fits at run time, it is an error.
 
 ## Does NOT exist
 
-- Decimal literals (`1.5`)
-- `None`
-- `pass`, empty blocks
-- Single-quoted strings, f-strings
-- Dictionaries, tuples, classes (not described in this guide)
+- Default or keyword arguments (`f(a, timeout=3)`), `*args`
+- Lambdas, functions as values, nested functions, closures
+- Ternary `a if c else b`, `while ... else`, `del`, tuples, sets, `**`
+- Chained comparisons (`1 < 2 < 3`) and exponent numbers (`1e3`)
+- Dict comprehensions, several `for` clauses in one comprehension
+- `global`, `import x as y` (only `pyimport x as y` has `as`)
 
 ## Rules that differ from Python
 
-- A function sees only its parameters, its own variables, its file's functions
-  and imports. **It cannot read top-level variables**: pass them as arguments.
-- Parameters and loop variables cannot be changed.
+- A function can **read** top-level variables of its own file but not change them.
+- Parameters and loop variables cannot be changed (their contents can).
+- `if`, `while`, `not`, `and`, `or` accept any value. False values: `False None 0 0.0 "" []
+  {}`. Everything else is true, also `Some(0)` and class objects. `a and b` / `a or b` give one
+  of the two values, not a bool: `0 or "x"` is `"x"`.
+- `True == 1` is `False`; `1 == 1.0` is `True`; `"1" == 1` is `False` (no error). `<` works
+  only on two numbers or two strings.
+- `//` and `%` round down: `-7 // 2` is `-4`, `-7 % 3` is `2`. `int(-3.9)` is `-3`.
+  `round(2.5)` is `2`. Dividing by zero is a runtime error.
+- `if`, `while` and `for` have **no scope of their own**: a `let` inside them is still
+  there afterwards, and a second `let x` replaces the first. Use new names.
+- Every runtime error, even `integer overflow`, can be caught with `try` / `except e:`.
 - A variable keeps its first type. `"a" + 1` is an error: use `str(1)`.
 - Define a function above the line that calls it at the top level.
 - A function with `-> type` must return on every path.
 - Calls can be nested at most 100 deep. Prefer loops to recursion.
 - `range` makes at most 1,000,000 numbers.
+- `match`, `case`, `class`, `try`, `except`, `finally`, `raise`, `assert`, `from`,
+  `as`, `pass`, `pyimport` are keywords: do not use them as names.
 
-## Imports
+## Imports and the library
 
 ```text
-import helpers
-import py math
+import helpers            # helpers.rmn: same folder, then lib/, then packages/
+from helpers import f, g
+import math               # built in: io math random time json os sys http
+pyimport requests         # any Python library (NOT limited: only run code you trust)
+import py math            # the old way: only a short allow list
 ```
 
-- `import helpers` loads `helpers.rmn` from the same folder; use
-  `helpers.name(...)`. Imports go outside all blocks.
-- Python is limited to `math.isqrt`, `math.gcd`, `math.lcm`, `math.factorial`
-  (up to 20, because 21! overflows), `json.dumps`, `json.loads`.
+- `import` finds files named `name.rmn` first, then the built-in library.
+- Built-in modules: `io` (`read_file write_file append_file exists input`),
+  `math` (`sqrt pow floor ceil abs sin cos tan log exp pi e`), `random`
+  (`random randint choice seed`), `time` (`now sleep format`), `json`
+  (`parse stringify`), `os`/`sys` (`args env exit`), `http` (`get get_json post serve`).
+- `os.args()` is the list of arguments after the file name.
+- `pyimport` values: numbers, strings, lists and dicts are converted; other
+  Python objects stay opaque but you can use `.attr` and `.method()`.
+- Python is limited by `import py` to `math.isqrt`, `math.gcd`, `math.lcm`,
+  `math.factorial` (up to 20, because 21! overflows), `json.dumps`, `json.loads`.
 
 ## Errors
 
