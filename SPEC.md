@@ -278,9 +278,11 @@ There are three stages, and each has a type name in the message and in `--json`.
 - Text format, printed to stderr: `<Type>: <message>`, then `  --> file, line L, column C`,
   the source line with a `^` under the column, and `Fix: <hint>`. Errors inside functions
   also print a stack trace.
-- `--json` format: `run --json` prints one object to stdout, as the last line, with `type`, `line`, `column`, `message`,
-  `fix`, `file`, `trace` and `function`. `check --json` prints
-  `{"ok": bool, "file": ..., "errors": [that object, ...]}`.
+- `--json` format: both `check --json` and `run --json` print, to stdout, one report
+  `{"ok": bool, "file": ..., "errors": [error, ...]}`. Each error is an object with `type`,
+  `line`, `column`, `message`, `fix`, `file`, `trace` and `function`. `run --json` stops at the
+  first error, so `errors` has one entry, and the report is the last line of stdout (after
+  anything the program printed). A program that succeeds prints no report.
 
 ```ramen
 try:
