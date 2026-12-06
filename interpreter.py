@@ -16,7 +16,7 @@ import pyffi
 import stdlib
 import values as v
 import runtime_types
-from checker import DEEP_LETS, RamenTypeError, check
+from checker import DEEP_LETS, STRICT_GETS, RamenTypeError, check
 from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
@@ -1156,6 +1156,8 @@ def evaluate_method_call(node, variables):
     _, target_node, name, line, *argument_nodes = node
     target = evaluate(target_node, variables)
     args = [evaluate(argument, variables) for argument in argument_nodes]
+    if id(node) in STRICT_GETS:  # d.get(k) in annotated code gives an Option
+        name = "try_get"
     return call_method(target, name, args, line, variables, root_name(target_node))
 
 

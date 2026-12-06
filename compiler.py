@@ -5,7 +5,7 @@ Each instruction is a tuple: (operation, argument, line number).
 
 import sys
 
-from checker import BINARY, DEEP_LETS, RamenTypeError, check
+from checker import BINARY, DEEP_LETS, STRICT_GETS, RamenTypeError, check
 from interpreter import root_name
 from lexer import lex
 from parser import parse
@@ -139,6 +139,8 @@ class Compiler:
 
     def method_call(self, node, needs_value):
         _, target, name, line, *arguments = node
+        if id(node) in STRICT_GETS:  # d.get(k) in annotated code gives an Option
+            name = "try_get"
         self.expression(target)
         for argument in arguments:
             self.expression(argument)

@@ -154,6 +154,46 @@ class BoolRuleTests(StrictHelpers):
         self.assertIn("comparison", problem["fix"])
 
 
+class DictGetTests(StrictHelpers):
+    """Rule 3: d.get(k) is an Option in annotated code, the value or None in loose code."""
+
+    PRELUDE = "let ages = {\"ann\": 30}\n"
+
+    def test_get_gives_an_option_in_annotated_code(self):
+        self.prints("fn f(d: dict[str, int], k: str) -> Option[int]:\n    return d.get(k)\n"
+                    "print(f({\"a\": 1}, \"a\"), f({\"a\": 1}, \"b\"))", "Some(1) None")
+
+    def test_match_works_on_it(self):
+        self.prints("fn f(d: dict[str, int], k: str) -> int:\n    match d.get(k):\n"
+                    "        case Some(n):\n            return n\n        case None:\n"
+                    "            return -1\nprint(f({\"a\": 7}, \"a\"), f({\"a\": 7}, \"z\"))",
+                    "7 -1")
+
+    def test_unwrap_or_on_it(self):
+        self.prints("fn f(d: dict[str, int]) -> int:\n    return d.get(\"a\").unwrap_or(0)\n"
+                    "print(f({\"a\": 4}), f({}))", "4 0")
+
+    def test_a_default_still_gives_the_value_type(self):
+        self.prints("fn f(d: dict[str, int]) -> int:\n    let n: int = d.get(\"a\", 0)\n"
+                    "    return n + 1\nprint(f({}), f({\"a\": 4}))", "1 5")
+
+    def test_using_it_as_the_value_is_a_type_error(self):
+        self.strict_error("fn f(d: dict[str, int]) -> int:\n    return d.get(\"a\") + 1",
+                          "cannot use '+'", 2)
+
+    def test_loose_code_still_gets_the_value_or_none(self):
+        self.prints(self.PRELUDE + "print(ages.get(\"ann\"), ages.get(\"bob\"), "
+                    "ages.get(\"bob\", 5))\nfn g(d):\n    return d.get(\"x\")\nprint(g({\"x\": 2}))",
+                    "30 None 5", "2")
+
+    def test_the_type_is_option_of_the_value_type(self):
+        from tests.test_typed_tree import found, record
+        seen = found(record("fn f(d: dict[str, list[int]]) -> None:\n    let m = d.get(\"a\")\n"
+                            "    match m:\n        case Some(xs):\n            print(len(xs))\n"
+                            "        case None:\n            print(0)\n"), "f")
+        self.assertEqual(seen["d.get(\"a\")"], "Option[list[int]]")
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

@@ -184,6 +184,7 @@ def check_type_name(name, line, signatures):
 ENFORCE = True  # the strict rules for annotated code (tests switch it off to look at inference)
 CURRENT = [None]  # the statement being checked, for its line number
 IN_FUNCTION = False  # True inside any function or method
+STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
@@ -430,11 +431,16 @@ def check_method_call(node, env, signatures, as_value=True):
                 fail(line, f"{target}.{name} needs {want} for argument {number}, "
                            f"but got {got}")
         result = fill_in(returns, letters)
-        # d.get(k) may be None, so it has no type until strict mode (Part 2d) makes it an
-        # Option. With a default it is the contents type, if the default fits.
+        # d.get(k) is the value or None, so loose code gives it no type. Annotated code gets
+        # an Option (the engines run it as try_get). With a default it is the contents type,
+        # if the default fits.
         if name == "get":
-            result = letters.get("V") if len(types) == 2 and compatible(
-                letters.get("V"), types[1], signatures) else None
+            if STRICT and len(types) == 1:
+                STRICT_GETS[id(node)] = node
+                result = fill_in("Option[V]", letters)
+            else:
+                result = letters.get("V") if len(types) == 2 and compatible(
+                    letters.get("V"), types[1], signatures) else None
         if name == "unwrap_or" and not compatible(result, types[0], signatures):
             result = None  # the default is not the contents type: the answer could be either
         return result
