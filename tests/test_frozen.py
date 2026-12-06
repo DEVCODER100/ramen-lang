@@ -44,7 +44,7 @@ class FrozenValues(ProgramHelpers):
         self.refused("a[0] = 5", "a")
         self.refused("a.append(1)", "a")
         self.refused("a.sort()", "a")
-        self.refused("d['z'] = 1", "d")
+        self.refused("d['z'] = [1]", "d")
         self.refused("d.pop('k')", "d")
         self.refused("p.n = 5", "p")
         self.refused("p.add(2)", "self")

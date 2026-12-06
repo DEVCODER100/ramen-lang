@@ -19,7 +19,7 @@ BASE_TYPES = {"int", "float", "str", "bool", "list", "dict", "Option", "Result",
 NUMBERS = {"int", "float"}
 KEY_TYPES = {"int", "float", "str", "bool", "any"}
 
-BUILTIN_RETURNS = {"len": "int", "range": "list", "str": "str", "int": "int",
+BUILTIN_RETURNS = {"len": "int", "range": "list[int]", "str": "str", "int": "int",
                    "float": "float", "input": "str", "type": "str", "enumerate": "list",
                    "sorted": "list", "Some": "Option", "Ok": "Result", "Err": "Result",
                    "Error": "Error", "parse_int": "Result", "parse_float": "Result",
@@ -78,6 +78,25 @@ def make_type(kind, *arguments):
 def bare(name):
     """list[int] -> list: forget what is inside."""
     return head(name)
+
+
+def element_of(name):
+    """What you get from 'for x in <name>' or <name>[i]: list[int] -> int,
+    dict[str, int] -> str (a dict gives its keys), str -> str. None: not known."""
+    kind, inside = split_type(name)
+    if kind == "str":
+        return "str"
+    if kind in ("list", "dict") and inside and inside[0] != "any":
+        return inside[0]
+    return None
+
+
+def uniform(types):
+    """The one type that all of these are, or None (mixed, or one is unknown)."""
+    first = types[0] if types else None
+    if first is not None and all(t == first for t in types):
+        return first
+    return None
 
 
 def fail(line, message):
@@ -168,22 +187,23 @@ def type_of(node, env, signatures):
         left, right, line = children
         left = type_of(left, env, signatures)
         right = type_of(right, env, signatures)
-        return operator_type(label, left, right, line)
+        return operator_type(label, left, right, line, signatures)
 
     if label == "const":
         value = children[0]
         return "Option" if value is NONE else "bool"
 
     if label == "list":
-        for item in children:
-            type_of(item, env, signatures)
-        return "list"
+        # [1, 2] is list[int]; a mixed list, or an empty one, has unknown contents
+        return make_type("list", uniform([type_of(item, env, signatures)
+                                          for item in children]))
 
     if label == "dict":
+        keys, values = [], []
         for pair in children[1:]:
-            type_of(pair[1], env, signatures)
-            type_of(pair[2], env, signatures)
-        return "dict"
+            keys.append(type_of(pair[1], env, signatures))
+            values.append(type_of(pair[2], env, signatures))
+        return make_type("dict", uniform(keys), uniform(values))
 
     if label == "fstr":
         for part in children[1:]:
@@ -196,12 +216,10 @@ def type_of(node, env, signatures):
         if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"cannot loop over type {items_type}")
         scope = dict(env)
-        scope[name] = "str" if items_type == "str" else (
-            "int" if items[0] == "call range" else None)
+        scope[name] = "int" if items[0] == "call range" else element_of(items_type)
         if condition is not None:
             type_of(condition, scope, signatures)
-        type_of(element, scope, signatures)
-        return "list"
+        return make_type("list", type_of(element, scope, signatures))
 
     if label in ("and", "or"):
         left = type_of(children[0], env, signatures)
@@ -227,7 +245,12 @@ def type_of(node, env, signatures):
             fail(line, f"cannot index type {target}")
         if kind in ("str", "list") and index not in (None, "int"):
             fail(line, f"index must be an int, not {index}")
-        return "str" if kind == "str" else None
+        if kind == "dict":
+            keys, values = (arguments_of(target) + (None, None))[:2]
+            if not compatible(keys, index, signatures):
+                fail(line, f"this dict needs {keys} keys, but the key is {index}")
+            return values if values != "any" else None
+        return element_of(target)
 
     if label == "slice":
         target, start, stop, step, line = children
@@ -314,7 +337,22 @@ def check_arguments(name, parameters, types, line, signatures):
             fail(line, f"{name!r} needs {parameter!r} to be {wanted}, but got {got}")
 
 
-def operator_type(label, left, right, line):
+def list_sum(left, right, bad, signatures):
+    """list[int] + list[int] is list[int]. list[int] + list[str] is a mistake.
+    If either side's contents are unknown, so are the contents of the result."""
+    if left == right:
+        return left
+    first, second = arguments_of(left), arguments_of(right)
+    if not first or not second:
+        return "list"
+    if first[0] == "any" or second[0] == "any":
+        return "list"
+    if not same_type(first[0], second[0], signatures):
+        bad()
+    return "list"
+
+
+def operator_type(label, left, right, line, signatures):
     if label in ("==", "!="):
         return "bool"
     full_left, full_right = left, right
@@ -338,6 +376,8 @@ def operator_type(label, left, right, line):
             if left in NUMBERS and right in NUMBERS:
                 return "float" if "float" in known else "int"
             if left == right and left in kinds:
+                if left == "list":
+                    return list_sum(full_left, full_right, bad, signatures)
                 return left
             bad()
         if known <= NUMBERS:
@@ -358,7 +398,7 @@ def operator_type(label, left, right, line):
             if left in NUMBERS and right in NUMBERS:
                 return "float" if "float" in known else "int"
             if (left in kinds and right == "int") or (right in kinds and left == "int"):
-                return left if left in kinds else right
+                return full_left if left in kinds else full_right
             bad()
         if known <= NUMBERS or known <= kinds:
             return None
@@ -381,6 +421,18 @@ def check_call(name, line, arguments, env, signatures):
             fail(line, f"len needs a string, list or dict, not {types[0]}")
         if name == "range" and any(t not in (None, "int") for t in types):
             fail(line, "range needs ints")
+        if name == "Some" and len(types) == 1:
+            return make_type("Option", types[0])
+        if name == "Ok" and len(types) == 1:
+            return make_type("Result", types[0], None)
+        if name == "Err" and len(types) == 1:
+            return make_type("Result", None, types[0])
+        if name == "parse_int":
+            return "Result[int, str]"
+        if name == "parse_float":
+            return "Result[float, str]"
+        if name == "sorted" and len(types) == 1 and head(types[0]) == "list":
+            return types[0]
         return BUILTIN_RETURNS[name]
 
     info = signatures.get(name)
@@ -476,6 +528,57 @@ def check_pattern(pattern, subject, line, signatures):
         fail(pattern[2], f"'None' cannot match a {subject}")
 
 
+def check_literal(node, wanted, who, line, env, signatures):
+    """A list or dict written out where a type is declared: look at every item,
+    so that [1, "a"] is refused for list[int] (and [Dog()] is fine for list[Animal])."""
+    kind, inside = split_type(wanted)
+
+    def check_item(item, inner, what):
+        if inner == "any":
+            type_of(item, env, signatures)
+        elif item[0] in ("list", "dict") and head(inner) == item[0] and arguments_of(inner):
+            check_literal(item, inner, who, line, env, signatures)
+        else:
+            got = type_of(item, env, signatures)
+            if not compatible(inner, got, signatures):
+                fail(line, f"{who}, but {what} is {got}")
+
+    if node[0] == "list":
+        for number, item in enumerate(node[1:], 1):
+            check_item(item, inside[0], f"item {number}")
+    else:
+        for number, pair in enumerate(node[2:], 1):
+            check_item(pair[1], inside[0], f"the key of pair {number}")
+            check_item(pair[2], inside[1], f"the value of pair {number}")
+
+
+def check_assignable(node, wanted, got, line, env, signatures, problem, who):
+    """Can the value 'node' (of type 'got') go where 'wanted' is expected?
+    'problem' is the message to give if not; 'who' starts the message that
+    names the wrong item of a list or dict written out."""
+    if wanted and node[0] in ("list", "dict") and head(wanted) == node[0]             and arguments_of(wanted):
+        check_literal(node, wanted, who, line, env, signatures)
+    elif not compatible(wanted, got, signatures):
+        fail(line, problem)
+
+
+def pattern_types(pattern, subject):
+    """The type of each name a pattern creates, where we can tell:
+    'case Some(x)' on an Option[int] makes x an int."""
+    tag = pattern[0]
+    if tag == "p_name":
+        return {pattern[1]: subject}
+    if tag == "p_ctor" and len(pattern) == 4 and pattern[3][0] == "p_name":
+        kind, inside = split_type(subject)
+        wanted = None
+        if pattern[1] in ("Some", "Ok") and inside and kind in ("Option", "Result"):
+            wanted = inside[0]
+        elif pattern[1] == "Err" and kind == "Result" and len(inside) == 2:
+            wanted = inside[1]
+        return {pattern[3][1]: None if wanted == "any" else wanted}
+    return {}
+
+
 def check_statement(statement, env, signatures, return_type):
     label, *children = statement
 
@@ -529,7 +632,7 @@ def check_statement(statement, env, signatures, return_type):
         elif items[0] == "call range":
             body_env[names] = "int"
         else:
-            body_env[names] = None
+            body_env[names] = element_of(items_type)
         check_block(body, body_env, signatures, return_type)
         merge(env, dict(env), body_env)
 
@@ -553,19 +656,31 @@ def check_statement(statement, env, signatures, return_type):
     elif label == "return":
         value, line = children
         got = type_of(value, env, signatures)
-        if return_type and value[0] != "noval" and not compatible(return_type, got,
-                                                                  signatures):
-            fail(line, f"this function must return {return_type}, not {got}")
+        if return_type and value[0] != "noval":
+            check_assignable(value, return_type, got, line, env, signatures,
+                             f"this function must return {return_type}, not {got}",
+                             f"this function must return {return_type}")
 
     elif label == "set_item":
         target, index, value, line = children
         kind = type_of(target, env, signatures)
         position = type_of(index, env, signatures)
-        type_of(value, env, signatures)
+        got = type_of(value, env, signatures)
         if head(kind) not in (None, "list", "dict"):
             fail(line, f"cannot change an item of type {kind}")
         if head(kind) == "list" and position not in (None, "int"):
             fail(line, f"index must be an int, not {position}")
+        inside = arguments_of(kind)
+        if head(kind) == "list" and inside:
+            check_assignable(value, inside[0], got, line, env, signatures,
+                             f"this list holds {inside[0]}, so an item cannot be given {got}",
+                             f"this list holds {inside[0]}")
+        elif head(kind) == "dict" and inside:
+            if not compatible(inside[0], position, signatures):
+                fail(line, f"this dict needs {inside[0]} keys, but the key is {position}")
+            check_assignable(value, inside[1], got, line, env, signatures,
+                             f"this dict holds {inside[1]} values, so a value cannot be "
+                             f"given {got}", f"this dict holds {inside[1]} values")
 
     elif label == "set_attr":
         target, name, value, line = children
@@ -611,6 +726,7 @@ def check_statement(statement, env, signatures, return_type):
             case_env = dict(env)
             for name in pattern_names(pattern):
                 case_env[name] = None
+            case_env.update(pattern_types(pattern, subject))
             if guard is not None:
                 type_of(guard, case_env, signatures)
             check_block(block, case_env, signatures, return_type)
@@ -624,14 +740,21 @@ def check_statement(statement, env, signatures, return_type):
 
         if keyword == "set":
             wanted = env.get(name)
-            if not compatible(wanted, got, signatures):
-                fail(line, f"{name!r} is {wanted}, so it cannot be given {got}")
+            check_assignable(children[0], wanted, got, line, env, signatures,
+                             f"{name!r} is {wanted}, so it cannot be given {got}",
+                             f"{name!r} is {wanted}")
         else:
             wanted = children[2]  # the written type, or None
             check_type_name(wanted, line, signatures)
-            if not compatible(wanted, got, signatures):
-                fail(line, f"{name!r} is declared {wanted}, but the value is {got}")
-            env[name] = wanted or got
+            check_assignable(children[0], wanted, got, line, env, signatures,
+                             f"{name!r} is declared {wanted}, but the value is {got}",
+                             f"{name!r} is declared {wanted}")
+            if wanted:
+                env[name] = wanted
+            elif keyword == "letmut":
+                env[name] = bare(got)  # a changeable value may hold anything later
+            else:
+                env[name] = got
 
 
 def check_class(name, children, env, signatures):

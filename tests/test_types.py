@@ -108,3 +108,118 @@ class TypeArgumentsAreUnderstood(ProgramHelpers):
         # read-only wrappers are fine
         self.prints(classes + "fn f(x: Option[A]):\n    print(1)\nlet d: Option[D] = None\nf(d)",
                     "1")
+
+
+class ElementTypes(ProgramHelpers):
+    """The checker knows what is inside a list or dict."""
+
+    def wrong(self, setup, expression, wanted, got, line=None):
+        """'let _: wanted = expression' must be refused: the expression is 'got'."""
+        source = f"{setup}\nlet z: {wanted} = {expression}"
+        line = line or len(source.split("\n"))
+        self.fails(source, "TypeError", line, f"but the value is {got}")
+
+    def test_indexing_and_looping_give_the_element_type(self):
+        self.wrong("let xs: list[int] = [1, 2]", "xs[0]", "str", "int")
+        self.wrong("let xs: list[list[str]] = [[\"a\"]]", "xs[0]", "int", "list[str]")
+        self.wrong("let xs: list[list[str]] = [[\"a\"]]", "xs[0][0]", "int", "str")
+        self.wrong("let d: dict[str, float] = {\"a\": 1.5}", "d[\"a\"]", "int", "float")
+        self.fails("fn f(xs: list[int]):\n    for x in xs:\n        let s: str = x",
+                   "TypeError", 3, "declared str, but the value is int")
+        self.fails("fn f(d: dict[str, int]):\n    for k in d:\n        let s: int = k",
+                   "TypeError", 3, "declared int, but the value is str")
+        self.fails("fn f(xs: list[int]):\n    let s: str = xs[1:][0]", "TypeError", 2,
+                   "but the value is int")
+
+    def test_literals_get_their_type(self):
+        self.wrong("", "{\"a\": [1.5]}", "int", "dict[str, list[float]]")
+        self.wrong("let a = [1, 2]", "a", "list[str]", "list[int]")
+        self.wrong("let a = [[1], [2]]", "a", "list[int]", "list[list[int]]")
+        self.wrong("let a = {\"a\": 1}", "a", "dict[str, str]", "dict[str, int]")
+        self.wrong("let a = {\"a\": 1, \"b\": \"x\"}", "a", "int", "dict[str, any]")
+        self.wrong("let a = {1: 1, \"b\": 2}", "a", "int", "dict[any, int]")
+        self.wrong("", "[x * 2 for x in range(3)]", "list[str]", "list[int]")
+        self.wrong("", "range(3)", "list[str]", "list[int]")
+
+    def test_mixed_and_empty_lists_have_unknown_contents(self):
+        self.prints("let a: list[int] = []\nlet b: list = [1, \"a\", 2.5]\n"
+                    "let c = [1, \"a\"]\nlet d: list[str] = []\nprint(a, b, c, d)",
+                    "[] [1, 'a', 2.5] [1, 'a'] []")
+        # unknown contents fit any typed list
+        self.prints("let b = [1, \"a\"]\nlet c: list[int] = b\nprint(c)", "[1, 'a']")
+
+    def test_wrong_items_in_a_declared_literal(self):
+        self.fails("let xs: list[int] = [\"a\"]", "TypeError", 1,
+                   "'xs' is declared list[int], but item 1 is str")
+        self.fails("let xs: list[int] = [1, \"a\"]", "TypeError", 1,
+                   "'xs' is declared list[int], but item 2 is str")
+        self.fails("let xs: list[str] = [1, 2]", "TypeError", 1, "but item 1 is int")
+        self.fails("let xs: list[list[int]] = [[1], [\"a\"]]", "TypeError", 1,
+                   "item 1 is str")
+        self.fails("let d: dict[str, int] = {\"a\": 1, \"b\": \"x\"}", "TypeError", 1,
+                   "the value of pair 2 is str")
+        self.fails("let d: dict[str, int] = {1: 1}", "TypeError", 1, "the key of pair 1 is int")
+        self.prints("let xs: list[list[int]] = [[1], []]\nlet d: dict[str, list[int]] = "
+                    "{\"a\": []}\nprint(xs, d)", "[[1], []] {'a': []}")
+
+    def test_a_literal_may_hold_subclasses(self):
+        self.prints("class A:\n    let n = 1\nclass D(A):\n    let m = 2\n"
+                    "let xs: list[A] = [D(), A()]\nprint(len(xs))", "2")
+
+    def test_assigning_and_returning_wrong_contents(self):
+        self.fails("fn f() -> list[int]:\n    let a: list[str] = []\n    return a",
+                   "TypeError", 3, "must return list[int], not list[str]")
+        self.fails("fn f() -> list[int]:\n    return [\"a\"]", "TypeError", 2,
+                   "must return list[int]")
+        self.fails("let mut a: list[int] = []\nlet b: list[str] = []\na = b", "TypeError", 3,
+                   "'a' is list[int], so it cannot be given list[str]")
+        self.fails("fn f(xs: list[int]):\n    xs[0] = \"a\"", "TypeError", 2,
+                   "holds int")
+        self.fails("fn f(d: dict[str, int]):\n    d[\"a\"] = \"b\"", "TypeError", 2,
+                   "holds int values")
+        self.fails("fn f(d: dict[str, int]):\n    d[1] = 2", "TypeError", 2, "needs str keys")
+        self.fails("fn f(d: dict[str, int]):\n    return d[1]", "TypeError", 2, "needs str keys")
+
+    def test_option_and_result_contents(self):
+        self.fails("fn f() -> Option[int]:\n    return Some(\"a\")", "TypeError", 2,
+                   "must return Option[int], not Option[str]")
+        self.fails("fn f() -> Result[int, str]:\n    return Err(5)", "TypeError", 2,
+                   "not Result[any, int]")
+        self.prints("fn f(x: int) -> Result[int, str]:\n    if x > 0:\n        return Ok(x)\n"
+                    "    return Err(\"no\")\nprint(f(1), f(0))", "Ok(1) Err('no')")
+        self.wrong("", "parse_int(\"1\")", "Result[int, int]", "Result[int, str]")
+        self.wrong("", "parse_float(\"1\")", "Result[int, str]", "Result[float, str]")
+        self.wrong("", "Some(1)", "Option[str]", "Option[int]")
+
+    def test_match_gives_the_inside_type(self):
+        self.fails("fn f(o: Option[int]):\n    match o:\n        case Some(x):\n"
+                   "            let s: str = x\n        case None:\n            pass",
+                   "TypeError", 4, "declared str, but the value is int")
+        self.fails("fn f(r: Result[int, str]):\n    match r:\n        case Ok(x):\n"
+                   "            pass\n        case Err(e):\n            let n: int = e",
+                   "TypeError", 6, "but the value is str")
+
+    def test_adding_lists(self):
+        self.prints("let a: list[int] = [1]\nlet b: list[int] = [2]\nlet c: list[int] = a + b\n"
+                    "print(c)", "[1, 2]")
+        self.fails("fn f(a: list[int], b: list[str]):\n    return a + b", "TypeError", 2,
+                   "cannot use '+' between list[int] and list[str]")
+        self.wrong("let a: list[int] = [1]", "a + a", "list[str]", "list[int]")
+        self.wrong("let a: list[int] = [1]", "a * 2", "list[str]", "list[int]")
+
+    def test_mutable_lists_without_a_type_stay_loose(self):
+        # a changeable list that was not annotated may hold anything later
+        self.prints("let mut a = [1, 2]\na.append(\"x\")\na = [\"y\"]\nlet mut o = Some(1)\n"
+                    "o = Some(\"s\")\nlet mut d = {\"a\": 1}\nd[\"b\"] = \"z\"\n"
+                    "print(a, o, d)", "['y'] Some('s') {'a': 1, 'b': 'z'}")
+        # an annotated one is exact
+        self.fails("let mut a: list[int] = [1]\na = [\"y\"]", "TypeError", 2,
+                   "'a' is list[int], but item 1 is str")
+
+    def test_a_frozen_let_keeps_its_inferred_type(self):
+        self.fails("let a = [1, 2]\nfn f(xs: list[str]):\n    pass\nf(a)", "TypeError", 4,
+                   "needs 'xs' to be list[str], but got list[int]")
+
+    def test_loose_code_is_not_affected(self):
+        self.prints("fn f(xs):\n    return xs[0]\nprint(f([1]), f([\"a\"]))\n"
+                    "let ys = [[1], [\"a\"]]\nprint(ys[1][0])", "1 a", "a")
