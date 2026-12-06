@@ -97,8 +97,8 @@ class Program:
         self.classes = set()
         self.stdlib_modules = set()  # math, io ... (import math)
         self.file_modules = set()  # modules that are other .rmn files
-        self.python = set()
         self.from_imports = {}  # name -> module (from math import sqrt)
+        self.python = checker.python_names(tree[1:], set())  # also pyimport inside functions
         for statement in tree[1:]:
             label = statement[0]
             if label.startswith("fn "):
@@ -108,10 +108,6 @@ class Program:
             elif label.startswith("use "):
                 module = label.split()[1]
                 (self.stdlib_modules if module in stdlib.MODULES else self.file_modules).add(module)
-            elif label.startswith("usepy "):
-                self.python.add(label.split()[1])
-            elif label.startswith("pyimport "):
-                self.python.add(statement[2] or label.split()[1])
             elif label.startswith("from "):
                 for name in statement[2]:
                     self.from_imports[name] = label.split()[1]
@@ -213,6 +209,8 @@ class Walker:
             self.block(children[1])
         elif label.startswith("for "):
             self.loop(node, label.split()[1], children)
+        elif label.startswith(("pyimport ", "usepy ")):
+            self.add("python", node, "Python imports (pyimport / import py) are not supported")
         elif label in ("break", "continue", "pass"):
             pass
         elif label == "return":

@@ -223,6 +223,10 @@ class ImportTests(NativeHelpers):
         self.blocked("pyimport statistics as st\nfn f():\n    print(st.mean([1, 2]))\n",
                      "Python", rule="python")
         self.blocked("import py math\nfn f():\n    print(math.factorial(3))\n", "Python")
+        # a pyimport written inside the function
+        report = self.blocked("fn f():\n    pyimport statistics as st\n    print(st.mean([1]))\n",
+                              "Python imports")
+        self.assertEqual({reason.rule for reason in report.reasons}, {"not-annotated", "python"})
 
     def test_a_function_from_another_file(self):
         self.write("other.rmn", "fn helper(n: int) -> int:\n    return n\n")
