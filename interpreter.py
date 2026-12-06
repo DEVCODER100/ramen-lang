@@ -20,7 +20,8 @@ from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
 from values import (INT_MAX, INT_MIN, NONE, ClassDef, Err, ErrorValue, Function, Instance, Ok,
-                    PyObject, Some, equal, has_type, show, type_name)
+                    PyObject, Some, base_type, equal, freeze, has_type, is_frozen, show,
+                    thaw, type_name)
 
 COMPARISONS = ("==", "!=", "<", ">", "<=", ">=")
 BINARY = COMPARISONS + ("+", "-", "*", "/", "//", "%", "in", "not in")
@@ -124,7 +125,7 @@ def fit(value, line):
 
 def apply_operator(label, left, right, line):
     """Do an operator, but only between types that make sense."""
-    kinds = (type(left), type(right))
+    kinds = (base_type(left), base_type(right))
     numbers = kinds[0] in (int, float) and kinds[1] in (int, float)
 
     if label == "==":
@@ -172,7 +173,7 @@ def apply_operator(label, left, right, line):
 
 
 def contains(container, item, line):
-    kind = type(container)
+    kind = base_type(container)
     if kind is list:
         return any(equal(entry, item) for entry in container)
     if kind is str and type(item) is str:
@@ -214,7 +215,7 @@ def build_dict(pairs, line):
 # ----- items, slices and fields -----
 
 def get_item(items, position, line):
-    kind = type(items)
+    kind = base_type(items)
     if kind is dict:
         if not methods.hashable(position):
             raise RamenError(f"Line {line}: a dict key must be an int, float, "
@@ -236,7 +237,7 @@ def get_item(items, position, line):
 
 
 def get_slice(items, start, stop, step, line):
-    if type(items) not in (str, list):
+    if base_type(items) not in (str, list):
         raise RamenError(f"Line {line}: cannot slice type {type_name(items)}")
     for part in (start, stop, step):
         if part is not None and type(part) is not int:
@@ -263,6 +264,25 @@ def lookup_flag(variables, name):
     return entry[1] if entry else BORROWED
 
 
+def check_changeable(target, variables, root, line):
+    """Refuse to change a frozen value, or the inside of a 'let' variable."""
+    if is_frozen(target):
+        who = f"{root!r}" if root else "a value"
+        raise RamenError(f"Line {line}: cannot change {who}: the value is frozen "
+                         "(it was made with 'let'; change a .copy() or use 'let mut')")
+    check_mutable(variables, root, line)
+
+
+def bind_value(name, value, mutable, line):
+    """What 'let' and 'let mut' keep: 'let' freezes a copy; 'let mut' needs a changeable value."""
+    if not mutable:
+        return freeze(value)
+    if is_frozen(value):
+        raise RamenError(f"Line {line}: cannot make {name!r} with 'let mut': the value "
+                         "is frozen (use .copy() to get a changeable copy)")
+    return value
+
+
 def check_mutable(variables, root, line):
     """Changing the inside of a 'let' variable is refused."""
     if root and lookup_flag(variables, root) is FIXED:
@@ -271,8 +291,8 @@ def check_mutable(variables, root, line):
 
 
 def set_item(target, position, value, line, variables, root):
-    check_mutable(variables, root, line)
-    kind = type(target)
+    check_changeable(target, variables, root, line)
+    kind = base_type(target)
     if kind is list:
         if type(position) is not int:
             raise RamenError(f"Line {line}: index must be an int")
@@ -316,7 +336,7 @@ def field_type(cls, name):
 
 
 def set_attr(target, name, value, line, variables, root):
-    check_mutable(variables, root, line)
+    check_changeable(target, variables, root, line)
     if type(target) is Instance:
         declared = field_type(target.cls, name)
         require(value, declared, line, f"field {name!r}")
@@ -336,7 +356,7 @@ def call_python_bridge(line, function, *arguments):
 
 def iterate(items, line):
     """What a 'for' loop goes over."""
-    kind = type(items)
+    kind = base_type(items)
     if kind in (str, list):
         return list(items) if kind is list else items
     if kind is dict:
@@ -353,7 +373,7 @@ def bind_loop(variables, names, item, line):
         variables[names] = (item, BORROWED, None)
         return
     parts = names.split(",")
-    if type(item) is not list or len(item) != len(parts):
+    if base_type(item) is not list or len(item) != len(parts):
         raise RamenError(f"Line {line}: cannot split {show(item, True)} "
                          f"into {len(parts)} names")
     for part, piece in zip(parts, item):
@@ -368,7 +388,7 @@ def call_builtin(name, args, line):
 
 
 def run_builtin(name, args, line):
-    kinds = [type(value) for value in args]
+    kinds = [base_type(value) for value in args]
     count = len(args)
 
     def need(low, high, what):
@@ -516,10 +536,12 @@ def run_builtin(name, args, line):
 
 def call_method(target, name, args, line, variables, root):
     """target.name(args). Which one depends on the kind of target."""
-    kind = type(target)
+    kind = base_type(target)
 
     if kind is Instance:
         method = target.cls.find_method(name)
+        if method is None and name == "copy" and not args:
+            return thaw(target)
         if method is None:
             raise RamenError(f"Line {line}: {target.cls.name!r} has no "
                              f"method {name!r}")
@@ -543,13 +565,11 @@ def call_method(target, name, args, line, variables, root):
         raise RamenError(f"Line {line}: {name} needs {wanted} argument(s), "
                          f"but got {len(args)}")
     if changes:
-        check_mutable(variables, root, line)
+        check_changeable(target, variables, root, line)
     try:
         return function(target, *args)
     except methods.MethodError as error:
         raise RamenError(f"Line {line}: {name} failed: {error}") from None
-    except (TypeError, ValueError):
-        raise RamenError(f"Line {line}: {name} got the wrong type of value") from None
 
 
 # ----- types -----
@@ -578,7 +598,7 @@ def call_python(module_name, member, args, line):
     if len(args) != len(wanted):
         raise RamenError(f"Line {line}: {name!r} needs {len(wanted)} "
                          f"argument(s), but got {len(args)}")
-    if any(type(value) not in types for value, types in zip(args, wanted)):
+    if any(base_type(value) not in types for value, types in zip(args, wanted)):
         raise RamenError(f"Line {line}: {name!r} got the wrong type of value")
     try:
         result = function(*args)
@@ -972,7 +992,7 @@ def match_pattern(pattern, value, bindings, line):
         return any(match_pattern(option, value, bindings, line) for option in pattern[1:])
     if tag == "p_list":
         subs = pattern[1:]
-        return type(value) is list and len(value) == len(subs) and all(
+        return base_type(value) is list and len(value) == len(subs) and all(
             match_pattern(sub, item, bindings, line) for sub, item in zip(subs, value))
     # p_ctor: Some(x), Ok(x), Err(e), or a class
     name, subs = pattern[1], pattern[3:]
@@ -1016,6 +1036,9 @@ def change_variable(variables, name, value, line):
                          "(declare it with 'let mut' to allow changes)")
     declared = variables[name][2]
     require(value, declared, line, f"{name!r}")
+    if is_frozen(value):
+        raise RamenError(f"Line {line}: cannot give {name!r} a frozen value: "
+                         "it must stay changeable (use .copy() to get a changeable copy)")
     variables[name] = (value, MUTABLE, declared)
 
 
@@ -1252,6 +1275,7 @@ def execute(statement, variables):
         else:
             line, declared = children[1], children[2]
             require(value, declared, line, f"{name!r}")
+            value = bind_value(name, value, keyword == "letmut", line)
             variables[name] = (value, keyword == "letmut", declared)
 
 

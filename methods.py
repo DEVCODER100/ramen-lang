@@ -5,7 +5,7 @@ most arguments, type it gives back or None, does it change the value?).
 The checker reads the same table, so both always agree.
 """
 
-from values import (NONE, Err, Ok, Some, equal, show)
+from values import (NONE, Err, Ok, Some, base_type, equal, show, thaw)
 
 
 class MethodError(Exception):
@@ -15,25 +15,38 @@ class MethodError(Exception):
 # ----- strings -----
 
 def str_split(text, sep=None):
+    if sep is not None:
+        need(sep, str, "the separator")
     if sep == "":
         raise MethodError("split needs a separator that is not empty")
     return text.split(sep)
 
 
 def str_join(sep, items):
-    if type(items) is not list or any(type(i) is not str for i in items):
+    if base_type(items) is not list or any(type(i) is not str for i in items):
         raise MethodError("join needs a list of strings")
     return sep.join(items)
 
 
 def str_replace(text, old, new):
+    need(old, str, "the old text")
+    need(new, str, "the new text")
     return text.replace(old, new)
 
 
 def need(value, kind, what):
-    if type(value) is not kind:
+    if base_type(value) is not kind:
         raise MethodError(f"{what} must be a {kind.__name__}")
     return value
+
+
+def text_method(function, count=1):
+    """A str method whose arguments must all be strings."""
+    def run(text, *arguments):
+        for argument in arguments:
+            need(argument, str, "the argument")
+        return function(text, *arguments)
+    return run
 
 
 # ----- lists -----
@@ -118,6 +131,8 @@ def hashable(key):
 
 
 def dict_pop(table, key, *default):
+    if not hashable(key):
+        raise MethodError("the key must be a number, string or bool")
     if key in table:
         return table.pop(key)
     if default:
@@ -171,10 +186,10 @@ STR = {
     "split": (str_split, 0, 1, "list", SAFE),
     "join": (str_join, 1, 1, "str", SAFE),
     "replace": (str_replace, 2, 2, "str", SAFE),
-    "find": (str.find, 1, 1, "int", SAFE),
-    "startswith": (str.startswith, 1, 1, "bool", SAFE),
-    "endswith": (str.endswith, 1, 1, "bool", SAFE),
-    "count": (str.count, 1, 1, "int", SAFE),
+    "find": (text_method(str.find), 1, 1, "int", SAFE),
+    "startswith": (text_method(str.startswith), 1, 1, "bool", SAFE),
+    "endswith": (text_method(str.endswith), 1, 1, "bool", SAFE),
+    "count": (text_method(str.count), 1, 1, "int", SAFE),
     "title": (str.title, 0, 0, "str", SAFE),
     "isdigit": (str.isdigit, 0, 0, "bool", SAFE),
 }
@@ -192,6 +207,7 @@ LIST = {
     "index": (list_index, 1, 1, "int", SAFE),
     "count": (list_count, 1, 1, "int", SAFE),
     "try_get": (list_try_get, 1, 1, "Option", SAFE),
+    "copy": (thaw, 0, 0, "list", SAFE),
 }
 
 DICT = {
@@ -204,6 +220,7 @@ DICT = {
     "pop": (dict_pop, 1, 2, None, MUT),
     "update": (dict_update, 1, 1, None, MUT),
     "clear": (dict_clear, 0, 0, None, MUT),
+    "copy": (thaw, 0, 0, "dict", SAFE),
 }
 
 OPTION = {
@@ -226,7 +243,7 @@ TABLE = {"str": STR, "list": LIST, "dict": DICT, "Option": OPTION, "Result": RES
 
 def table_for(value):
     """The method table for a value, or None."""
-    kind = type(value)
+    kind = base_type(value)
     if kind is str:
         return STR
     if kind is list:

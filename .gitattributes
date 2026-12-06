@@ -1,0 +1,8 @@
+# Keep text files as LF in the repository, on every system.
+* text=auto eol=lf
+
+# Windows launcher must stay CRLF.
+*.cmd text eol=crlf
+
+*.png binary
+*.vsix binary

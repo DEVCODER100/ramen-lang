@@ -172,12 +172,34 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((code, report["ok"]), (1, False))
         self.assertEqual(report["errors"][0]["type"], "FileError")
 
+    def run_json(self, path, stdin=""):
+        return subprocess.run([sys.executable, "ramen.py", "run", path, "--json"],
+                              cwd=ROOT, capture_output=True, text=True, input=stdin)
+
+    def test_json_report_on_success_is_the_last_line(self):
+        result = self.run_json("hello.rmn")
+        self.assertEqual(result.returncode, 0)
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual((report["ok"], report["errors"]), (True, []))
+
+    def test_json_report_starts_on_its_own_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = os.path.join(folder, "ask.rmn")
+            with open(source, "w", encoding="utf-8") as file:
+                file.write('let name = input("name> ")\n')
+            result = self.run_json(source, "bob\n")
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[0].strip(), "name>")
+        self.assertEqual(json.loads(lines[-1])["ok"], True)
+
     def test_json_error(self):
         result = subprocess.run(
             [sys.executable, "ramen.py", "run", "examples/error_demo.rmn", "--json"],
             cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1])["type"], "RuntimeError")
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual((report["ok"], len(report["errors"])), (False, 1))
+        self.assertEqual(report["errors"][0]["type"], "RuntimeError")
 
 
 if __name__ == "__main__":

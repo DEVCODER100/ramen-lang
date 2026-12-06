@@ -89,6 +89,9 @@ Ok(12) True
   (`{price:.2f}` formats).
 - Indexing and slicing: `items[0]`, `items[-1]`, `items[1:3]`, `items[::2]`,
   `d["key"]`. Change with `items[0] = 5` or `d["k"] = v` (needs `let mut`).
+  **`let` freezes the value**: a list, dict or object made with `let` can never be changed, not
+  even inside a function that receives it. Use `let mut`, or `let mut b = a.copy()` for a
+  changeable (deep) copy. `let mut b = a` is an error when `a` is frozen.
 - List comprehension: `[x * 2 for x in nums if x > 0]` (one `for`, one optional `if`).
 - Types: `int float str bool list dict Option Result` and class names.
   `list[int]` is allowed but only `list` is checked.
@@ -96,10 +99,11 @@ Ok(12) True
   `/` always gives a float. `//` and `%` round down. `str * int` and `list * int` repeat.
 - Methods: str: `upper lower strip split join replace find startswith endswith count
   title isdigit len`. list: `append pop insert remove extend sort reverse clear index
-  count try_get len`. dict: `get keys values items pop update clear try_get len`.
+  count try_get copy len`. dict: `get keys values items pop update clear try_get copy len`.
+  Objects have `copy()` too.
   `d.get(key)` gives the value or `None` (not an Option); `d.get(key, default)` gives the
   default. `d.try_get(key)` and `items.try_get(i)` give `Some(value)` or `None`. A method
-  that changes a list or dict needs a `let mut` variable.
+  that changes a list or dict needs a `let mut` variable (or a `.copy()`).
 - Built-ins: `len range str int float input type min max sum abs round enumerate
   sorted Some Ok Err Error parse_int parse_float`.
 - Classes: `class Dog(Animal):` with `let field = value`, `fn init(self, ...)`,
@@ -183,6 +187,6 @@ import py math            # the old way: only a short allow list
 - `check` finds syntax and type errors in that one file. It does **not** find
   missing variables or functions, changes to a `let` variable, index errors,
   or errors inside imported files. `run` finds those.
-- `run --json` stops at the **first** error and prints a single error object (no `ok` or `errors`) to stdout, as the last line (after anything the program printed).
+- `run --json` stops at the **first** error and prints the same kind of report as `check --json`, with one entry in `errors`, to stdout as the last line (after anything the program printed). If the program succeeds it prints `{"ok": true, ..., "errors": []}` as the last line.
 - `column` counts characters from 1. `line` and `column` can be `null`.
 - The exit code is 0 for success and 1 for an error.

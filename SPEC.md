@@ -124,7 +124,7 @@ True False True
 - A second `let x` for a name that already exists **in the same scope** replaces it, even
   inside an `if` or a loop. It does not make a new inner variable. This is the current
   behaviour; do not rely on it for shadowing.
-- Parameters and loop variables cannot be changed (their contents can).
+- Parameters and loop variables cannot be given a new value (section 6 says when their contents can change).
 - A function may **read** a global variable, also one made *after* the function was written
   (as long as it exists when the function is called). A function may **not** change a
   global: `a = 2` for a global `a` is a runtime error.
@@ -165,36 +165,69 @@ Output:
   syntax error) and no default values. A call with the wrong number of arguments is a type error (`check` finds it).
 - Calls may be nested at most 100 deep. A deeper call is a runtime error that `try` can catch.
 
-## 6. Mutability
+## 6. Mutability and frozen values
 
-- `let x = v` is frozen: through the name `x` you cannot change a list, dict or object (no
-  `x[i] = v`, `x.append(v)`, `x.field = v`) and you cannot give `x` a new value.
-  `let mut x = v` allows both. Trying is the runtime error `cannot change 'x'`.
-- Freezing belongs to the **name**, not to the value. Lists, dicts and objects are shared, not
-  copied: `let mut ys = xs` gives a second name for the same list.
-- A function parameter or loop variable is frozen as a name (`n = 3` is an error), but the
-  function can still change the contents of the list it was given, through that parameter.
-  This is how the implementation works today (see Known gaps).
-- `s[i]` on a string is read-only. Strings, numbers, `bool` and `None` never change; only
-  lists, dicts and objects do.
+- `let x = v` makes a **frozen value**. `let` stores a frozen, deep copy of `v`, unless `v` is
+  already frozen (then the same frozen value is shared). A frozen list, dict or object can
+  never be changed: not through `x`, not through another name, not inside a function it is
+  passed to. Frozen is deep: a list inside a frozen list is frozen too, and so are the
+  fields of a frozen object and the objects inside a frozen list.
+- Changing a frozen value is the runtime error `cannot change 'x': the value is frozen`. The
+  name is the variable the change went through (a parameter name, `self` for a method, ...).
+  The message suggests a `.copy()` or `let mut`.
+- `let x = v` also stops `x` being given a new value. `let mut x = v` allows `x = v` and
+  `x += v`.
+- `let mut x = v` keeps `v` as it is and needs a changeable value. If `v` is frozen, it is
+  an error (`cannot make 'x' with 'let mut'`): write `let mut x = v.copy()`.
+- `.copy()` exists for lists, dicts and objects. It makes a deep, changeable copy
+  (an object's own `copy` method wins, if the class has one).
+- Because `let` copies a changeable value, `let b = m` (with `m` from `let mut`) gives `b` its
+  own frozen copy. `m` stays changeable and later changes to `m` do not show in `b`.
+- A value that is not bound by `let` yet (a literal, a result of a call, a slice, `a + b`,
+  `sorted(a)`, `.keys()`) is a new changeable value. Inside such a value, parts that came
+  from a frozen value are still frozen. `let mut` values are never frozen by anything.
+- A parameter or loop variable cannot be given a new value (`n = 3` is an error). Its value
+  is changeable or frozen like any other value.
+- A `let mut` name can never hold a frozen value: `z = a` with a frozen `a` is an error
+  (`cannot give 'z' a frozen value`), like `let mut z = a`. Use `z = a.copy()`.
+- `pyimport` objects are never frozen, because they belong to Python: Python's own methods
+  are not checked. A `let` name still refuses `r.x = v` (the old name rule), a `let mut` name allows it.
+- A class body's `let tags = []` is a default for each new object. The field follows the
+  object: it is changeable in a `let mut` object and frozen in a `let` object.
+- Strings, numbers, `bool` and `None` never change. `s[i] = v` on a string is an error.
+- Frozen lists and dicts behave like ordinary ones everywhere else: `==`, `in`, indexing,
+  slicing, loops, printing, JSON and the standard library read them as usual.
 
 ```ramen
-let mut xs = [1]
-let mut ys = xs
-ys.append(2)
-print(xs)
-let frozen = [1]
+fn grow(xs):
+    xs.append(9)
+
+let a = [1, [2]]
 try:
-    frozen.append(2)
+    grow(a)
 except e:
-    print(e.message[:22])
+    print(e.message[:34])
+let mut m = [1]
+let b = m
+m.append(2)
+print(m, b)
+let mut c = a.copy()
+c.append(5)
+c[1].append(6)
+print(c, a)
+try:
+    let mut d = a
+except e:
+    print(e.message[:30])
 ```
 
 Output:
 
 ```text
-[1, 2]
-cannot change 'frozen'
+cannot change 'xs': the value is f
+[1, 2] [1]
+[1, [2, 6], 5] [1, [2]]
+cannot make 'd' with 'let mut'
 ```
 
 ## 7. Classes and Option / Result
@@ -278,9 +311,13 @@ There are three stages, and each has a type name in the message and in `--json`.
 - Text format, printed to stderr: `<Type>: <message>`, then `  --> file, line L, column C`,
   the source line with a `^` under the column, and `Fix: <hint>`. Errors inside functions
   also print a stack trace.
-- `--json` format: `run --json` prints one object to stdout, as the last line, with `type`, `line`, `column`, `message`,
-  `fix`, `file`, `trace` and `function`. `check --json` prints
-  `{"ok": bool, "file": ..., "errors": [that object, ...]}`.
+- `--json` format: both `check --json` and `run --json` print, to stdout, one report
+  `{"ok": bool, "file": ..., "errors": [error, ...]}`. Each error is an object with `type`,
+  `line`, `column`, `message`, `fix`, `file`, `trace` and `function`. `run --json` stops at the
+  first error, so `errors` has one entry. When the program succeeds, `run --json` prints
+  `{"ok": true, ..., "errors": []}`. The report is always the last line of stdout, on its own
+  line (a newline is printed first if the program left a line unfinished, e.g. an `input()`
+  prompt). `exit(n)` ends the program, and the report has `ok` true only for `n` = 0.
 
 ```ramen
 try:
@@ -400,10 +437,10 @@ are not part of the language contract and may change.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
   `None` at run time.
-- The `let` rule for changing list items and dict entries is checked only at run time.
+- Freezing and copying a value that is nested very deeply (about 1000 levels or more) is a
+  runtime error `the program is nested too deeply`, not a crash.
+- The frozen-value rule (section 6) is checked only at run time.
   `check` accepts `let xs = [1]` followed by `xs[0] = 5`.
-- A function can change a frozen list that is passed to it, because freezing belongs to the
-  name (section 6).
 - `check` does not look inside imported files. Their errors appear when `run` loads them.
 - `native.py` uses its own wording for overflow ("the number is too big for native mode")
   instead of `integer overflow`.

@@ -103,6 +103,7 @@ def execute(code, variables, return_type=None):
                     name, mutable, declared = arg
                     value = pop()
                     base.require(value, declared, line, f"{name!r}")
+                    value = base.bind_value(name, value, mutable, line)
                     variables[name] = (value, mutable, declared)
 
                 elif op == "CALL":
