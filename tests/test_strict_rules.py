@@ -271,6 +271,42 @@ class BoundaryTests(StrictHelpers):
                    "RuntimeError", 9, "item 0 is str")
 
 
+class ErrorShapeTests(StrictHelpers):
+    """Rule 6: every strict error has a line, a column, a clear message and its own fix."""
+
+    CASES = {
+        "unknown": UNTYPED + "fn f() -> int:\n    return untyped()\n",
+        "plain list": "fn f(xs: list) -> int:\n    return 1\n",
+        "any": "fn f(x: any) -> int:\n    return 1\n",
+        "condition": "fn f(n: int) -> None:\n    if n:\n        print(1)\n",
+        "and": "fn f(n: int, b: bool) -> bool:\n    return n and b\n",
+        "pyimport": "pyimport statistics as st\nfn f() -> float:\n    return st.mean([1])\n",
+        "return None": "fn f() -> None:\n    return None\n",
+        "value of nothing": "fn f() -> None:\n    print(1)\nlet x = f()\n",
+        "field": "class P:\n    fn init(self, a):\n        self.a = a\n"
+                 "fn f(p: P) -> int:\n    return p.a\n",
+    }
+
+    def test_each_one_through_check_and_check_json(self):
+        from ramen import check_file
+        for name, source in self.CASES.items():
+            with self.subTest(name):
+                path = self.write("shape.rmn", source)
+                problems = check_file(path)
+                self.assertTrue(problems, "expected an error")
+                problem = problems[0]
+                self.assertEqual(problem["type"], "TypeError")
+                self.assertTrue(problem["line"] and problem["column"], problem)
+                self.assertNotIn("Read the message and check", problem["fix"])
+                self.assertNotIn("Change the value, or change the written type", problem["fix"])
+                result = subprocess.run([sys.executable, os.path.join(ROOT, "ramen.py"),
+                                         "check", path, "--json"], capture_output=True,
+                                        text=True)
+                report = json.loads(result.stdout)
+                self.assertFalse(report["ok"])
+                self.assertEqual(report["errors"][0]["line"], problem["line"])
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()
