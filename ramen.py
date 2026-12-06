@@ -80,6 +80,7 @@ FIXES = [
                             "for example 'let n: int = f()', or add the missing type."),
     ("does not say what is inside", "Write the full type, for example list[int] or "
                                     "dict[str, int]."),
+    ("must be a bool", "Write a comparison, such as 'x != 0', 'len(xs) > 0' or 's != \"\"'."),
     ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
     ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),
     ("is declared", "Change the value, or change the written type."),

@@ -14,7 +14,7 @@ from tests.helpers import ROOT, ProgramHelpers
 UNTYPED = "fn untyped():\n    return 1\n"
 
 
-class UnknownTypeTests(ProgramHelpers):
+class StrictHelpers(ProgramHelpers):
     def strict_error(self, source, words, line=None):
         _, problem = self.run_both(self.write("main.rmn", source))
         self.assertIsNotNone(problem, "expected a type error")
@@ -25,6 +25,8 @@ class UnknownTypeTests(ProgramHelpers):
         self.assertTrue(problem["column"], "a strict error must have a column")
         return problem
 
+
+class UnknownTypeTests(StrictHelpers):
     def test_an_untyped_function_result_is_unknown(self):
         problem = self.strict_error(UNTYPED + "fn f() -> int:\n    let n = untyped()\n"
                                     "    return 1\nf()", "its type is unknown", 5 - 1)
@@ -115,6 +117,41 @@ class UnknownTypeTests(ProgramHelpers):
         self.assertEqual((error["type"], error["line"]), ("TypeError", 4))
         self.assertTrue(error["column"])
         self.assertNotIn("Read the message and check", error["fix"])
+
+
+class BoolRuleTests(StrictHelpers):
+    """Rule 2: conditions and and/or/not take a bool in annotated code only."""
+
+    def test_if_while_and_elif_conditions(self):
+        self.strict_error("fn f(n: int) -> None:\n    if n:\n        print(1)",
+                          "the condition of 'if' must be a bool, not int", 2)
+        self.strict_error("fn f(n: int) -> None:\n    if n > 1:\n        print(1)\n"
+                          "    elif n:\n        print(2)", "condition of 'if'", 4)
+        self.strict_error("fn f(s: str) -> None:\n    while s:\n        print(1)",
+                          "the condition of 'while'", 2)
+
+    def test_and_or_not_operands(self):
+        self.strict_error("fn f(a: int, b: bool) -> bool:\n    return a and b",
+                          "left side of 'and'", 2)
+        self.strict_error("fn f(a: bool, b: str) -> bool:\n    return a or b",
+                          "right side of 'or'", 2)
+        self.strict_error("fn f(xs: list[int]) -> bool:\n    return not xs",
+                          "operand of 'not'", 2)
+
+    def test_bool_conditions_are_fine(self):
+        self.prints("fn f(n: int, xs: list[int]) -> bool:\n"
+                    "    if n > 0 and not (len(xs) == 0):\n        return True\n"
+                    "    return n < 0 or n == 0\nprint(f(1, [1]), f(0, []))", "True True")
+
+    def test_loose_code_keeps_truthiness(self):
+        self.prints("fn f(n, xs):\n    if n and xs:\n        return 1\n    return 0\n"
+                    "print(f(1, [1]), f(0, []))\nlet mut k = 3\nwhile k:\n    k = k - 1\n"
+                    "print(k)", "1 0", "0")
+
+    def test_the_message_has_a_fix(self):
+        problem = self.strict_error("fn f(n: int) -> None:\n    if n:\n        print(1)",
+                                    "must be a bool", 2)
+        self.assertIn("comparison", problem["fix"])
 
 
 if __name__ == "__main__":

@@ -223,6 +223,13 @@ def position(node):
     return None
 
 
+def need_bool(kind, node, what):
+    """Annotated code has no 'truthiness': conditions and and/or/not take a bool."""
+    if STRICT and kind is not None and kind != "bool":
+        fail(position(node) or position(CURRENT[0]), f"{what} must be a bool, not {kind}; "
+                             "write a comparison, such as `x != 0` or `len(xs) > 0`")
+
+
 def unknown(kind):
     """Is this type unknown, or a container whose contents are unknown (list, dict[str, any])?"""
     if kind is None or kind == "any":
@@ -320,10 +327,13 @@ def find_type(node, env, signatures):
     if label in ("and", "or"):
         left = type_of(children[0], env, signatures)
         right = type_of(children[1], env, signatures)
+        need_bool(left, children[0], f"the left side of '{label}'")
+        need_bool(right, children[1], f"the right side of '{label}'")
         return left if left == right else None
 
     if label == "not":
-        type_of(children[0], env, signatures)
+        inner = type_of(children[0], env, signatures)
+        need_bool(inner, children[0], "the operand of 'not'")
         return "bool"
 
     if label == "neg":
@@ -792,7 +802,7 @@ def check_statement(statement, env, signatures, return_type):
 
     elif label == "if":
         condition, *blocks = children
-        type_of(condition, env, signatures)
+        need_bool(type_of(condition, env, signatures), condition, "the condition of 'if'")
         then_env, else_env = dict(env), dict(env)
         check_block(blocks[0], then_env, signatures, return_type)
         if len(blocks) == 2:
@@ -801,7 +811,7 @@ def check_statement(statement, env, signatures, return_type):
 
     elif label == "while":
         condition, body = children
-        type_of(condition, env, signatures)
+        need_bool(type_of(condition, env, signatures), condition, "the condition of 'while'")
         body_env = dict(env)
         check_block(body, body_env, signatures, return_type)
         merge(env, dict(env), body_env)
