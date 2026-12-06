@@ -1,0 +1,10 @@
+# .append(x) adds one item at the end. The list must be 'let mut'.
+let mut squares = []
+for n in range(1, 6):
+    squares.append(n * n)
+print(squares)
+
+let mut names = ["egg"]
+names.append("noodle")
+print(names)
+print(len(names))

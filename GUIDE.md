@@ -57,6 +57,9 @@ RAMEN: 12
   `and`, `or`, `not` work on bools (`not` binds tightest, then `and`, then
   `or`). `and` and `or` stop early: `n != 0 and 10 // n > 1` never divides by 0.
   `== !=` (any), `< > <= >=` (two ints or two strings).
+- Lists change in place, if declared `let mut`: `items[0] = 5` (negative indexes
+  count from the end) and `items.append(x)`. A bad index is a runtime error.
+  `append` is a statement: `let y = items.append(1)` is an error.
 - Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
 
 ## Does NOT exist
@@ -65,10 +68,7 @@ RAMEN: 12
 - `None`
 - `pass`, empty blocks
 - Single-quoted strings, f-strings
-- Methods such as `.append()`, dictionaries, tuples, classes
-- Changing one item: `items[0] = 5`
-
-Workaround: add to a list with `items = items + [x]` (needs `let mut`).
+- Dictionaries, tuples, classes (not described in this guide)
 
 ## Rules that differ from Python
 

@@ -193,9 +193,11 @@ def type_of(node, env, signatures):
     return check_call(name, children[0], children[1:], env, signatures)
 
 
-def check_method_call(node, env, signatures):
+def check_method_call(node, env, signatures, as_value=True):
     _, target_node, name, line, *argument_nodes = node
     target = type_of(target_node, env, signatures)
+    if as_value and target == "list" and name == "append":
+        fail(line, "'append' is a statement and gives no value (write it on its own line)")
     types = [type_of(argument, env, signatures) for argument in argument_nodes]
 
     if target in methods.TABLE:
@@ -400,7 +402,7 @@ def check_statement(statement, env, signatures, return_type):
         type_of(children[0], env, signatures)
 
     elif label == "do expr":
-        type_of(children[0], env, signatures)
+        check_method_call(children[0], env, signatures, as_value=False)
 
     elif label in ("pass", "break", "continue"):
         pass

@@ -312,6 +312,44 @@ class FeatureTests(ProgramHelpers):
     def test_change_item_native_refused(self):
         self.native_refuses("let mut a = [1]\na[0] = 2", 1, "lists")
 
+    # ----- B2. .append(x) -----
+
+    def test_append(self):
+        self.prints("let mut a = [1]\na.append(2)\na.append(3)\nprint(a)\n"
+                    "let mut e = []\ne.append(\"x\")\nprint(e)", "[1, 2, 3]", "['x']")
+
+    def test_append_in_a_loop(self):
+        self.prints("let mut a = []\nfor i in range(4):\n    a.append(i * i)\nprint(a)",
+                    "[0, 1, 4, 9]")
+
+    def test_append_to_a_nested_list_and_to_the_same_list_twice(self):
+        self.prints("let mut a = [[1]]\na[0].append(2)\nlet mut b = []\nb.append(b)\n"
+                    "print(a)", "[[1, 2]]")
+
+    def test_append_needs_let_mut(self):
+        self.fails_at("let a = [1]\na.append(2)", "RuntimeError", 2, 2, "cannot change 'a'")
+
+    def test_append_needs_exactly_one_argument(self):
+        self.fails_at("let mut a = [1]\na.append()", "TypeError", 2, 2, "needs 1 argument")
+        self.fails_at("let mut a = [1]\na.append(1, 2)", "TypeError", 2, 2, "needs 1 argument")
+
+    def test_append_is_not_a_value(self):
+        self.fails_at("let mut a = [1]\nlet b = a.append(2)", "TypeError", 2, 10,
+                      "'append' is a statement")
+        self.fails_at("let mut a = [1]\nprint(a.append(2))", "TypeError", 2, 8,
+                      "gives no value")
+
+    def test_a_class_may_have_its_own_append(self):
+        self.prints("class Bag:\n    fn append(self, x):\n        return x\n"
+                    "let b = Bag()\nprint(b.append(5))", "5")
+
+    def test_append_on_text_is_an_error(self):
+        self.fails_at('let mut s = "ab"\ns.append("c")', "TypeError", 2, 2,
+                      "no method 'append'")
+
+    def test_append_native_refused(self):
+        self.native_refuses("let mut a = [1]\na.append(2)", 1, "lists")
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):
