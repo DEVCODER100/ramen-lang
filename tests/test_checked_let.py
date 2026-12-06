@@ -53,6 +53,14 @@ class CheckedLetTests(ProgramHelpers):
     def test_a_value_the_checker_knows_is_not_looked_at_again(self):
         self.prints("let xs: list[int] = [1, 2]\nlet ys: list[int] = xs\nprint(ys)", "[1, 2]")
 
+    def test_bool_is_not_an_int_and_int_is_not_a_float(self):
+        self.fails("fn m():\n    return [1, True]\nlet xs: list[int] = m()", "RuntimeError", 3,
+                   "item 1 is bool")
+        self.fails("fn m():\n    return [1.5, 2]\nlet xs: list[float] = m()", "RuntimeError", 3,
+                   "item 1 is int")
+        self.prints("fn m():\n    return {\"a\": 1.5}\nlet d: dict[str, float] = m()\nprint(d)",
+                    "{'a': 1.5}")
+
 
 if __name__ == "__main__":
     import unittest

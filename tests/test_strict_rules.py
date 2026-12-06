@@ -307,6 +307,35 @@ class ErrorShapeTests(StrictHelpers):
                 self.assertEqual(report["errors"][0]["line"], problem["line"])
 
 
+class LooseStaysLooseTests(StrictHelpers):
+    """Loose code must behave exactly as before Part 2d."""
+
+    def test_builtin_and_library_types_are_not_used_in_loose_code(self):
+        self.prints("let mut x = max(1, 2)\nx = \"s\"\nprint(x)", "s")
+        self.prints("import math\nlet mut y = math.pi\ny = \"s\"\nprint(y)", "s")
+        self.prints("import math\nfn f():\n    let mut z = math.sqrt(4.0)\n    z = \"s\"\n"
+                    "    return z\nprint(f())", "s")
+
+    def test_a_typed_container_let_inside_a_loose_init_keeps_the_shallow_check(self):
+        self.prints("fn mixed():\n    return [1, \"a\"]\nclass A:\n    fn init(self):\n"
+                    "        let xs: list[int] = mixed()\n        print(xs)\nA()", "[1, 'a']")
+
+    def test_a_typed_let_does_not_hide_a_call_that_returns_nothing(self):
+        base = "fn f() -> None:\n    print(1)\n"
+        self.strict_error(base + "let x: int = f()", "returns nothing", 3)
+        self.strict_error(base + "let o: Option[int] = f()", "returns nothing", 3)
+        self.strict_error(base + "fn g() -> None:\n    let x: int = f()", "returns nothing", 4)
+
+    def test_a_failed_typed_let_does_not_cause_a_second_error(self):
+        errors = check_all(parse(lex("fn f() -> None:\n    print(1)\nfn g() -> int:\n"
+                                     "    let x: int = f()\n    return x\n")))
+        self.assertEqual(len(errors), 1)
+
+    def test_a_user_function_named_like_a_constructor_is_not_exempt(self):
+        self.strict_error("fn Okay():\n    return 1\nfn f() -> int:\n    return Okay()",
+                          "its type is unknown", 4)
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()

@@ -11,6 +11,15 @@ from checker import split_type
 from values import Err, Ok, Some, base_type, has_type, type_name
 
 
+SIMPLE = {"int": int, "float": float, "str": str, "bool": bool}
+
+
+def all_of_type(items, wanted):
+    """Is every one of these exactly an int (or float, str, bool)? Fast: no Python loop."""
+    simple = SIMPLE.get(wanted)
+    return simple is not None and set(map(type, items)) <= {simple}
+
+
 def mismatch(value, wanted):
     """None when the value fits the type; otherwise words for what is wrong,
     such as 'item 2 is str' (or 'it is str' when the first word already differs)."""
@@ -23,9 +32,13 @@ def mismatch(value, wanted):
         return None
     actual = base_type(value)
     if actual is list:
+        if all_of_type(value, inside[0]):
+            return None
         return first_problem(((f"item {number}", item, inside[0])
                               for number, item in enumerate(value)))
     if actual is dict:
+        if all_of_type(value, inside[0]) and all_of_type(value.values(), inside[1]):
+            return None
         return first_problem(
             part for key, item in value.items() for part in (
                 (f"key {key!r}", key, inside[0]), (f"the value of {key!r}", item, inside[1])))

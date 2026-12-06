@@ -189,6 +189,7 @@ STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
+UNKNOWN_OK = {}  # id -> node whose unknown type is fine (a typed let vouches for it)
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
 TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtree.py)
 
@@ -208,7 +209,7 @@ def type_of(node, env, signatures):
         line, name = (node[3], node[2]) if label == "mcall" else (node[1], label.split()[1])
         fail(line, f"{name!r} returns nothing (it is declared '-> None'), so its "
                    "result cannot be used as a value")
-    if STRICT and ENFORCE and unknown(result) and id(node) not in NOTHING_OK             and not exempt(node):
+    if STRICT and ENFORCE and unknown(result) and id(node) not in NOTHING_OK             and id(node) not in UNKNOWN_OK and not exempt(node):
         fail(position(node) or position(CURRENT[0]), unknown_message(node, result, signatures))
     if TYPED is not None:
         TYPED.record(node, result)
@@ -253,7 +254,7 @@ def exempt(node):
     """Expressions that may be unknown on their own, because the place they stand in says
     what they are: a bare 'return', None, [] and {}, and Some(x), Ok(x), Err(x)."""
     label = node[0]
-    if label == "noval" or label.startswith(("call Some", "call Ok", "call Err")):
+    if label in ("noval", "call Some", "call Ok", "call Err"):
         return True
     if label == "const":
         return node[1] is NONE
@@ -409,7 +410,7 @@ def find_type(node, env, signatures):
         found = env.get(name)
         if found is None and "." in name:  # math.pi
             module, member = name.split(".", 1)
-            if module in signatures.get("\0stdlib", ()):
+            if STRICT and module in signatures.get("\0stdlib", ()):
                 return stdtypes.value_type(module, member)
         return found
     return check_call(name, children[0], children[1:], env, signatures)
@@ -587,7 +588,7 @@ def check_call(name, line, arguments, env, signatures):
         if name == "sorted" and len(types) == 1 and head(types[0]) == "list":
             return types[0]
         if name in ("abs", "round", "sum", "min", "max"):
-            return number_builtin(name, types)
+            return number_builtin(name, types) if STRICT else None  # loose code is unchanged
         return BUILTIN_RETURNS[name]
 
     info = signatures.get(name)
@@ -626,6 +627,8 @@ def number_builtin(name, types):
 
 def standard_call(name, types, signatures):
     """The type of math.sqrt(x), or of sqrt(x) after 'from math import sqrt'."""
+    if not STRICT:  # loose code does not learn library types
+        return None
     if "." in name:
         module, member = name.split(".", 1)
         if module in signatures.get("\0stdlib", ()):
@@ -835,7 +838,7 @@ def check_statement(statement, env, signatures, return_type):
         items, body, line = children
         pair = pair_types(items, env, signatures) if STRICT and "," in names else None
         if pair:
-            NOTHING_OK[id(items)] = items  # d.items() and enumerate(xs): the loop takes them apart
+            UNKNOWN_OK[id(items)] = items  # d.items() and enumerate(xs): the loop takes them apart
         items_type = type_of(items, env, signatures)
         if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"'for' needs a list, string or dict, not {items_type}")
@@ -980,8 +983,13 @@ def check_statement(statement, env, signatures, return_type):
     else:  # "let NAME", "letmut NAME" or "set NAME"
         keyword, name = label.split()
         if keyword != "set" and children[2]:  # a typed let vouches for what it is given
-            NOTHING_OK[id(children[0])] = children[0]
-        got = type_of(children[0], env, signatures)
+            UNKNOWN_OK[id(children[0])] = children[0]
+        try:
+            got = type_of(children[0], env, signatures)
+        except RamenTypeError:
+            if keyword != "set" and children[2]:
+                env[name] = children[2]  # one mistake, not a second one at every later use
+            raise
         line = children[1]
 
         if keyword == "set":
@@ -1079,15 +1087,15 @@ def infer_fields(tree, env, signatures):
     to them (self.title = title, with title: str, makes title a str) or their default value
     (let legs = 4). A field assigned different types, or something of unknown type, stays
     unknown. The init body is read with the real checker, but nothing it finds is reported."""
-    global FOUND, TYPED, STRICT, FIELD_SINK
-    saved = FOUND, TYPED, STRICT, FIELD_SINK
+    global FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION
+    saved = FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION
     try:
         for statement in tree[1:]:
             if not statement[0].startswith("class "):
                 continue
             name = statement[0].split()[1]
             sink = {}
-            FOUND, TYPED, STRICT, FIELD_SINK = [], None, False, sink
+            FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION = [], None, False, sink, True
             for member in statement[3][1:]:
                 if member[0] == "fn init":
                     scope = dict(env)
@@ -1104,7 +1112,7 @@ def infer_fields(tree, env, signatures):
                 field: kind for field, types in sink.items()
                 if (kind := uniform(types)) is not None and field not in signatures[name].fields}
     finally:
-        FOUND, TYPED, STRICT, FIELD_SINK = saved
+        FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION = saved
 
 
 def always_returns(block):
@@ -1198,6 +1206,7 @@ def check(tree, env=None, signatures=None, typed=None):
     signatures = {} if signatures is None else signatures
     saved, TYPED = TYPED, typed
     NOTHING_OK.clear()
+    UNKNOWN_OK.clear()
     try:
         collect(tree, signatures)
         PYTHON = signatures["\0python"]
