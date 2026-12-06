@@ -548,8 +548,6 @@ def call_method(target, name, args, line, variables, root):
         return function(target, *args)
     except methods.MethodError as error:
         raise RamenError(f"Line {line}: {name} failed: {error}") from None
-    except (TypeError, ValueError):
-        raise RamenError(f"Line {line}: {name} got the wrong type of value") from None
 
 
 # ----- types -----

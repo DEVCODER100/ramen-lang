@@ -565,5 +565,26 @@ class BuiltinErrors(ProgramHelpers):
                                                "cannot round inf", "cannot round nan"])
 
 
+    def test_method_arguments_have_exact_errors(self):
+        cases = (('"a".find(1)', "find failed: the argument must be a str"),
+                 ('"a".startswith(1)', "startswith failed: the argument must be a str"),
+                 ('"a".endswith([1])', "endswith failed: the argument must be a str"),
+                 ('"a".count(2)', "count failed: the argument must be a str"),
+                 ('"a".split(1)', "split failed: the separator must be a str"),
+                 ('"a".replace(1, "b")', "replace failed: the old text must be a str"),
+                 ('"a".replace("a", 2)', "replace failed: the new text must be a str"),
+                 ('{"a": 1}.pop([1])',
+                  "pop failed: the key must be a number, string or bool"))
+        template = "try:\n    print({})\nexcept e:\n    print(e.message)"
+        code = "\n".join(template.format(call) for call, _ in cases)
+        self.assertEqual(self.messages(code), [message for _, message in cases])
+
+    def test_method_call_has_no_catch_all(self):
+        with open(os.path.join(ROOT, "interpreter.py"), encoding="utf-8") as file:
+            source = file.read()
+        self.assertNotIn("got the wrong type of value", source.split("def call_method")[1]
+                         .split("# ----- types -----")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
