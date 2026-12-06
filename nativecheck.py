@@ -158,6 +158,7 @@ class Walker:
         self.locals = locals_
         self.annotated = annotated  # only annotated functions have recorded types
         self.where = report.line  # the line of the statement being looked at
+        self.on_its_own_line = None  # id of a call written as a statement
 
     # --- helpers ---
 
@@ -201,6 +202,7 @@ class Walker:
             for part in children[1:]:
                 self.expression(part)
         elif label in ("do call", "do expr"):
+            self.on_its_own_line = id(children[0])  # its result is thrown away: no type needed
             self.expression(children[0])
         elif label == "if":
             self.expression(children[0])
@@ -340,7 +342,7 @@ class Walker:
         typed = self.program.typed
         if not self.annotated or not typed.has(node) or checker.exempt(node):
             return
-        if id(node) in checker.UNKNOWN_OK or id(node) in checker.NOTHING_OK:
+        if id(node) in checker.UNKNOWN_OK or id(node) in checker.NOTHING_OK                 or id(node) == self.on_its_own_line:
             return  # the checker allowed it: a typed let or a call on its own line
         text = typedtree.show_expression(node)
         self.check_type(typed.type_of(node), checker.position(node) or self.where,
@@ -499,7 +501,7 @@ def spread(reports):
     for report in reports:
         told = set()
         for callee, line in report.calls:
-            if callee in bad and callee not in told:
+            if callee in bad and callee != report.name and callee not in told:
                 told.add(callee)
                 report.reasons.append(Reason("calls", line, f"calls `{callee}`, which is not "
                                                             "compilable"))
