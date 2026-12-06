@@ -14,6 +14,7 @@ Flags: --tree  --vm  --native  --dump-bytecode  --json
 """
 
 import json
+import nativecheck
 import os
 import re
 import sys
@@ -216,6 +217,20 @@ def check_file(path):
             for error in errors[:MAX_ERRORS]]
 
 
+def native_file(path):
+    """Check one file and give back (reports, problems): for every function, whether it is in
+    the native subset and why not (nativecheck.py). Nothing is run. With problems in the file
+    there is no report: they are the problems 'check' finds."""
+    problems = check_file(path)
+    if problems:
+        return None, problems
+    with open(path, encoding="utf-8-sig") as file:
+        tree = parse(lex(file.read()))
+    typed = TypedTree()
+    check(tree, typed=typed)
+    return nativecheck.analyse(tree, typed), []
+
+
 def shown_type(kind):
     """A type for people: ? when the checker could not tell."""
     return "?" if kind is None else kind
@@ -397,6 +412,19 @@ def main(argv=None):
     if arguments[0] in COMMANDS:
         command = arguments.pop(0)
     program_args = arguments[1:]
+
+    if command == "check" and "--native" in flags and len(arguments) == 1:
+        reports, problems = native_file(arguments[0])
+        sys.stdout.flush()
+        if as_json:
+            print(json.dumps(nativecheck.as_data(reports) if reports is not None else
+                             {"ok": False, "file": arguments[0], "errors": problems}))
+        elif problems:
+            for problem in problems:
+                print_problem(arguments[0], problem)
+        else:
+            print(nativecheck.as_text(reports))
+        sys.exit(1 if problems else 0)
 
     if command == "check" and len(arguments) == 1:
         problems = check_file(arguments[0])
