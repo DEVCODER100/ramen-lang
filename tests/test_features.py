@@ -573,7 +573,7 @@ class BuiltinErrors(ProgramHelpers):
                  ('"a".split(1)', "split failed: the separator must be a str"),
                  ('"a".replace(1, "b")', "replace failed: the old text must be a str"),
                  ('"a".replace("a", 2)', "replace failed: the new text must be a str"),
-                 ('{"a": 1}.pop([1])',
+                 ('{}.pop([1])',
                   "pop failed: the key must be a number, string or bool"))
         template = "try:\n    print({})\nexcept e:\n    print(e.message)"
         code = "\n".join(template.format(call) for call, _ in cases)

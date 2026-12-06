@@ -223,3 +223,70 @@ class ElementTypes(ProgramHelpers):
     def test_loose_code_is_not_affected(self):
         self.prints("fn f(xs):\n    return xs[0]\nprint(f([1]), f([\"a\"]))\n"
                     "let ys = [[1], [\"a\"]]\nprint(ys[1][0])", "1 a", "a")
+
+
+class TypedMethods(ProgramHelpers):
+    """Methods use what the container holds."""
+
+    def gives(self, setup, expression, got):
+        """The expression has type 'got' (it is refused as a str, or as an int)."""
+        wanted = "bool" if got == "str" else "str"
+        self.fails(f"{setup}\nlet z: {wanted} = {expression}", "TypeError",
+                   len(setup.split("\n")) + 1, f"but the value is {got}")
+
+    def test_what_methods_give_back(self):
+        xs = "fn f(xs: list[int], d: dict[str, float], o: Option[int], r: Result[int, str]):\n"
+        for expression, got in [
+            ("xs.pop()", "int"), ("xs.pop(0)", "int"), ("xs.try_get(0)", "Option[int]"),
+            ("xs.copy()", "list[int]"), ("xs.len()", "int"), ("xs.index(1)", "int"),
+            ("d.get(\"a\")", "float"), ("d.get(\"a\", 1.5)", "float"),
+            ("d.try_get(\"a\")", "Option[float]"), ("d.keys()", "list[str]"),
+            ("d.values()", "list[float]"), ("d.pop(\"a\")", "float"),
+            ("d.copy()", "dict[str, float]"),
+            ("o.unwrap()", "int"), ("o.unwrap_or(0)", "int"),
+            ("r.unwrap()", "int"), ("r.unwrap_or(0)", "int"), ("r.unwrap_err()", "str"),
+            ("\"a b\".split()", "list[str]"),
+        ]:
+            kind = "bool" if got == "str" else "str"
+            self.fails(f"{xs}    let z: {kind} = {expression}", "TypeError", 2,
+                       f"but the value is {got}")
+
+    def test_pop_in_a_loop_body_and_in_an_expression(self):
+        self.prints("fn last(xs: list[int]) -> int:\n    return xs.pop()\n"
+                    "let mut a: list[int] = [1, 2]\nprint(last(a), a)", "2 [1]")
+
+    def test_arguments_must_fit_the_contents(self):
+        head = "fn f(xs: list[int], d: dict[str, int], o: Option[int]):\n"
+        for body, words in [
+            ("xs.append(\"a\")", "list[int].append needs int for argument 1, but got str"),
+            ("xs.insert(0, \"a\")", "needs int for argument 2, but got str"),
+            ("xs.insert(\"a\", 1)", "needs int for argument 1, but got str"),
+            ("xs.remove(\"a\")", "needs int"),
+            ("xs.index(\"a\")", "needs int"),
+            ("xs.count(1.5)", "needs int"),
+            ("xs.extend([\"a\"])", "needs list[int] for argument 1, but got list[str]"),
+            ("d.get(1)", "dict[str, int].get needs str for argument 1, but got int"),
+            ("d.pop(1)", "needs str"),
+            ("d.update({1: 1})", "needs dict[str, int] for argument 1"),
+            ("let n = o.unwrap_or(\"a\")", "Option[int].unwrap_or needs int"),
+        ]:
+            self.fails(head + "    " + body, "TypeError", 2, words)
+
+    def test_good_calls_still_work(self):
+        self.prints("fn f(xs: list[int], d: dict[str, int]):\n    xs.append(1)\n"
+                    "    xs.insert(0, 5)\n    xs.extend([7])\n    d.update({\"b\": 2})\n"
+                    "    print(xs, d.get(\"b\"), d.get(\"zz\", 0))\n"
+                    "let mut a: list[int] = []\nlet mut b: dict[str, int] = {}\nf(a, b)",
+                    "[5, 1, 7] 2 0")
+
+    def test_typed_methods_run_exactly_as_before(self):
+        self.prints("let mut xs: list[int] = [3, 1, 2]\nxs.sort()\nlet top = xs.pop()\nprint(top, xs)\n"
+                    "let o: Option[int] = Some(4)\nprint(o.unwrap() + 1)\n"
+                    "let d: dict[str, list[int]] = {\"a\": [1]}\nprint(d[\"a\"][0] + 1)",
+                    "3 [1, 2]", "5", "2")
+
+    def test_unknown_contents_are_not_checked(self):
+        self.prints("fn f(xs: list, d: dict, o: Option):\n    xs.append(\"a\")\n"
+                    "    xs.append(1)\n    print(xs, d.get(1), o.unwrap_or(\"z\"))\n"
+                    "let mut a = [1]\nlet mut b = {}\nf(a, b, None)",
+                    "[1, 'a', 1] None z")

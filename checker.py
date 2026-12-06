@@ -7,6 +7,7 @@ arguments ("list") the contents are unknown. None means "can't tell yet".
 The checker only complains when it is sure something is wrong.
 """
 
+import re
 from functools import lru_cache
 
 import methods
@@ -16,6 +17,7 @@ COMPARE = ("==", "!=", "<", ">", "<=", ">=")
 BINARY = COMPARE + ("+", "-", "*", "/", "//", "%", "in", "not in")
 BASE_TYPES = {"int", "float", "str", "bool", "list", "dict", "Option", "Result",
               "Error", "any"}
+LETTER = re.compile(r"\b[TKVE]\b")
 NUMBERS = {"int", "float"}
 KEY_TYPES = {"int", "float", "str", "bool", "any"}
 
@@ -309,7 +311,14 @@ def check_method_call(node, env, signatures, as_value=True):
         if not low <= len(types) <= high:
             wanted = f"{low}" if low == high else f"{low} to {high}"
             fail(line, f"{name} needs {wanted} argument(s), but got {len(types)}")
-        return returns
+        letters = dict(zip(methods.LETTERS.get(kind, ""), arguments_of(target)))
+        for number, (want, got) in enumerate(
+                zip(methods.PARAMS.get(kind, {}).get(name, ()), types), 1):
+            want = fill_in(want, letters)
+            if not compatible(want, got, signatures):
+                fail(line, f"{target}.{name} needs {want} for argument {number}, "
+                           f"but got {got}")
+        return fill_in(returns, letters)
 
     if kind in ("int", "float", "bool", "Error"):
         fail(line, f"{target} has no method {name!r}")
@@ -326,6 +335,25 @@ def check_method_call(node, env, signatures, as_value=True):
         check_arguments(f"{target}.{name}", parameters, types, line, signatures)
         return return_type
     return None
+
+
+def fill_in(text, letters):
+    """'Option[T]' with T = int is 'Option[int]'. A letter we do not know is
+    "any" (so 'T' alone is not known: None)."""
+    if text is None:
+        return None
+    filled = LETTER.sub(lambda found: letters.get(found.group(), "any"), text)
+    return normalise(filled)
+
+
+def normalise(name):
+    """Forget 'any' where it is all that is known: 'list[any]' is 'list'."""
+    kind, inside = split_type(name)
+    if kind == "any":
+        return None
+    if not inside:
+        return name
+    return make_type(kind, *(normalise(part) for part in inside))
 
 
 def check_arguments(name, parameters, types, line, signatures):
