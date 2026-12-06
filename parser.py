@@ -1,6 +1,7 @@
+import re
 import sys
 
-from lexer import Position, lex
+from lexer import MAX_ERRORS, Position, lex
 from values import INT_MAX, INT_MIN, NONE
 
 # Grammar (the rules of RAMEN). A "block" is an indented list of statements.
@@ -56,6 +57,7 @@ class Parser:
         self.in_function = False
         self.in_class_body = False
         self.loop_depth = 0
+        self.errors = None  # a list means: note a syntax error and carry on
         # Names that were imported. 'math.sqrt' is a module member only for these.
         self.module_names = set() if module_names is None else module_names
         self.find_imports()
@@ -153,8 +155,46 @@ class Parser:
     def program(self):
         statements = []
         while self.peek()[0] != "END":
-            statements.append(self.statement())
+            self.read_statement(statements)
         return ("program", *statements)
+
+    def read_statement(self, statements):
+        """Read one statement. If self.errors is a list, a mistake is noted
+        there and the broken lines are skipped, so later mistakes are found too."""
+        if self.errors is None:
+            statements.append(self.statement())
+            return
+        start = self.pos
+        saved = (self.depth, self.in_function, self.in_class_body, self.loop_depth)
+        try:
+            statements.append(self.statement())
+        except SyntaxError as error:
+            self.depth, self.in_function, self.in_class_body, self.loop_depth = saved
+            line = int(re.match(r"Line (\d+)", str(error)).group(1))
+            if not self.errors or self.errors[-1][0] != line:  # one error per line
+                self.errors.append((line, error))
+            if len(self.errors) >= MAX_ERRORS:
+                self.pos = len(self.tokens)  # enough: stop reading
+            else:
+                self.skip_broken(start, line)
+
+    def skip_broken(self, start, line):
+        """Go to the next statement: past the broken line, and past the
+        indented block under it (if any)."""
+        self.pos = start
+        line = max(line, int(self.tokens[start][2]))
+        while self.peek()[0] not in ("END", "INDENT", "DEDENT") \
+                and int(self.peek()[2]) <= line:
+            self.pos += 1
+        if self.peek()[0] == "INDENT":
+            depth = 0
+            while self.peek()[0] != "END":
+                kind = self.advance()[0]
+                depth += (kind == "INDENT") - (kind == "DEDENT")
+                if depth == 0:
+                    break
+        if self.pos == start:
+            self.pos += 1  # always move forward
 
     def end_of_line(self):
         """The next statement must start on a new line."""
@@ -170,7 +210,7 @@ class Parser:
         statements = []
         self.depth += 1
         while self.peek()[0] not in ("DEDENT", "END"):
-            statements.append(self.statement())
+            self.read_statement(statements)
         self.depth -= 1
         self.expect("DEDENT", "the end of the block")
         return (label, *statements)
@@ -764,6 +804,14 @@ def find_format_spec(source):
 
 def parse(tokens):
     return Parser(tokens).program()
+
+
+def parse_all(tokens):
+    """Like parse(), but find every syntax error. Return (tree, errors)."""
+    parser = Parser(tokens)
+    parser.errors = []
+    tree = parser.program()
+    return tree, [error for _, error in parser.errors]
 
 
 def print_tree(node, depth=0):

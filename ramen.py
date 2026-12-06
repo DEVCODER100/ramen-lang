@@ -19,11 +19,11 @@ import sys
 
 import repl
 import vm
-from checker import RamenTypeError, check
+from checker import RamenTypeError, check, check_all
 from compiler import compile_program, show
 from interpreter import RamenError, run
-from lexer import lex
-from parser import parse
+from lexer import MAX_ERRORS, lex, lex_all
+from parser import parse, parse_all
 from stdlib import ExitProgram
 
 VERSION = "0.2.0"  # keep the same as in pyproject.toml
@@ -187,6 +187,25 @@ def run_file(path, command, mode="vm", args=None, dump=False):
     return None
 
 
+def check_file(path):
+    """Check one file. Return a list of EVERY problem found (empty if none):
+    all the bad lines, or else all the syntax errors, or else all the type errors."""
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            code = file.read()
+    except (OSError, UnicodeDecodeError):
+        return [run_file(path, "check")]  # run_file words this problem
+    kind = "SyntaxError"
+    tokens, errors = lex_all(code)
+    if not errors:
+        tree, errors = parse_all(tokens)
+    if not errors:
+        kind = "TypeError"
+        errors = check_all(tree)
+    return [fill_file(describe(kind, str(error), error), path)
+            for error in errors[:MAX_ERRORS]]
+
+
 def fill_file(problem, path):
     """Say which file the error is in (the main file if nothing else is known)."""
     if not problem["file"]:
@@ -294,6 +313,21 @@ def main(argv=None):
     if arguments[0] in COMMANDS:
         command = arguments.pop(0)
     program_args = arguments[1:]
+
+    if command == "check" and len(arguments) == 1:
+        problems = check_file(arguments[0])
+        sys.stdout.flush()
+        if as_json:  # one report, for tools and AI assistants
+            print(json.dumps({"ok": not problems, "file": arguments[0],
+                              "errors": problems}))
+        elif not problems:
+            print("OK")
+        else:
+            for problem in problems:
+                print_problem(arguments[0], problem)
+            if len(problems) > 1:
+                print(f"{len(problems)} problems found", file=sys.stderr)
+        sys.exit(1 if problems else 0)
 
     try:
         if arguments and (command == "run" or len(arguments) == 1):

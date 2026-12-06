@@ -315,9 +315,17 @@ def check_call(name, line, arguments, env, signatures):
     return return_type
 
 
+FOUND = None  # a list while check_all() runs: mistakes are noted, not raised
+
+
 def check_block(block, env, signatures, return_type):
     for statement in block[1:]:
-        check_statement(statement, env, signatures, return_type)
+        try:
+            check_statement(statement, env, signatures, return_type)
+        except RamenTypeError as error:
+            if FOUND is None:
+                raise
+            FOUND.append(error)  # one mistake per statement, then carry on
 
 
 def merge(env, first, second):
@@ -617,6 +625,19 @@ def collect(tree, signatures):
                     if member[3]:
                         info.fields[member[0].split()[1]] = member[3]
             signatures[name] = info
+
+
+def check_all(tree):
+    """Like check(), but return EVERY type error (a list, empty if none)."""
+    global FOUND
+    FOUND = []
+    try:
+        check(tree)
+        return FOUND
+    except RamenTypeError as error:  # the first pass over functions and classes
+        return FOUND + [error]
+    finally:
+        FOUND = None
 
 
 def check(tree, env=None, signatures=None):

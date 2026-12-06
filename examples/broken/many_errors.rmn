@@ -1,0 +1,9 @@
+# Try:  python ramen.py check examples/broken/many_errors.rmn
+# 'check' lists EVERY syntax error (or, if the syntax is fine, every type error).
+let price = 10 +
+print(price)
+
+if price ==:
+    print("this block belongs to the broken line, so it adds no extra error")
+
+print(5 5)

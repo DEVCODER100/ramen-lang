@@ -111,10 +111,14 @@ import py math
   {"type": "TypeError", "line": 2, "column": 5, "message": "...", "fix": "..."}]}
 ```
 
-- `errors` holds only the **first** problem found. Fix it and check again.
+- `errors` lists **every** problem of one kind (at most 20), each with its own
+  `line`, `column`, `message` and `fix`. They come in this order: bad characters
+  or unclosed strings first; if there are none, all syntax errors; if there are
+  none, all type errors. Fix them, then check again. After a mistake with an
+  unclosed `(` or `[`, later errors in the file can be wrong, so fix the first.
 - `check` finds syntax and type errors in that one file. It does **not** find
   missing variables or functions, changes to a `let` variable, index errors,
   or errors inside imported files. `run` finds those.
-- `run --json` prints a single error object (no `ok` or `errors`) to stderr.
+- `run --json` stops at the **first** error and prints a single error object (no `ok` or `errors`) to stderr.
 - `column` counts characters from 1. `line` and `column` can be `null`.
 - The exit code is 0 for success and 1 for an error.

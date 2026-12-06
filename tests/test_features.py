@@ -4,10 +4,13 @@ Every program runs on the tree walker AND the VM (they must agree)."""
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import subprocess
+import sys
 import unittest
 
-from ramen import run_file
+from ramen import check_file, run_file
 from tests.helpers import ROOT, ProgramHelpers
 
 HAS_LLVM = importlib.util.find_spec("llvmlite") is not None
@@ -440,6 +443,103 @@ class FeatureTests(ProgramHelpers):
         # `check` does not run the program, so it cannot see an overflow
         output, problem = self.run_both(self.write("main.rmn", f"print({self.BIG} + 1)"))
         self.assertEqual((output, problem["type"]), ([], "RuntimeError"))
+
+    # ----- B4. `check` reports ALL errors -----
+
+    def check_all(self, source):
+        """The list of problems that `ramen check` finds in this source."""
+        return check_file(self.write("main.rmn", source))
+
+    def places(self, source):
+        return [(p["type"], p["line"], p["column"]) for p in self.check_all(source)]
+
+    def test_all_syntax_errors_are_listed(self):
+        self.assertEqual(self.places("let a = 1 +\nprint(a)\nif a ==:\n    print(1)\n"
+                                     "print(5 5)\nprint(2)"),
+                         [("SyntaxError", 1, 12), ("SyntaxError", 3, 8),
+                          ("SyntaxError", 5, 9)])
+
+    def test_each_problem_has_a_message_and_a_fix(self):
+        for problem in self.check_all("let a = 1 +\nprint(5 5)"):
+            self.assertTrue(problem["message"])
+            self.assertTrue(problem["fix"])
+        self.assertIn("expected a value", self.check_all("let a = 1 +\nprint(5 5)")[0]["message"])
+
+    def test_the_block_under_a_broken_line_is_skipped(self):
+        # only the 'if' line is wrong: its body must not cause more errors
+        self.assertEqual(self.places("if 1 ==:\n    print(1)\n    print(2)\nprint(3)"),
+                         [("SyntaxError", 1, 8)])
+
+    def test_errors_inside_blocks_and_after_them(self):
+        source = ("fn f(n: int) -> int:\n    let x = 1 +\n    return x\n"
+                  "while True:\n    print(5 5)\n    break\nprint(1 +)")
+        self.assertEqual(self.places(source),
+                         [("SyntaxError", 2, 16), ("SyntaxError", 5, 13),
+                          ("SyntaxError", 7, 10)])
+
+    def test_every_bad_character_is_listed(self):
+        self.assertEqual(self.places("let a = $\nprint(1)\nlet b = ?\nprint(\"open)"),
+                         [("SyntaxError", 1, 9), ("SyntaxError", 3, 9), ("SyntaxError", 4, 7)])
+
+    def test_all_type_errors_are_listed(self):
+        source = ('let a: int = "x"\nlet b = 1\nb = "s"\nfn f(n: int) -> int:\n'
+                  '    return "no"\nprint(1 + "a")\nprint(f("z"))\nlet ok = 5')
+        self.assertEqual(self.places(source),
+                         [("TypeError", 1, 1), ("TypeError", 3, 1), ("TypeError", 5, 5),
+                          ("TypeError", 6, 9), ("TypeError", 7, 7)])
+
+    def test_syntax_errors_come_before_type_errors(self):
+        # type errors only show up once the syntax is right
+        found = self.places('let a: int = "x"\nprint(1 +)')
+        self.assertEqual(found, [("SyntaxError", 2, 10)])
+        self.assertEqual(self.places('let a: int = "x"\nprint(1)'), [("TypeError", 1, 1)])
+
+    def test_a_good_file_has_no_problems(self):
+        self.assertEqual(self.check_all("let a = 1\nprint(a)"), [])
+
+    def test_one_error_still_gives_one_problem(self):
+        self.assertEqual(self.places("print(1 +)"), [("SyntaxError", 1, 10)])
+
+    def test_the_list_stops_at_twenty(self):
+        self.assertEqual(len(self.check_all("print(1 +)\n" * 50)), 20)
+        self.assertEqual(len(self.check_all("let a: int = 'x'\n" * 50)), 20)
+
+    def test_missing_file_is_one_file_error(self):
+        problems = check_file(os.path.join(self.folder, "nothing.rmn"))
+        self.assertEqual([p["type"] for p in problems], ["FileError"])
+
+    def test_run_still_stops_at_the_first_error(self):
+        _, problem = self.run_both(self.write("main.rmn", "print(1 +)\nprint(5 5)"))
+        self.assertEqual((problem["type"], problem["line"]), ("SyntaxError", 1))
+
+    def command(self, source, *flags):
+        path = self.write("main.rmn", source)
+        return subprocess.run([sys.executable, os.path.join(ROOT, "ramen.py"), "check",
+                               path, *flags], capture_output=True, text=True,
+                              encoding="utf-8")
+
+    def test_json_report_lists_every_error(self):
+        result = self.command("let a = 1 +\nprint(5 5)", "--json")
+        report = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(report["ok"])
+        self.assertEqual([(e["line"], e["column"]) for e in report["errors"]],
+                         [(1, 12), (2, 9)])
+        self.assertTrue(all(e["fix"] and e["message"] and e["type"] for e in report["errors"]))
+
+    def test_json_report_when_all_is_fine(self):
+        result = self.command("print(1)", "--json")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["errors"], [])
+        self.assertTrue(json.loads(result.stdout)["ok"])
+
+    def test_text_report_shows_every_error_and_a_count(self):
+        result = self.command("let a = 1 +\nprint(5 5)")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.count("SyntaxError:"), 2)
+        self.assertIn("2 problems found", result.stderr)
+        self.assertNotIn("problems found", self.command("print(1 +)").stderr)
+        self.assertEqual(self.command("print(1)").stdout.strip(), "OK")
 
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),

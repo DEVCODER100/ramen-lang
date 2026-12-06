@@ -1,4 +1,7 @@
+import re
 import sys
+
+MAX_ERRORS = 20  # 'check' stops listing problems after this many
 
 # Single characters that are tokens all by themselves
 SYMBOLS = {"=": "EQUALS", "+": "PLUS", "*": "STAR", "(": "LPAREN", ")": "RPAREN",
@@ -233,6 +236,23 @@ def lex(code, line_offset=0, column_offset=0):
         tokens.append(("DEDENT", "dedent", Position(len(lines) + 1 + line_offset, 1)))
 
     return tokens
+
+
+def lex_all(code):
+    """Like lex(), but find every bad line. Return (tokens, errors).
+    A line with a mistake is blanked out and the rest is read again, so the
+    tokens are only complete when there are no errors."""
+    lines = code.split("\n")
+    errors = []
+    while True:
+        try:
+            return lex("\n".join(lines)), errors
+        except SyntaxError as error:
+            number = int(re.match(r"Line (\d+)", str(error)).group(1))
+            errors.append(error)
+            if len(errors) >= MAX_ERRORS or not lines[number - 1].strip():
+                return [], errors  # (a blank line cannot be the problem)
+            lines[number - 1] = ""
 
 
 def main():
