@@ -1,9 +1,14 @@
 """Check the types in a syntax tree BEFORE the program runs.
 
 A type is a word: "int", "float", "str", "bool", "list", "dict", "Option",
-"Result", "Error", or the name of a class. None means "can't tell yet".
+"Result", "Error", or the name of a class. list, dict, Option and Result can carry
+type arguments, written as text: "list[int]", "dict[str, list[int]]". Without
+arguments ("list") the contents are unknown. None means "can't tell yet".
 The checker only complains when it is sure something is wrong.
 """
+
+import re
+from functools import lru_cache
 
 import methods
 from values import NONE
@@ -12,9 +17,11 @@ COMPARE = ("==", "!=", "<", ">", "<=", ">=")
 BINARY = COMPARE + ("+", "-", "*", "/", "//", "%", "in", "not in")
 BASE_TYPES = {"int", "float", "str", "bool", "list", "dict", "Option", "Result",
               "Error", "any"}
+LETTER = re.compile(r"\b[TKVE]\b")
 NUMBERS = {"int", "float"}
+KEY_TYPES = {"int", "float", "str", "bool", "any"}
 
-BUILTIN_RETURNS = {"len": "int", "range": "list", "str": "str", "int": "int",
+BUILTIN_RETURNS = {"len": "int", "range": "list[int]", "str": "str", "int": "int",
                    "float": "float", "input": "str", "type": "str", "enumerate": "list",
                    "sorted": "list", "Some": "Option", "Ok": "Result", "Err": "Result",
                    "Error": "Error", "parse_int": "Result", "parse_float": "Result",
@@ -33,6 +40,65 @@ class ClassInfo:
         self.base = base  # a class name, or None
         self.fields = {}  # name -> declared type
         self.methods = {}  # name -> (parameters without self, return type)
+
+
+@lru_cache(maxsize=None)
+def split_type(name):
+    """'dict[str, list[int]]' -> ('dict', ('str', 'list[int]')). No arguments: ()."""
+    if not name or "[" not in name:
+        return name, ()
+    first = name.index("[")
+    pieces, depth, start = [], 0, first + 1
+    for position in range(first + 1, len(name) - 1):
+        letter = name[position]
+        depth += letter == "["
+        depth -= letter == "]"
+        if letter == "," and depth == 0:
+            pieces.append(name[start:position].strip())
+            start = position + 1
+    pieces.append(name[start:len(name) - 1].strip())
+    return name[:first], tuple(pieces)
+
+
+def head(name):
+    """list[int] -> list"""
+    return split_type(name)[0]
+
+
+def arguments_of(name):
+    """list[int] -> ('int',)"""
+    return split_type(name)[1]
+
+
+def make_type(kind, *arguments):
+    """make_type('dict', 'str', None) -> 'dict[str, any]'. Nothing known: just 'dict'."""
+    if all(a in (None, "any") for a in arguments):
+        return kind
+    return f"{kind}[{', '.join(a or 'any' for a in arguments)}]"
+
+
+def bare(name):
+    """list[int] -> list: forget what is inside."""
+    return head(name)
+
+
+def element_of(name):
+    """What you get from 'for x in <name>' or <name>[i]: list[int] -> int,
+    dict[str, int] -> str (a dict gives its keys), str -> str. None: not known."""
+    kind, inside = split_type(name)
+    if kind == "str":
+        return "str"
+    if kind in ("list", "dict") and inside and inside[0] != "any":
+        return inside[0]
+    return None
+
+
+def uniform(types):
+    """The one type that all of these are, or None (mixed, or one is unknown)."""
+    first = types[0] if types else None
+    if first is not None and all(t == first for t in types):
+        return first
+    return None
 
 
 def fail(line, message):
@@ -57,23 +123,59 @@ def find_method(class_name, method, signatures):
 
 
 def known_type(name, signatures):
+    name = head(name)
     return name in BASE_TYPES or isinstance(signatures.get(name), ClassInfo)
 
 
 def compatible(wanted, got, signatures):
-    """Can a value of type 'got' go where 'wanted' is expected?"""
+    """Can a value of type 'got' go where 'wanted' is expected?
+    list[int] and list[str] are different; a plain 'list' (contents unknown)
+    fits any list[...], both ways."""
     if not wanted or not got or wanted == got or wanted == "any" or got == "any":
         return True
-    if wanted in ancestors(got, signatures):
+    wanted_head, wanted_args = split_type(wanted)
+    got_head, got_args = split_type(got)
+    if wanted_head != got_head:
+        if wanted_head in ancestors(got_head, signatures):
+            return True
+        # a class from another file that we cannot see: allow it
+        return not (known_type(wanted_head, signatures) and known_type(got_head, signatures))
+    if not wanted_args or not got_args or len(wanted_args) != len(got_args):
         return True
-    # a class from another file that we cannot see: allow it
-    return not (known_type(wanted, signatures) and known_type(got, signatures))
+    if wanted_head in ("Option", "Result"):  # read-only: a Dog may stand in for an Animal
+        return all(compatible(w, g, signatures) for w, g in zip(wanted_args, got_args))
+    return all(same_type(w, g, signatures) for w, g in zip(wanted_args, got_args))
+
+
+def same_type(first, second, signatures):
+    """The same type, or one that is not known well enough to tell. (A mutable
+    list[Dog] is NOT a list[Animal]: someone could append a Cat.)"""
+    if first in (None, "any") or second in (None, "any") or first == second:
+        return True
+    first_head, first_args = split_type(first)
+    second_head, second_args = split_type(second)
+    if first_head != second_head:
+        # a class from another file that we cannot see: allow it
+        return not (known_type(first_head, signatures) and known_type(second_head, signatures))
+    if not first_args or not second_args or len(first_args) != len(second_args):
+        return True
+    return all(same_type(a, b, signatures) for a, b in zip(first_args, second_args))
 
 
 def check_type_name(name, line, signatures):
-    if name and not known_type(name, signatures) and not signatures.get("\0imports"):
-        fail(line, f"unknown type {name!r} (use int, float, str, bool, list, "
+    """Every name inside a written type must be a type. A dict key must be
+    something that can be a key."""
+    if not name:
+        return
+    kind, inside = split_type(name)
+    if not known_type(kind, signatures) and not signatures.get("\0imports"):
+        fail(line, f"unknown type {kind!r} (use int, float, str, bool, list, "
                    "dict, Option, Result or a class name)")
+    for argument in inside:
+        check_type_name(argument, line, signatures)
+    if kind == "dict" and inside and head(inside[0]) not in KEY_TYPES \
+            and known_type(inside[0], signatures):
+        fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
 def type_of(node, env, signatures):
@@ -87,22 +189,23 @@ def type_of(node, env, signatures):
         left, right, line = children
         left = type_of(left, env, signatures)
         right = type_of(right, env, signatures)
-        return operator_type(label, left, right, line)
+        return operator_type(label, left, right, line, signatures)
 
     if label == "const":
         value = children[0]
         return "Option" if value is NONE else "bool"
 
     if label == "list":
-        for item in children:
-            type_of(item, env, signatures)
-        return "list"
+        # [1, 2] is list[int]; a mixed list, or an empty one, has unknown contents
+        return make_type("list", uniform([type_of(item, env, signatures)
+                                          for item in children]))
 
     if label == "dict":
+        keys, values = [], []
         for pair in children[1:]:
-            type_of(pair[1], env, signatures)
-            type_of(pair[2], env, signatures)
-        return "dict"
+            keys.append(type_of(pair[1], env, signatures))
+            values.append(type_of(pair[2], env, signatures))
+        return make_type("dict", uniform(keys), uniform(values))
 
     if label == "fstr":
         for part in children[1:]:
@@ -112,15 +215,13 @@ def type_of(node, env, signatures):
     if label == "listcomp":
         element, name, items, condition, line = children
         items_type = type_of(items, env, signatures)
-        if items_type not in (None, "str", "list", "dict"):
+        if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"cannot loop over type {items_type}")
         scope = dict(env)
-        scope[name] = "str" if items_type == "str" else (
-            "int" if items[0] == "call range" else None)
+        scope[name] = "int" if items[0] == "call range" else element_of(items_type)
         if condition is not None:
             type_of(condition, scope, signatures)
-        type_of(element, scope, signatures)
-        return "list"
+        return make_type("list", type_of(element, scope, signatures))
 
     if label in ("and", "or"):
         left = type_of(children[0], env, signatures)
@@ -133,7 +234,7 @@ def type_of(node, env, signatures):
 
     if label == "neg":
         operand = type_of(children[0], env, signatures)
-        if operand not in (None, "int", "float"):
+        if head(operand) not in (None, "int", "float"):
             fail(children[1], f"cannot use '-' on {operand}")
         return operand
 
@@ -141,11 +242,15 @@ def type_of(node, env, signatures):
         target, index, line = children
         target = type_of(target, env, signatures)
         index = type_of(index, env, signatures)
-        if target not in (None, "str", "list", "dict"):
+        kind = head(target)
+        if kind not in (None, "str", "list", "dict"):
             fail(line, f"cannot index type {target}")
-        if target in ("str", "list") and index not in (None, "int"):
+        if kind in ("str", "list") and index not in (None, "int"):
             fail(line, f"index must be an int, not {index}")
-        return "str" if target == "str" else None
+        if kind == "dict":
+            keys, values = (arguments_of(target) + (None, None))[:2]
+            return values if values != "any" else None
+        return element_of(target)
 
     if label == "slice":
         target, start, stop, step, line = children
@@ -153,7 +258,7 @@ def type_of(node, env, signatures):
         for part in (start, stop, step):
             if part is not None and type_of(part, env, signatures) not in (None, "int"):
                 fail(line, "a slice needs whole numbers")
-        if target not in (None, "str", "list"):
+        if head(target) not in (None, "str", "list"):
             fail(line, f"cannot slice type {target}")
         return target
 
@@ -164,7 +269,7 @@ def type_of(node, env, signatures):
             if name not in ("message", "line", "file"):
                 fail(line, f"Error has no field {name!r}")
             return "str" if name == "message" else None
-        if target in ("int", "float", "str", "bool", "list", "dict", "Option", "Result"):
+        if head(target) in ("int", "float", "str", "bool", "list", "dict", "Option", "Result"):
             fail(line, f"{target} has no field {name!r}")
         for owner in ancestors(target, signatures):
             if name in signatures[owner].fields:
@@ -191,21 +296,37 @@ def type_of(node, env, signatures):
 def check_method_call(node, env, signatures, as_value=True):
     _, target_node, name, line, *argument_nodes = node
     target = type_of(target_node, env, signatures)
-    if as_value and target == "list" and name == "append":
+    kind = head(target)
+    if as_value and kind == "list" and name == "append":
         fail(line, "'append' is a statement and gives no value (write it on its own line)")
     types = [type_of(argument, env, signatures) for argument in argument_nodes]
 
-    if target in methods.TABLE:
-        table = methods.TABLE[target]
+    if kind in methods.TABLE:
+        table = methods.TABLE[kind]
         if name not in table:
             fail(line, f"{target} has no method {name!r}")
         _, low, high, returns, _ = table[name]
         if not low <= len(types) <= high:
             wanted = f"{low}" if low == high else f"{low} to {high}"
             fail(line, f"{name} needs {wanted} argument(s), but got {len(types)}")
-        return returns
+        letters = dict(zip(methods.LETTERS.get(kind, ""), arguments_of(target)))
+        for number, (want, got) in enumerate(
+                zip(methods.PARAMS.get(kind, {}).get(name, ()), types), 1):
+            want = fill_in(want, letters)
+            if not compatible(want, got, signatures):
+                fail(line, f"{target}.{name} needs {want} for argument {number}, "
+                           f"but got {got}")
+        result = fill_in(returns, letters)
+        # d.get(k) may be None, so it has no type until strict mode (Part 2d) makes it an
+        # Option. With a default it is the contents type, if the default fits.
+        if name == "get":
+            result = letters.get("V") if len(types) == 2 and compatible(
+                letters.get("V"), types[1], signatures) else None
+        if name == "unwrap_or" and not compatible(result, types[0], signatures):
+            result = None  # the default is not the contents type: the answer could be either
+        return result
 
-    if target in ("int", "float", "bool", "Error"):
+    if kind in ("int", "float", "bool", "Error"):
         fail(line, f"{target} has no method {name!r}")
 
     if isinstance(signatures.get(target), ClassInfo):
@@ -222,6 +343,25 @@ def check_method_call(node, env, signatures, as_value=True):
     return None
 
 
+def fill_in(text, letters):
+    """'Option[T]' with T = int is 'Option[int]'. A letter we do not know is
+    "any" (so 'T' alone is not known: None)."""
+    if text is None:
+        return None
+    filled = LETTER.sub(lambda found: letters.get(found.group(), "any"), text)
+    return normalise(filled)
+
+
+def normalise(name):
+    """Forget 'any' where it is all that is known: 'list[any]' is 'list'."""
+    kind, inside = split_type(name)
+    if kind == "any":
+        return None
+    if not inside:
+        return name
+    return make_type(kind, *(normalise(part) for part in inside))
+
+
 def check_arguments(name, parameters, types, line, signatures):
     if len(types) != len(parameters):
         fail(line, f"{name!r} needs {len(parameters)} argument(s), "
@@ -231,13 +371,22 @@ def check_arguments(name, parameters, types, line, signatures):
             fail(line, f"{name!r} needs {parameter!r} to be {wanted}, but got {got}")
 
 
-def operator_type(label, left, right, line):
+def list_sum(left, right):
+    """list[int] + list[int] is list[int]. Anything else (list[int] + list[str],
+    or a list with unknown contents) is a list whose contents are unknown:
+    [1] + ["a"] runs fine, so it is not an error."""
+    return left if left == right else "list"
+
+
+def operator_type(label, left, right, line, signatures):
     if label in ("==", "!="):
         return "bool"
+    full_left, full_right = left, right
+    left, right = head(left), head(right)  # the rules below look at the first word
 
     def bad():
-        fail(line, f"cannot use {label!r} between {left or 'unknown'} "
-                   f"and {right or 'unknown'}")
+        fail(line, f"cannot use {label!r} between {full_left or 'unknown'} "
+                   f"and {full_right or 'unknown'}")
 
     if label in ("in", "not in"):
         if right not in (None, "list", "str", "dict"):
@@ -253,6 +402,8 @@ def operator_type(label, left, right, line):
             if left in NUMBERS and right in NUMBERS:
                 return "float" if "float" in known else "int"
             if left == right and left in kinds:
+                if left == "list":
+                    return list_sum(full_left, full_right)
                 return left
             bad()
         if known <= NUMBERS:
@@ -273,7 +424,7 @@ def operator_type(label, left, right, line):
             if left in NUMBERS and right in NUMBERS:
                 return "float" if "float" in known else "int"
             if (left in kinds and right == "int") or (right in kinds and left == "int"):
-                return left if left in kinds else right
+                return full_left if left in kinds else full_right
             bad()
         if known <= NUMBERS or known <= kinds:
             return None
@@ -296,6 +447,18 @@ def check_call(name, line, arguments, env, signatures):
             fail(line, f"len needs a string, list or dict, not {types[0]}")
         if name == "range" and any(t not in (None, "int") for t in types):
             fail(line, "range needs ints")
+        if name == "Some" and len(types) == 1:
+            return make_type("Option", types[0])
+        if name == "Ok" and len(types) == 1:
+            return make_type("Result", types[0], None)
+        if name == "Err" and len(types) == 1:
+            return make_type("Result", None, types[0])
+        if name == "parse_int":
+            return "Result[int, str]"
+        if name == "parse_float":
+            return "Result[float, str]"
+        if name == "sorted" and len(types) == 1 and head(types[0]) == "list":
+            return types[0]
         return BUILTIN_RETURNS[name]
 
     info = signatures.get(name)
@@ -370,6 +533,7 @@ def covers_everything(cases):
 
 
 def check_pattern(pattern, subject, line, signatures):
+    subject = head(subject)
     tag = pattern[0]
     if tag == "p_ctor":
         name = pattern[1]
@@ -388,6 +552,57 @@ def check_pattern(pattern, subject, line, signatures):
     elif tag == "p_lit" and pattern[1] is NONE and subject in (
             "Result", "int", "str", "list", "dict"):
         fail(pattern[2], f"'None' cannot match a {subject}")
+
+
+def check_literal(node, wanted, who, line, env, signatures):
+    """A list or dict written out where a type is declared: look at every item,
+    so that [1, "a"] is refused for list[int] (and [Dog()] is fine for list[Animal])."""
+    kind, inside = split_type(wanted)
+
+    def check_item(item, inner, what):
+        if inner == "any":
+            type_of(item, env, signatures)
+        elif item[0] in ("list", "dict") and head(inner) == item[0] and arguments_of(inner):
+            check_literal(item, inner, who, line, env, signatures)
+        else:
+            got = type_of(item, env, signatures)
+            if not compatible(inner, got, signatures):
+                fail(line, f"{who}, but {what} is {got}")
+
+    if node[0] == "list":
+        for number, item in enumerate(node[1:], 1):
+            check_item(item, inside[0], f"item {number}")
+    else:
+        for number, pair in enumerate(node[2:], 1):
+            check_item(pair[1], inside[0], f"the key of pair {number}")
+            check_item(pair[2], inside[1], f"the value of pair {number}")
+
+
+def check_assignable(node, wanted, got, line, env, signatures, problem, who):
+    """Can the value 'node' (of type 'got') go where 'wanted' is expected?
+    'problem' is the message to give if not; 'who' starts the message that
+    names the wrong item of a list or dict written out."""
+    if wanted and node[0] in ("list", "dict") and head(wanted) == node[0]             and arguments_of(wanted):
+        check_literal(node, wanted, who, line, env, signatures)
+    elif not compatible(wanted, got, signatures):
+        fail(line, problem)
+
+
+def pattern_types(pattern, subject):
+    """The type of each name a pattern creates, where we can tell:
+    'case Some(x)' on an Option[int] makes x an int."""
+    tag = pattern[0]
+    if tag == "p_name":
+        return {pattern[1]: subject}
+    if tag == "p_ctor" and len(pattern) == 4 and pattern[3][0] == "p_name":
+        kind, inside = split_type(subject)
+        wanted = None
+        if pattern[1] in ("Some", "Ok") and inside and kind in ("Option", "Result"):
+            wanted = inside[0]
+        elif pattern[1] == "Err" and kind == "Result" and len(inside) == 2:
+            wanted = inside[1]
+        return {pattern[3][1]: None if wanted == "any" else wanted}
+    return {}
 
 
 def check_statement(statement, env, signatures, return_type):
@@ -432,18 +647,18 @@ def check_statement(statement, env, signatures, return_type):
         names = label.split()[1]
         items, body, line = children
         items_type = type_of(items, env, signatures)
-        if items_type not in (None, "str", "list", "dict"):
+        if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"'for' needs a list, string or dict, not {items_type}")
         body_env = dict(env)
         if "," in names:
             for name in names.split(","):
                 body_env[name] = None
-        elif items_type == "str":
+        elif head(items_type) == "str":
             body_env[names] = "str"
         elif items[0] == "call range":
             body_env[names] = "int"
         else:
-            body_env[names] = None
+            body_env[names] = element_of(items_type)
         check_block(body, body_env, signatures, return_type)
         merge(env, dict(env), body_env)
 
@@ -467,19 +682,31 @@ def check_statement(statement, env, signatures, return_type):
     elif label == "return":
         value, line = children
         got = type_of(value, env, signatures)
-        if return_type and value[0] != "noval" and not compatible(return_type, got,
-                                                                  signatures):
-            fail(line, f"this function must return {return_type}, not {got}")
+        if return_type and value[0] != "noval":
+            check_assignable(value, return_type, got, line, env, signatures,
+                             f"this function must return {return_type}, not {got}",
+                             f"this function must return {return_type}")
 
     elif label == "set_item":
         target, index, value, line = children
         kind = type_of(target, env, signatures)
         position = type_of(index, env, signatures)
-        type_of(value, env, signatures)
-        if kind not in (None, "list", "dict"):
+        got = type_of(value, env, signatures)
+        if head(kind) not in (None, "list", "dict"):
             fail(line, f"cannot change an item of type {kind}")
-        if kind == "list" and position not in (None, "int"):
+        if head(kind) == "list" and position not in (None, "int"):
             fail(line, f"index must be an int, not {position}")
+        inside = arguments_of(kind)
+        if head(kind) == "list" and inside:
+            check_assignable(value, inside[0], got, line, env, signatures,
+                             f"this list holds {inside[0]}, so an item cannot be given {got}",
+                             f"this list holds {inside[0]}")
+        elif head(kind) == "dict" and inside:
+            if not compatible(inside[0], position, signatures):
+                fail(line, f"this dict needs {inside[0]} keys, but the key is {position}")
+            check_assignable(value, inside[1], got, line, env, signatures,
+                             f"this dict holds {inside[1]} values, so a value cannot be "
+                             f"given {got}", f"this dict holds {inside[1]} values")
 
     elif label == "set_attr":
         target, name, value, line = children
@@ -515,9 +742,9 @@ def check_statement(statement, env, signatures, return_type):
         subject_node, cases, line = children
         subject = type_of(subject_node, env, signatures)
         cases = cases[1:]
-        if subject in ("Option", "Result") and not covers_everything(cases):
-            need = "Some and None" if subject == "Option" else "Ok and Err"
-            fail(line, f"this match on a {subject} must handle {need} "
+        if head(subject) in ("Option", "Result") and not covers_everything(cases):
+            need = "Some and None" if head(subject) == "Option" else "Ok and Err"
+            fail(line, f"this match on a {head(subject)} must handle {need} "
                        "(or end with 'case _:')")
         result = None
         for _, pattern, guard, block in cases:
@@ -525,6 +752,7 @@ def check_statement(statement, env, signatures, return_type):
             case_env = dict(env)
             for name in pattern_names(pattern):
                 case_env[name] = None
+            case_env.update(pattern_types(pattern, subject))
             if guard is not None:
                 type_of(guard, case_env, signatures)
             check_block(block, case_env, signatures, return_type)
@@ -538,14 +766,21 @@ def check_statement(statement, env, signatures, return_type):
 
         if keyword == "set":
             wanted = env.get(name)
-            if not compatible(wanted, got, signatures):
-                fail(line, f"{name!r} is {wanted}, so it cannot be given {got}")
+            check_assignable(children[0], wanted, got, line, env, signatures,
+                             f"{name!r} is {wanted}, so it cannot be given {got}",
+                             f"{name!r} is {wanted}")
         else:
             wanted = children[2]  # the written type, or None
             check_type_name(wanted, line, signatures)
-            if not compatible(wanted, got, signatures):
-                fail(line, f"{name!r} is declared {wanted}, but the value is {got}")
-            env[name] = wanted or got
+            check_assignable(children[0], wanted, got, line, env, signatures,
+                             f"{name!r} is declared {wanted}, but the value is {got}",
+                             f"{name!r} is declared {wanted}")
+            if wanted:
+                env[name] = wanted
+            elif keyword == "letmut":
+                env[name] = bare(got)  # a changeable value may hold anything later
+            else:
+                env[name] = got
 
 
 def check_class(name, children, env, signatures):

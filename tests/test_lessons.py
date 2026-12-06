@@ -359,7 +359,7 @@ finally:
         self.prints("let mut x = 1\nx = 2\nx += 3\nprint(x)", "5")
 
     def test_runtime_type_checks_when_types_are_unknown(self):
-        self.fails("fn f(a: int):\n    return a\nlet v = [1][0]\nprint(f(v + 0.5))",
+        self.fails("fn f(a: int):\n    return a\nlet v = [1, \"a\"][0]\nprint(f(v + 0.5))",
                    "RuntimeError", 4, "must be int")
 
     def test_option_and_result_values(self):

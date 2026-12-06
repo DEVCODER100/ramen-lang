@@ -82,7 +82,8 @@ match find(tasks, "add noodles"):
 
 **Variables and types.** `let x = 1` cannot change. `let mut x = 1` can
 (`x = 2`, `x += 1`). Types are optional: `let x: int = 1`, `fn f(a: int) -> str`.
-Types: `int float str bool list dict Option Result` and class names. The
+Types: `int float str bool list dict Option Result` and class names, with
+contents where you want them (`list[int]`, `dict[str, int]`, `Option[int]`). The
 checker runs before your program and reports mistakes; where it cannot tell,
 the check happens while running.
 

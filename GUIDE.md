@@ -93,8 +93,11 @@ Ok(12) True
   even inside a function that receives it. Use `let mut`, or `let mut b = a.copy()` for a
   changeable (deep) copy. `let mut b = a` is an error when `a` is frozen.
 - List comprehension: `[x * 2 for x in nums if x > 0]` (one `for`, one optional `if`).
-- Types: `int float str bool list dict Option Result` and class names.
-  `list[int]` is allowed but only `list` is checked.
+- Types: `int float str bool list dict Option Result` and class names. Say what is inside
+  a container with `list[int]`, `dict[str, int]`, `Option[int]`, `Result[int, str]`,
+  `list[list[str]]`, `list[Point]`. The checker then knows that `xs[0]` is an `int`, and
+  refuses `xs.append("a")`. A plain `list` means "contents unknown" and is not checked inside.
+  Only the checker looks inside; nothing extra is checked while the program runs.
 - Operators: `+ - * / // % ==  != < > <= >=  and or not  in  not in`.
   `/` always gives a float. `//` and `%` round down. `str * int` and `list * int` repeat.
 - Methods: str: `upper lower strip split join replace find startswith endswith count

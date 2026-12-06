@@ -44,7 +44,7 @@ class FrozenValues(ProgramHelpers):
         self.refused("a[0] = 5", "a")
         self.refused("a.append(1)", "a")
         self.refused("a.sort()", "a")
-        self.refused("d['z'] = 1", "d")
+        self.refused("d['z'] = [1]", "d")
         self.refused("d.pop('k')", "d")
         self.refused("p.n = 5", "p")
         self.refused("p.add(2)", "self")
@@ -152,6 +152,13 @@ class FrozenValues(ProgramHelpers):
             "class Q:\n    let tags = []\nlet mut a = Q()\na.tags.append(1)\nprint(a.tags)\n"
             "let b = Q()\ntry:\n    b.tags.append(1)\nexcept e:\n    print(e.message[:17])"),
             ["[1]", "cannot change 'b'"])
+
+    def test_each_object_gets_its_own_copy_of_a_class_default(self):
+        self.assertEqual(self.run_program(
+            "class Q:\n    let tags = []\nlet mut a = Q()\nlet mut b = Q()\n"
+            "a.tags.append(1)\nb.tags.append(2)\nb.tags.append(3)\nprint(a.tags, b.tags)\n"
+            "print(Q().tags)"),
+            ["[1] [2, 3]", "[]"])
 
     def test_very_deep_values_give_a_ramen_error_not_a_crash(self):
         output, problem = self.run_both(self.write(

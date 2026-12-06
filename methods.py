@@ -3,6 +3,11 @@
 TABLE says, for each type: method name -> (function, fewest arguments,
 most arguments, type it gives back or None, does it change the value?).
 The checker reads the same table, so both always agree.
+
+The type a method gives back may use the letters of the container it is called on:
+T is what a list or an Option holds (and the Ok of a Result), K and V are the key and
+value of a dict, E is the Err of a Result. 'list[T]' on a list[int] means list[int].
+PARAMS says what the arguments must be, with the same letters.
 """
 
 from values import (NONE, Err, Ok, Some, base_type, equal, show, thaw)
@@ -183,7 +188,7 @@ STR = {
     "upper": (str.upper, 0, 0, "str", SAFE),
     "lower": (str.lower, 0, 0, "str", SAFE),
     "strip": (str.strip, 0, 0, "str", SAFE),
-    "split": (str_split, 0, 1, "list", SAFE),
+    "split": (str_split, 0, 1, "list[str]", SAFE),
     "join": (str_join, 1, 1, "str", SAFE),
     "replace": (str_replace, 2, 2, "str", SAFE),
     "find": (text_method(str.find), 1, 1, "int", SAFE),
@@ -197,7 +202,7 @@ STR = {
 LIST = {
     "len": (len, 0, 0, "int", SAFE),
     "append": (list_append, 1, 1, None, MUT),
-    "pop": (list_pop, 0, 1, None, MUT),
+    "pop": (list_pop, 0, 1, "T", MUT),
     "insert": (list_insert, 2, 2, None, MUT),
     "remove": (list_remove, 1, 1, None, MUT),
     "extend": (list_extend, 1, 1, None, MUT),
@@ -206,37 +211,48 @@ LIST = {
     "clear": (list_clear, 0, 0, None, MUT),
     "index": (list_index, 1, 1, "int", SAFE),
     "count": (list_count, 1, 1, "int", SAFE),
-    "try_get": (list_try_get, 1, 1, "Option", SAFE),
-    "copy": (thaw, 0, 0, "list", SAFE),
+    "try_get": (list_try_get, 1, 1, "Option[T]", SAFE),
+    "copy": (thaw, 0, 0, "list[T]", SAFE),
 }
 
 DICT = {
     "len": (len, 0, 0, "int", SAFE),
     "get": (dict_get, 1, 2, None, SAFE),
-    "try_get": (dict_try_get, 1, 1, "Option", SAFE),
-    "keys": (lambda table: list(table.keys()), 0, 0, "list", SAFE),
-    "values": (lambda table: list(table.values()), 0, 0, "list", SAFE),
+    "try_get": (dict_try_get, 1, 1, "Option[V]", SAFE),
+    "keys": (lambda table: list(table.keys()), 0, 0, "list[K]", SAFE),
+    "values": (lambda table: list(table.values()), 0, 0, "list[V]", SAFE),
     "items": (lambda table: [[k, v] for k, v in table.items()], 0, 0, "list", SAFE),
-    "pop": (dict_pop, 1, 2, None, MUT),
+    "pop": (dict_pop, 1, 2, "V", MUT),
     "update": (dict_update, 1, 1, None, MUT),
     "clear": (dict_clear, 0, 0, None, MUT),
-    "copy": (thaw, 0, 0, "dict", SAFE),
+    "copy": (thaw, 0, 0, "dict[K, V]", SAFE),
 }
 
 OPTION = {
     "is_some": (lambda v: type(v) is Some, 0, 0, "bool", SAFE),
     "is_none": (lambda v: v is NONE, 0, 0, "bool", SAFE),
-    "unwrap": (unwrap, 0, 0, None, SAFE),
-    "unwrap_or": (unwrap_or, 1, 1, None, SAFE),
+    "unwrap": (unwrap, 0, 0, "T", SAFE),
+    "unwrap_or": (unwrap_or, 1, 1, "T", SAFE),
 }
 
 RESULT = {
     "is_ok": (lambda v: type(v) is Ok, 0, 0, "bool", SAFE),
     "is_err": (lambda v: type(v) is Err, 0, 0, "bool", SAFE),
-    "unwrap": (unwrap, 0, 0, None, SAFE),
-    "unwrap_or": (unwrap_or, 1, 1, None, SAFE),
-    "unwrap_err": (unwrap_err, 0, 0, None, SAFE),
+    "unwrap": (unwrap, 0, 0, "T", SAFE),
+    "unwrap_or": (unwrap_or, 1, 1, "T", SAFE),
+    "unwrap_err": (unwrap_err, 0, 0, "E", SAFE),
 }
+
+# What the arguments must be (only the ones that are checked), per container type.
+# Only methods that PUT something in are checked. A question such as
+# [1, 2].count("a") or d.get(5) has a fine answer (0, None), so it is never an error.
+PARAMS = {
+    "list": {"append": ("T",), "insert": ("int", "T"), "extend": ("list[T]",)},
+    "dict": {"update": ("dict[K, V]",)},
+}
+
+# The letters each container type gives its type arguments, in order.
+LETTERS = {"list": "T", "Option": "T", "dict": "KV", "Result": "TE"}
 
 TABLE = {"str": STR, "list": LIST, "dict": DICT, "Option": OPTION, "Result": RESULT}
 

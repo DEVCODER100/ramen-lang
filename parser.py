@@ -4,6 +4,11 @@ import sys
 from lexer import MAX_ERRORS, Position, lex
 from values import INT_MAX, INT_MIN, NONE
 
+# The types that take type arguments, and how many.
+GENERIC = {"list": 1, "dict": 2, "Option": 1, "Result": 2}
+EXAMPLE = {"list": "list[int]", "dict": "dict[str, int]", "Option": "Option[int]",
+           "Result": "Result[int, str]"}
+
 # Grammar (the rules of RAMEN). A "block" is an indented list of statements.
 #   statement  -> "let" "mut"? NAME (":" TYPE)? "=" expression
 #               | target ("=" | "+=" | "-=" | "*=" | "/=") expression
@@ -21,7 +26,7 @@ from values import INT_MAX, INT_MIN, NONE
 #               | "pyimport" NAME ("as" NAME)?
 #               | call
 #   target     -> NAME | target "[" expression "]" | target "." NAME
-#   TYPE       -> NAME ("[" TYPE ("," TYPE)* "]")?
+#   TYPE       -> NAME ("[" TYPE ("," TYPE)* "]")?   (only list, dict, Option, Result)
 #   expression -> or
 #   or         -> and ("or" and)*
 #   and        -> not ("and" not)*
@@ -121,19 +126,33 @@ class Parser:
         return self.expect("NAME", what)[1]
 
     def read_type(self):
-        """A type such as int, list[int] or Point. Only the first word is kept."""
+        """A type such as int, list[int] or dict[str, list[Point]], as text.
+
+        Only list, dict, Option and Result take type arguments (GENERIC says how many).
+        A module name in front (shapes.Point) is dropped."""
         name = self.expect("NAME", "a type")[1]
         if self.peek()[0] == "DOT":  # a type from a module: shapes.Point
             self.advance()
             name = self.expect("NAME", "a type name after the dot")[1]
-        if self.peek()[0] == "LBRACKET":
+        if self.peek()[0] != "LBRACKET":
+            return name
+        where = self.advance()[2]
+        if name not in GENERIC:
+            raise SyntaxError(f"Line {where}: {name!r} does not take type arguments "
+                              "(only list, dict, Option and Result do)")
+        if self.peek()[0] == "RBRACKET":
+            raise SyntaxError(f"Line {where}: {name}[] is empty; write the type inside, "
+                              f"for example {EXAMPLE[name]}")
+        arguments = [self.read_type()]
+        while self.peek()[0] == "COMMA":
             self.advance()
-            self.read_type()
-            while self.peek()[0] == "COMMA":
-                self.advance()
-                self.read_type()
-            self.expect("RBRACKET", "']'")
-        return name
+            arguments.append(self.read_type())
+        if len(arguments) != GENERIC[name]:
+            raise SyntaxError(f"Line {where}: {name} needs {GENERIC[name]} type "
+                              f"argument(s), but got {len(arguments)}; "
+                              f"for example {EXAMPLE[name]}")
+        self.expect("RBRACKET", "']'")
+        return f"{name}[{', '.join(arguments)}]"
 
     def optional_type(self, marker="COLON"):
         """Read ': int' (or '-> int') if it is there."""

@@ -165,6 +165,59 @@ Output:
   syntax error) and no default values. A call with the wrong number of arguments is a type error (`check` finds it).
 - Calls may be nested at most 100 deep. A deeper call is a runtime error that `try` can catch.
 
+### Typed containers (types with type arguments)
+
+- `list`, `dict`, `Option` and `Result` can say what is inside, written like Python:
+  `list[int]`, `list[list[str]]`, `dict[str, int]`, `Option[int]`, `Result[int, str]`,
+  `list[Point]` (a class name). They work in `let`, parameters and return types.
+  Other types take no arguments (`int[str]` is a syntax error), and the number is fixed:
+  `list[]`, `dict[int]` and `list[int, str]` are syntax errors.
+- A plain `list`, `dict`, `Option` or `Result` means **contents unknown**. It fits any
+  `list[...]` and the other way round, so old code keeps working. A dict key must be an
+  `int`, `float`, `str` or `bool`.
+- This is a **checker-only** feature. At run time only the first word is checked
+  (`let xs: list[int] = ...` is checked as `list`); nothing is checked per element.
+- What the checker knows: `xs[0]` and `for x in xs` give the element type of `xs: list[int]`;
+  for a `dict[K, V]`, `d[k]` is a `V` and `for k in d` gives a `K`. Literals have a type:
+  `[1, 2]` is `list[int]`, `{"a": 1}` is `dict[str, int]`, `Some(1)` is `Option[int]`,
+  `Ok(1)` is `Result[int, any]` (`any` means unknown), `parse_int(s)` is `Result[int, str]`, `range(n)` is
+  `list[int]`, `str.split()` is `list[str]`.
+  A mixed list (`[1, "a"]`) or an empty one (`[]`) has unknown contents. `case Some(x)` on an
+  `Option[int]` makes `x` an `int`.
+- Wrong use is a type error when it **puts** a wrong value in: `let xs: list[int] = ["a"]`,
+  `xs.append("a")`, `xs.insert(0, "a")`, `xs.extend(["a"])`, `xs[0] = "a"`, `d["k"] = "a"` on a
+  `dict[str, int]`, `return ["a"]` from `-> list[int]`, or giving a `list[str]` to a parameter
+  that wants `list[int]`. A **question** is never an error, because it has a fine answer:
+  `xs.count("a")` is `0`, `d.get(5)` is `None`, `[1] + ["a"]` is a list of unknown contents.
+- `xs.pop()` is an `int` and `d.pop(k)` a `V`. `d.try_get(k)` is an `Option[V]`. `d.get(k)`
+  has **no known type** (it gives `None` for a missing key, so `case None` must stay possible);
+  `d.get(k, default)` is a `V` when the default fits. Strict mode (Part 2d) makes `get`
+  return an `Option`.
+- Contents are compared exactly for lists and dicts (they can change): a `list[Dog]` is **not**
+  a `list[Animal]`. `Option` and `Result` are read-only, so `Option[Dog]` fits `Option[Animal]`.
+  A list written out as `[Dog()]` may be given to `list[Animal]`.
+- An unannotated `let mut xs = [1, 2]` keeps **unknown contents**, so it may hold anything
+  later. An unannotated `let xs = [1, 2]` (frozen) is a `list[int]`. Write
+  `let mut xs: list[int] = [1, 2]` to get the strict checking for a changeable list.
+
+```ramen
+fn total(xs: list[int]) -> int:
+    let mut sum = 0
+    for x in xs:
+        sum = sum + x
+    return sum
+
+let scores: list[int] = [90, 75]
+let table: dict[str, list[int]] = {"a": [1, 2]}
+print(total(scores), table["a"][1])
+```
+
+Output:
+
+```text
+165 2
+```
+
 ## 6. Mutability and frozen values
 
 - `let x = v` makes a **frozen value**. `let` stores a frozen, deep copy of `v`, unless `v` is
@@ -433,6 +486,10 @@ are not part of the language contract and may change.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.
+- `print(xs, xs.pop())` prints different text on the two engines: the tree walker turns each argument
+  into text one at a time (so the first `xs` shows the list before the `pop`), the VM turns them
+  all into text after every argument has been evaluated. Do not change a value inside the
+  arguments of `print`.
 - `str({...})` and `str([...])` use Python-style single quotes.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
