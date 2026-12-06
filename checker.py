@@ -39,11 +39,6 @@ def fail(line, message):
     raise RamenTypeError(f"Line {line}: {message}")
 
 
-def classes_of(signatures):
-    return {name: info for name, info in signatures.items()
-            if isinstance(info, ClassInfo)}
-
-
 def ancestors(name, signatures):
     """The class and its parents, nearest first."""
     result = []

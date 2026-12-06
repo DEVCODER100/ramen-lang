@@ -347,9 +347,6 @@ def iterate(items, line):
                      f"not {type_name(items)}")
 
 
-require_loopable = iterate
-
-
 def bind_loop(variables, names, item, line):
     """Give the loop variable(s) their value. 'k,v' unpacks a pair."""
     if "," not in names:
