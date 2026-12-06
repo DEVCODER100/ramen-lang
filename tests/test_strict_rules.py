@@ -1,0 +1,122 @@
+"""Part 2d, rule 1: no unknown types inside annotated functions. Loose code stays loose.
+Every program runs on both engines (they must agree)."""
+
+import json
+import os
+import subprocess
+import sys
+
+from checker import check_all
+from lexer import lex
+from parser import parse
+from tests.helpers import ROOT, ProgramHelpers
+
+UNTYPED = "fn untyped():\n    return 1\n"
+
+
+class UnknownTypeTests(ProgramHelpers):
+    def strict_error(self, source, words, line=None):
+        _, problem = self.run_both(self.write("main.rmn", source))
+        self.assertIsNotNone(problem, "expected a type error")
+        self.assertEqual(problem["type"], "TypeError")
+        self.assertIn(words, problem["message"])
+        if line is not None:
+            self.assertEqual(problem["line"], line)
+        self.assertTrue(problem["column"], "a strict error must have a column")
+        return problem
+
+    def test_an_untyped_function_result_is_unknown(self):
+        problem = self.strict_error(UNTYPED + "fn f() -> int:\n    let n = untyped()\n"
+                                    "    return 1\nf()", "its type is unknown", 5 - 1)
+        self.assertIn("typed let", problem["message"])
+
+    def test_a_typed_let_vouches_and_checks_at_run_time(self):
+        self.prints(UNTYPED + "fn f() -> None:\n    let n: int = untyped()\n    print(n)\nf()",
+                    "1")
+        self.fails("fn bad():\n    return \"x\"\nfn f() -> None:\n    let n: int = bad()\n"
+                   "    print(n)\nf()", "RuntimeError", 4, "must be int")
+
+    def test_an_untyped_call_on_its_own_line_is_fine(self):
+        self.prints("fn log(x):\n    print(x)\nfn f() -> None:\n    log(5)\nf()", "5")
+
+    def test_an_untyped_value_cannot_be_returned_or_used(self):
+        self.strict_error(UNTYPED + "fn f() -> int:\n    return untyped()\nf()",
+                          "its type is unknown", 4)
+        self.strict_error(UNTYPED + "fn f() -> int:\n    return untyped() + 1\nf()",
+                          "its type is unknown", 4)
+
+    def test_only_the_first_unknown_is_reported_for_a_statement(self):
+        errors = check_all(parse(lex(UNTYPED + "fn f() -> int:\n    let a = untyped()\n"
+                                     "    let b = a + a * a\n    return b\n")))
+        # `let a = untyped()`, the use of `a`, the use of `b`: one error for each statement
+        self.assertEqual([int(e.args[0].split()[1].rstrip(",:")) for e in errors], [4, 5, 6])
+
+    def test_plain_containers_are_not_enough(self):
+        self.strict_error("fn f(xs: list) -> int:\n    return 1", "which does not say what is inside", 1)
+        self.strict_error("fn f() -> dict:\n    return {}", "dict[str, int]", 1)
+        self.strict_error("fn f() -> Option:\n    return None", "Option[int]", 1)
+        self.strict_error("fn f() -> Result:\n    return Ok(1)", "Result[int, str]", 1)
+        self.strict_error("fn f() -> None:\n    let xs: list = [1]", "list[int]", 2)
+
+    def test_any_is_unknown(self):
+        self.strict_error("fn f(x: any) -> int:\n    return 1", "does not say what is inside", 1)
+
+    def test_loose_code_is_untouched(self):
+        self.prints("fn f(xs: list):\n    return len(xs)\nfn g(x):\n    return x + 1\n"
+                    "fn h(x) -> list:\n    return [1, \"a\"]\nprint(f([1]), g(2), h(0))",
+                    "1 3 [1, 'a']")
+
+    def test_a_function_without_a_return_type_is_loose(self):
+        self.prints(UNTYPED + "fn f(n: int):\n    let m = untyped()\n    print(n + m)\nf(1)", "2")
+
+    def test_none_empty_containers_and_constructors_are_fine(self):
+        self.prints("fn f(flag: bool) -> Option[int]:\n    if flag:\n        return Some(1)\n"
+                    "    return None\nfn g() -> list[int]:\n    return []\n"
+                    "fn h() -> dict[str, int]:\n    return {}\n"
+                    "fn r(ok: bool) -> Result[int, str]:\n    if ok:\n        return Ok(1)\n"
+                    "    return Err(\"no\")\nprint(f(True), f(False), g(), h(), r(True), r(False))",
+                    "Some(1) None [] {} Ok(1) Err('no')")
+
+    def test_let_mut_keeps_its_full_type_in_annotated_code(self):
+        self.prints("fn f() -> int:\n    let mut xs = [1, 2]\n    xs.append(3)\n"
+                    "    return xs[2]\nprint(f())", "3")
+        self.strict_error("fn f() -> None:\n    let mut xs = [1, 2]\n    xs.append(\"a\")", "list", 3)
+        self.strict_error("fn f() -> None:\n    let mut n = 1\n    n = \"a\"", "'n' is int", 3)
+
+    def test_let_mut_stays_loose_in_loose_code(self):
+        self.prints("fn f():\n    let mut xs = [1, 2]\n    xs.append(\"a\")\n    return xs\n"
+                    "print(f())", "[1, 2, 'a']")
+
+    def test_loop_idioms_are_typed(self):
+        self.prints("fn f(d: dict[str, int], xs: list[str]) -> int:\n    let mut total = 0\n"
+                    "    for k, v in d.items():\n        total += v + len(k)\n"
+                    "    for i, x in enumerate(xs):\n        total += i + len(x)\n"
+                    "    return total\nprint(f({\"ab\": 1}, [\"x\", \"yz\"]))", "7")
+
+    def test_fields_without_a_written_type_are_inferred_from_init(self):
+        self.prints("class P:\n    fn init(self, name: str):\n        self.name = name\n"
+                    "fn f(p: P) -> int:\n    return len(p.name)\nprint(f(P(\"abc\")))", "3")
+        self.strict_error("class P:\n    fn init(self, name):\n        self.name = name\n"
+                          "fn f(p: P) -> int:\n    return len(p.name)", "field", 4 + 1)
+
+    def test_a_file_level_value_of_unknown_type_needs_a_typed_let(self):
+        self.strict_error("let FILE = untyped_global()\nfn untyped_global():\n    return 1\n"
+                          "fn f() -> int:\n    return FILE", "add a type to `let FILE`")
+        self.prints("fn g():\n    return \"x\"\nlet FILE: str = g()\n"
+                    "fn f() -> str:\n    return FILE\nprint(f())", "x")
+
+    def test_check_json_reports_it_with_line_and_column(self):
+        path = self.write("s.rmn", UNTYPED + "fn f() -> int:\n    return untyped()\n")
+        result = subprocess.run([sys.executable, os.path.join(ROOT, "ramen.py"), "check",
+                                 path, "--json"], capture_output=True, text=True)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["ok"])
+        error = report["errors"][0]
+        self.assertEqual((error["type"], error["line"]), ("TypeError", 4))
+        self.assertTrue(error["column"])
+        self.assertNotIn("Read the message and check", error["fix"])
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

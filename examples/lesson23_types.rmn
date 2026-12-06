@@ -30,7 +30,7 @@ match find_index(["a"], "z"):
         print("not found")
 
 # Result: a value or an error message
-fn safe_div(a: float, b: float) -> Result:
+fn safe_div(a: float, b: float) -> Result[float, str]:
     if b == 0:
         return Err("cannot divide by zero")
     return Ok(a / b)

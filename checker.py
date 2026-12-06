@@ -12,6 +12,7 @@ from functools import lru_cache
 
 import methods
 import stdtypes
+import typedtree
 from values import NONE
 
 COMPARE = ("==", "!=", "<", ">", "<=", ">=")
@@ -180,6 +181,8 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+ENFORCE = True  # the strict rules for annotated code (tests switch it off to look at inference)
+CURRENT = [None]  # the statement being checked, for its line number
 IN_FUNCTION = False  # True inside any function or method
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
@@ -197,9 +200,75 @@ def type_of(node, env, signatures):
         line, name = (node[3], node[2]) if label == "mcall" else (node[1], label.split()[1])
         fail(line, f"{name!r} returns nothing (it is declared '-> None'), so its "
                    "result cannot be used as a value")
+    if STRICT and ENFORCE and id(node) not in NOTHING_OK and unknown(result)             and not exempt(node):
+        fail(position(node) or position(CURRENT[0]), unknown_message(node, result, signatures))
     if TYPED is not None:
         TYPED.record(node, result)
     return result
+
+
+def position(node):
+    """The line (with its column) that a node carries, or the first one found inside it."""
+    found = None
+    for child in node[1:]:
+        if isinstance(child, int) and not isinstance(child, bool):
+            found = child
+    if found is not None:
+        return found
+    for child in node[1:]:
+        if isinstance(child, tuple) and child and isinstance(child[0], str):
+            found = position(child)
+            if found is not None:
+                return found
+    return None
+
+
+def unknown(kind):
+    """Is this type unknown, or a container whose contents are unknown (list, dict[str, any])?"""
+    if kind is None or kind == "any":
+        return True
+    name, inside = split_type(kind)
+    if name in ("list", "dict", "Option", "Result") and not inside:
+        return True
+    return any(unknown(part) for part in inside)
+
+
+def exempt(node):
+    """Expressions that may be unknown on their own, because the place they stand in says
+    what they are: a bare 'return', None, [] and {}, and Some(x), Ok(x), Err(x)."""
+    label = node[0]
+    if label == "noval" or label.startswith(("call Some", "call Ok", "call Err")):
+        return True
+    if label == "const":
+        return node[1] is NONE
+    return label == "list" and len(node) == 1 or label == "dict" and len(node) == 2
+
+
+def check_written(written, who, line):
+    """In annotated code a written type must say everything: not list but list[int]."""
+    if STRICT and ENFORCE and written and written != "None" and unknown(written):
+        example = {"list": "list[int]", "dict": "dict[str, int]", "Option": "Option[int]",
+                   "Result": "Result[int, str]"}.get(head(written), "a full type")
+        fail(line, f"{who} has the type {written}, which does not say what is inside; "
+                   f"write the full type, for example {example}")
+
+
+def unknown_message(node, kind, signatures):
+    text = typedtree.show_expression(node)
+    label = node[0]
+    known = f"has the type {kind}, which does not say what is inside" if kind else None
+    if label.startswith("call ") and kind is None and isinstance(
+            signatures.get(label.split()[1]), tuple):
+        return (f"its type is unknown: `{text}` calls an untyped function; "
+                f"write the call in a typed let, for example `let result: int = {text}`")
+    if label.startswith("name "):
+        return (f"its type is unknown: the type of `{text}` is not known here; "
+                f"add a type to `let {text}`")
+    if label == "attr":
+        return (f"its type is unknown: field `{text}` has no known type; assign it a typed "
+                "value in `init`, or write the field with a type")
+    return (f"its type is unknown: `{text}` " + (known or "has no known type")
+            + "; write the type you expect in a typed let")
 
 
 def find_type(node, env, signatures):
@@ -547,6 +616,7 @@ FOUND = None  # a list while check_all() runs: mistakes are noted, not raised
 
 def check_block(block, env, signatures, return_type):
     for statement in block[1:]:
+        CURRENT[0] = statement
         try:
             check_statement(statement, env, signatures, return_type)
         except RamenTypeError as error:
@@ -695,6 +765,7 @@ def pattern_types(pattern, subject):
 
 
 def check_statement(statement, env, signatures, return_type):
+    global STRICT, IN_FUNCTION
     label, *children = statement
 
     if label.startswith(("use ", "usepy ", "from ", "pyimport ")):
@@ -738,13 +809,17 @@ def check_statement(statement, env, signatures, return_type):
     elif label.startswith("for "):
         names = label.split()[1]
         items, body, line = children
+        pair = pair_types(items, env, signatures) if STRICT and "," in names else None
+        if pair:
+            NOTHING_OK[id(items)] = items  # d.items() and enumerate(xs): the loop takes them apart
         items_type = type_of(items, env, signatures)
         if head(items_type) not in (None, "str", "list", "dict"):
             fail(line, f"'for' needs a list, string or dict, not {items_type}")
         body_env = dict(env)
         if "," in names:
-            for name in names.split(","):
-                body_env[name] = None
+            parts = names.split(",")
+            for number, name in enumerate(parts):
+                body_env[name] = pair[number] if pair and len(parts) == 2 else None
         elif head(items_type) == "str":
             body_env[names] = "str"
         elif items[0] == "call range":
@@ -767,10 +842,12 @@ def check_statement(statement, env, signatures, return_type):
         scope = dict(env)  # a function can read file-level variables
         scope.update(parameters)
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
-        global STRICT, IN_FUNCTION
         saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
         saved_in, IN_FUNCTION = IN_FUNCTION, True
         try:
+            for parameter, written in parameters:
+                check_written(written, f"parameter {parameter!r}", line)
+            check_written(wanted, "the return type", line)
             check_block(body, scope, signatures, wanted)
             if wanted and wanted != "None" and not always_returns(body):
                 fail(line, f"{name!r} promises to return {wanted}, "
@@ -878,6 +955,8 @@ def check_statement(statement, env, signatures, return_type):
 
     else:  # "let NAME", "letmut NAME" or "set NAME"
         keyword, name = label.split()
+        if keyword != "set" and children[2]:  # a typed let vouches for what it is given
+            NOTHING_OK[id(children[0])] = children[0]
         got = type_of(children[0], env, signatures)
         line = children[1]
 
@@ -889,6 +968,7 @@ def check_statement(statement, env, signatures, return_type):
         else:
             wanted = children[2]  # the written type, or None
             check_type_name(wanted, line, signatures)
+            check_written(wanted, f"{name!r}", line)
             check_assignable(children[0], wanted, got, line, env, signatures,
                              f"{name!r} is declared {wanted}, but the value is {got}",
                              f"{name!r} is declared {wanted}")
@@ -896,7 +976,7 @@ def check_statement(statement, env, signatures, return_type):
                 DEEP_LETS[id(statement)] = statement  # the value is not known to be right
             if wanted:
                 env[name] = wanted
-            elif keyword == "letmut":
+            elif keyword == "letmut" and not STRICT:
                 env[name] = bare(got)  # a changeable value may hold anything later
             else:
                 env[name] = got
@@ -931,6 +1011,9 @@ def check_class(name, children, env, signatures):
             saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
             saved_in, IN_FUNCTION = IN_FUNCTION, True
             try:
+                for parameter, written in parameters[1:]:
+                    check_written(written, f"parameter {parameter!r}", fn_line)
+                check_written(wanted, "the return type", fn_line)
                 check_block(body, scope, signatures, wanted)
                 if wanted and wanted != "None" and not always_returns(body):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
@@ -946,6 +1029,20 @@ def check_class(name, children, env, signatures):
             if not compatible(declared, got, signatures):
                 fail(field_line, f"field {member[0].split()[1]!r} is declared "
                                  f"{declared}, but the value is {got}")
+
+
+def pair_types(items, env, signatures):
+    """The types of k and v in 'for k, v in d.items()' and of i and x in
+    'for i, x in enumerate(xs)', or None. Only annotated code uses this."""
+    if items[0] == "mcall" and items[2] == "items" and len(items) == 4:
+        kind = type_of(items[1], env, signatures)
+        if head(kind) == "dict" and len(arguments_of(kind)) == 2                 and not unknown(kind):
+            return arguments_of(kind)
+    if items[0] == "call enumerate" and len(items) == 3:
+        kind = type_of(items[2], env, signatures)
+        if head(kind) == "list" and not unknown(kind):
+            return ("int", element_of(kind))
+    return None
 
 
 def is_annotated(parameters, return_type):

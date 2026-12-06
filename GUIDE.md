@@ -23,7 +23,7 @@ The full rules are in [SPEC.md](SPEC.md). This page is the short version for wri
 ## Example
 
 ```ramen
-fn total(numbers: list) -> int:
+fn total(numbers: list[int]) -> int:
     let mut result = 0
     for n in numbers:
         result = result + n
@@ -53,7 +53,7 @@ match stock.try_get("pears"):
     case _:
         print("no pears")
 
-fn safe_div(a: int, b: int) -> Result:
+fn safe_div(a: int, b: int) -> Result[int, str]:
     try:
         return Ok(a // b)
     except e:

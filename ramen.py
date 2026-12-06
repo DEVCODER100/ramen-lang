@@ -76,6 +76,10 @@ FIXES = [
         ("expected", "Check the spelling and punctuation on this line."),
     ("only works inside", "Move 'return' into a function, or remove it."),
     ("same name", "Give each parameter a different name."),
+    ("its type is unknown", "Annotated code needs a known type: write it in a typed let, "
+                            "for example 'let n: int = f()', or add the missing type."),
+    ("does not say what is inside", "Write the full type, for example list[int] or "
+                                    "dict[str, int]."),
     ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
     ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),
     ("is declared", "Change the value, or change the written type."),

@@ -92,8 +92,8 @@ class TypeArgumentsAreUnderstood(ProgramHelpers):
 
     def test_compatible_means_the_same_contents_or_unknown_contents(self):
         # plain list fits list[int] both ways
-        self.prints("fn f(xs: list[int]) -> list:\n    return xs\nlet a: list = [1]\n"
-                    "print(f(a))", "[1]")
+        self.prints("fn f(xs: list[int]) -> list[int]:\n    return xs\nlet a: list = [1]\n"
+                    "let b: list = f(a)\nprint(b)", "[1]")
         # Option fits Option[int]; None has no contents
         self.prints("let a: Option[int] = None\nprint(a)", "None")
         self.fails("fn f(xs: list[int]):\n    pass\nlet a: list[str] = []\nf(a)",

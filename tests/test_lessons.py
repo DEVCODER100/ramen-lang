@@ -128,12 +128,12 @@ print(p.double())""", "10")
 
     def test_inheritance_and_class_annotations(self):
         self.prints("""class A:
-    fn who(self):
+    fn who(self) -> str:
         return "A"
-    fn hello(self):
+    fn hello(self) -> str:
         return "hello from " + self.who()
 class B(A):
-    fn who(self):
+    fn who(self) -> str:
         return "B"
 fn greet(a: A) -> str:
     return a.hello()
@@ -383,7 +383,7 @@ finally:
                    "no case matches")
 
     def test_function_that_returns_in_every_case_needs_no_final_return(self):
-        self.prints("fn f(o: Option) -> int:\n    match o:\n        case Some(x):\n"
+        self.prints("fn f(o: Option[int]) -> int:\n    match o:\n        case Some(x):\n"
                     "            return x\n        case None:\n            return 0\n"
                     "print(f(Some(4)), f(None))", "4 0")
 

@@ -167,8 +167,11 @@ class RecordedTypes(unittest.TestCase):
         self.assertEqual(seen["{}"], "dict[str, int]")
 
     def test_empty_list_without_a_declaration_is_unknown(self):
-        typed = record("fn f() -> int:\n    let a = []\n    return len(a)\n")
-        self.assertEqual(found(typed, "f")["[]"], "list")
+        # [] itself is allowed (its type comes from where it stands), but a variable that
+        # holds it has unknown contents, and annotated code may not use that
+        with self.assertRaises(RamenTypeError) as caught:
+            record("fn f() -> int:\n    let a = []\n    return len(a)\n")
+        self.assertIn("add a type to `let a`", str(caught.exception))
 
     def test_option_and_match(self):
         typed = record("fn f(o: Option[int]) -> int:\n"
@@ -211,12 +214,12 @@ class RecordedTypes(unittest.TestCase):
         self.assertEqual(found(typed, "f")["p.get(2)"], "int")
         self.assertEqual(found(typed, "f")["p"], "P")
 
-    def test_unknown_stays_unknown_and_is_not_an_error(self):
-        typed = record("fn f(d: dict[str, int]) -> int:\n"
-                       "    let m = d.get(\"a\")\n"
-                       "    return 1\n")
-        self.assertIsNone(found(typed, "f")['d.get("a")'])
-        self.assertIsNone(variables(typed, "f")["m"])
+    def test_unknown_is_an_error_except_where_the_context_decides(self):
+        with self.assertRaises(RamenTypeError):
+            record("fn g():\n    return 1\nfn f() -> int:\n    let m = g()\n    return 1\n")
+        # a bare return is unknown on its own and allowed
+        typed = record("fn f(x: int) -> None:\n    return\n")
+        self.assertEqual(found(typed, "f"), {"": None})
 
 
 class WhichFunctionsAreRecorded(unittest.TestCase):
@@ -333,11 +336,10 @@ class TypesCommand(ProgramHelpers):
                       function["expressions"])
 
     def test_unknown_is_a_question_mark_in_text_and_null_in_json(self):
-        code = 'fn f(d: dict[str, int]) -> int:\n    let m = d.get("a")\n    return 1\n'
-        path = self.write("u.rmn", code)
-        self.assertIn("m : ?", cli("types", path).stdout)
+        path = self.write("u.rmn", "fn f(x: int) -> None:\n    return\n")
+        self.assertIn(" : ?", cli("types", path).stdout)
         report = json.loads(cli("types", path, "--json").stdout)
-        self.assertIn({"line": 2, "text": 'd.get("a")', "type": None},
+        self.assertIn({"line": 2, "text": "", "type": None},
                       report["functions"][0]["expressions"])
 
     def test_no_annotated_functions(self):

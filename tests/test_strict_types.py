@@ -1,6 +1,9 @@
 """Part 2d: types the checker now knows for builtins and the standard library."""
 
 import unittest
+from unittest import mock
+
+import checker
 
 from checker import RamenTypeError
 from tests.test_typed_tree import found, record
@@ -12,7 +15,17 @@ def types_in(body, params="", imports=""):
     return found(record(source), "probe")
 
 
-class BuiltinTypeTests(unittest.TestCase):
+class InferenceOnly(unittest.TestCase):
+    """These tests look at the types the checker finds, so the strict errors for unknown
+    types (tests/test_strict_rules.py) are switched off."""
+
+    def setUp(self):
+        patcher = mock.patch.object(checker, "ENFORCE", False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class BuiltinTypeTests(InferenceOnly):
     def test_abs_and_round(self):
         seen = types_in("let a = abs(n)\nlet b = abs(x)\nlet c = round(x)\nlet d = round(x, 2)",
                         "n: int, x: float")
@@ -35,7 +48,7 @@ class BuiltinTypeTests(unittest.TestCase):
         self.assertEqual((seen["abs(untyped())"], seen["max(xs)"]), (None, None))
 
 
-class StandardLibraryTypeTests(unittest.TestCase):
+class StandardLibraryTypeTests(InferenceOnly):
     def test_math(self):
         seen = types_in("let a = math.sqrt(x)\nlet b = math.floor(x)\nlet c = math.pi\n"
                         "let d = math.abs(n)", "x: float, n: int", "import math\n")
@@ -94,7 +107,7 @@ class Dog(Animal):
 """
 
 
-class FieldTypeTests(unittest.TestCase):
+class FieldTypeTests(InferenceOnly):
     def fields(self, body):
         source = CLASSES + "fn probe(a: Animal, d: Dog) -> None:\n" + "".join(
             f"    {line}\n" for line in body.split("\n"))

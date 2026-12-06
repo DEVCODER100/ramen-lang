@@ -64,7 +64,7 @@ class Task:
         self.title = title
         self.done = False
 
-fn find(tasks: list, title: str) -> Option:
+fn find(tasks: list[Task], title: str) -> Option[int]:
     for i, task in enumerate(tasks):
         if task.title == title:
             return Some(i)
