@@ -27,7 +27,7 @@ class FrozenValues(ProgramHelpers):
     def refused(self, statement, name):
         """The statement raises the 'frozen' error and names the variable."""
         code = (f"let a = [1, [2]]\nlet d = {{'k': [1]}}\nlet p = P(1)\nlet g = [[1], [2]]\n"
-                f"try:\n    {statement}\nexcept e:\n    print(e.message)")
+                f"let objs = [P(1)]\ntry:\n    {statement}\nexcept e:\n    print(e.message)")
         (message,) = self.run_program(code)
         self.assertIn(FROZEN, message, statement)
         self.assertIn(f"cannot change {name!r}", message, statement)
@@ -129,6 +129,34 @@ class FrozenValues(ProgramHelpers):
             "let a = [3, 1, 2]\nprint(sorted(a), max(a), sum(a), a.index(1), a.count(2))\n"
             "print(','.join(['x', 'y']), ','.join(['p']), a.try_get(1), a.try_get(9))\n"
             "let mut b = [0]\nb.extend(a)\nprint(b)"), ["[1, 2, 3] 3 6 1 1", "x,y p Some(1) None", "[0, 3, 1, 2]"])
+
+    def test_objects_inside_a_frozen_list_are_frozen(self):
+        self.refused("objs[0].n = 3", "objs")
+
+    def test_imported_let_values_are_frozen(self):
+        self.write("m.rmn", "let xs = [1]\nlet mut ys = [1]\n")
+        program = ("import m", "try:", "    m.xs.append(1)", "except e:", "    print(e.message[:32])",
+                   "m.ys.append(2)", "print(m.ys, m.xs)")
+        self.assertEqual(self.run_program(chr(10).join(program)),
+                         ["cannot change a value: the value", "[1, 2] [1]"])
+
+    def test_python_objects_are_not_frozen_but_a_let_name_still_refuses(self):
+        (first, second) = self.run_program(
+            "pyimport argparse\nlet r = argparse.Namespace()\ntry:\n    r.x = 2\nexcept e:\n"
+            "    print(e.message[:22])\nlet mut m = argparse.Namespace()\nm.x = 5\nprint(m.x)")
+        self.assertEqual((first, second), ("cannot change 'r' (dec", "5"))
+
+    def test_class_fields_follow_the_object(self):
+        self.assertEqual(self.run_program(
+            "class Q:\n    let tags = []\nlet mut a = Q()\na.tags.append(1)\nprint(a.tags)\n"
+            "let b = Q()\ntry:\n    b.tags.append(1)\nexcept e:\n    print(e.message[:17])"),
+            ["[1]", "cannot change 'b'"])
+
+    def test_very_deep_values_give_a_ramen_error_not_a_crash(self):
+        output, problem = self.run_both(self.write(
+            "deep.rmn", "let mut n = []\nfor i in range(3000):\n    n = [n]\nlet x = n\n"))
+        self.assertEqual(problem["type"], "RuntimeError")
+        self.assertIn("nested too deeply", problem["message"])
 
     def test_deep_copy_with_a_cycle_is_safe(self):
         self.assertEqual(self.run_program(

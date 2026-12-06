@@ -190,7 +190,10 @@ Output:
   is changeable or frozen like any other value.
 - Assigning a frozen value to an existing `let mut` name (`z = a`) is allowed. The value stays
   frozen, so `z.append(1)` is then an error.
-- `pyimport` objects are not frozen: they belong to Python.
+- `pyimport` objects are never frozen, because they belong to Python: Python's own methods
+  are not checked. A `let` name still refuses `r.x = v` (the old name rule), a `let mut` name allows it.
+- A class body's `let tags = []` is a default for each new object. The field follows the
+  object: it is changeable in a `let mut` object and frozen in a `let` object.
 - Strings, numbers, `bool` and `None` never change. `s[i] = v` on a string is an error.
 - Frozen lists and dicts behave like ordinary ones everywhere else: `==`, `in`, indexing,
   slicing, loops, printing, JSON and the standard library read them as usual.
@@ -432,6 +435,8 @@ are not part of the language contract and may change.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
   `None` at run time.
+- Freezing and copying a value that is nested very deeply (about 1000 levels or more) is a
+  runtime error `the program is nested too deeply`, not a crash.
 - The frozen-value rule (section 6) is checked only at run time.
   `check` accepts `let xs = [1]` followed by `xs[0] = 5`.
 - `check` does not look inside imported files. Their errors appear when `run` loads them.
