@@ -238,8 +238,6 @@ class Parser:
             return (f"from {name}", line, tuple(names))
 
         if kind == "PYIMPORT":
-            if self.depth > 0:
-                raise SyntaxError(f"Line {line}: 'pyimport' cannot be inside a block")
             self.advance()
             name = self.new_name("a Python module name")
             alias = None

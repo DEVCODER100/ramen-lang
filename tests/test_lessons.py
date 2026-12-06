@@ -2,8 +2,8 @@
 
 import contextlib
 import http.server
+import importlib.util
 import io
-import json
 import os
 import socket
 import threading
@@ -283,6 +283,139 @@ finally:
                 time.sleep(0.1)
         thread.join(5)
         self.assertEqual(text, b"hello")
+
+    # ----- Lesson 22: Python FFI -----
+
+    def test_pyimport_converts_values(self):
+        self.prints('pyimport json\nlet text = json.dumps({"a": [1, 2.5, None, True]})\n'
+                    'print(text)\nprint(json.loads(text)["a"])',
+                    '{"a": [1, 2.5, null, true]}', "[1, 2.5, None, True]")
+
+    def test_pyimport_missing_module_is_a_normal_error(self):
+        self.fails("pyimport no_such_module_xyz", "RuntimeError", 1, "not installed")
+        self.prints('try:\n    pyimport no_such_module_xyz\nexcept e:\n    print("caught")',
+                    "caught")
+
+    def test_python_errors_become_ramen_errors(self):
+        self.prints('pyimport math\ntry:\n    math.sqrt(-1)\nexcept e:\n'
+                    '    print("caught", e.message[:20])', "caught Python error in sqrt")
+        self.fails("pyimport math\nmath.nothing(1)", "RuntimeError", 2, "no function")
+
+    def test_pyobject_methods_and_attributes(self):
+        self.prints("pyimport fractions\nlet f = fractions.Fraction(3, 4)\n"
+                    "print(f.numerator, f.denominator)\nprint(f.limit_denominator(2))",
+                    "3 4", "1")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "numpy is not installed")
+    def test_numpy(self):
+        self.prints("pyimport numpy as np\nlet a = np.array([1, 2, 3])\n"
+                    "print(np.mean(a))\nprint(a.tolist())\nprint(len(a))", "2.0", "[1, 2, 3]", "3")
+
+    @unittest.skipUnless(importlib.util.find_spec("requests"), "requests is not installed")
+    def test_requests_against_a_local_server(self):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"answer": 42}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_address[1]}/"
+        self.prints(f'pyimport requests\nlet r = requests.get("{url}")\n'
+                    'print(r.status_code)\nprint(r.json()["answer"])', "200", "42")
+
+    # ----- Lesson 23: types, Option, Result, match -----
+
+    def test_type_errors_are_found_before_running(self):
+        for source, line, words in [
+            ('print("start")\nlet x: int = "a"', 2, "declared int"),
+            ("fn f(a: int) -> int:\n    return a\nprint(f(2.5))", 3, "needs 'a' to be int"),
+            ("fn f() -> str:\n    return 1", 2, "must return str"),
+            ("let mut n = 1\nn = 2.5", 2, "cannot be given float"),
+            ("let x: Nope = 1", 1, "unknown type"),
+            ('print(1 + "a")', 1, "cannot use '+'"),
+            ('print("a" - "b")', 1, "cannot use '-'"),
+            ("let d = {}\nprint(d + 1)", 2, "cannot use '+'"),
+            ("fn f() -> int:\n    print(1)", 1, "can end without 'return'"),
+            ("let x: float = 5", 1, "declared float"),
+        ]:
+            with self.subTest(source):
+                path = self.write("main.rmn", source)
+                _, problem = self.run_both(path)
+                self.assertEqual((problem["type"], problem["line"]), ("TypeError", line))
+                self.assertIn(words, problem["message"])
+                output, _ = self.run_both(path)
+                self.assertEqual(output, [])  # nothing ran
+
+    def test_let_is_fixed_and_let_mut_changes(self):
+        self.fails("let x = 1\nx = 2", "RuntimeError", 2, "cannot change")
+        self.fails("fn f(a):\n    a = 1\nf(2)", "RuntimeError", 2, "cannot change")
+        self.fails("for i in [1]:\n    i = 2", "RuntimeError", 2, "cannot change")
+        self.prints("let mut x = 1\nx = 2\nx += 3\nprint(x)", "5")
+
+    def test_runtime_type_checks_when_types_are_unknown(self):
+        self.fails("fn f(a: int):\n    return a\nlet v = [1][0]\nprint(f(v + 0.5))",
+                   "RuntimeError", 4, "must be int")
+
+    def test_option_and_result_values(self):
+        self.prints("print(Some(1))\nprint(None)\nprint(Ok(2))\nprint(Err('e'))\n"
+                    "print(Some(1) == Some(1), Some(1) == Some(2), None == None)",
+                    "Some(1)", "None", "Ok(2)", "Err('e')", "True False True")
+        self.prints("print(Some(3).unwrap())\nprint(None.unwrap_or(9))\nprint(Ok(1).is_ok())",
+                    "3", "9", "True")
+        self.fails("print(None.unwrap())", "RuntimeError", 1, "unwrap on None")
+
+    def test_match_must_cover_option_and_result(self):
+        self.fails("match Some(1):\n    case Some(x):\n        print(x)", "TypeError", 1,
+                   "must handle Some and None")
+        self.fails("match Ok(1):\n    case Ok(x):\n        print(x)", "TypeError", 1,
+                   "must handle Ok and Err")
+        self.fails("match Some(1):\n    case Ok(x):\n        print(x)\n    case _:\n        pass",
+                   "TypeError", 2, "cannot match")
+
+    def test_match_with_no_matching_case_is_an_error(self):
+        self.fails("match 5:\n    case 1:\n        print(1)", "RuntimeError", 1,
+                   "no case matches")
+
+    def test_function_that_returns_in_every_case_needs_no_final_return(self):
+        self.prints("fn f(o: Option) -> int:\n    match o:\n        case Some(x):\n"
+                    "            return x\n        case None:\n            return 0\n"
+                    "print(f(Some(4)), f(None))", "4 0")
+
+    def test_match_binds_and_guards(self):
+        self.prints('''fn kind(v):
+    match v:
+        case [first, _]:
+            return f"two items starting with {first}"
+        case n if n < 0:
+            return "negative"
+        case 0 | 1:
+            return "bit"
+        case _:
+            return "other"
+print(kind([5, 6]))
+print(kind(-3))
+print(kind(1))
+print(kind(7))''', "two items starting with 5", "negative", "bit", "other")
+
+    def test_class_values_in_match(self):
+        self.prints('''class Circle:
+    fn init(self, r):
+        self.r = r
+class Square:
+    fn init(self, s):
+        self.s = s
+for shape in [Circle(2), Square(3)]:
+    match shape:
+        case Circle(r):
+            print("circle", r)
+        case Square(s):
+            print("square", s)''', "circle 2", "square 3")
 
 
 if __name__ == "__main__":

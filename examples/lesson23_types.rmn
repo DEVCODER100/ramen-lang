@@ -1,0 +1,72 @@
+# Lesson 23: types, Option, Result, match, immutability
+let x: int = 5
+let name: str = "RAMEN"
+let mut total: float = 0.5
+total = total + 1.5
+print(x, name, total)
+
+fn add(a: int, b: int) -> int:
+    return a + b
+
+print(add(2, 3))
+
+# Option: a value that may be missing
+fn find_index(items: list, wanted) -> Option:
+    for i, item in enumerate(items):
+        if item == wanted:
+            return Some(i)
+    return None
+
+match find_index(["a", "b", "c"], "b"):
+    case Some(i):
+        print("found at", i)
+    case None:
+        print("not found")
+
+match find_index(["a"], "z"):
+    case Some(i):
+        print("found at", i)
+    case None:
+        print("not found")
+
+# Result: a value or an error message
+fn safe_div(a: float, b: float) -> Result:
+    if b == 0:
+        return Err("cannot divide by zero")
+    return Ok(a / b)
+
+for pair in [[10.0, 4.0], [1.0, 0.0]]:
+    match safe_div(pair[0], pair[1]):
+        case Ok(v):
+            print("ok", v)
+        case Err(msg):
+            print("error:", msg)
+
+print(safe_div(9.0, 3.0).unwrap(), safe_div(1.0, 0.0).unwrap_or(-1.0))
+print(find_index([1], 1).is_some(), parse_int("42"), parse_int("x4"))
+
+# match on plain values: literals, several choices, lists, a guard, a catch-all
+fn describe(value) -> str:
+    match value:
+        case 0:
+            return "zero"
+        case 1 | 2 | 3:
+            return "small"
+        case [a, b]:
+            return f"pair {a} {b}"
+        case "hi":
+            return "greeting"
+        case n if n > 100:
+            return "big"
+        case _:
+            return "other"
+
+for v in [0, 2, [7, 8], "hi", 500, 50]:
+    print(describe(v))
+
+let sub: Option = Some(Ok(5))
+match sub:
+    case Some(Ok(n)):
+        print("nested", n)
+    case _:
+        print("other")

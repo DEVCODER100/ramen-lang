@@ -1,0 +1,23 @@
+# Lesson 22: calling Python libraries with pyimport
+pyimport statistics
+pyimport math as pm
+pyimport textwrap
+
+let scores = [70, 85, 90, 100]
+print(statistics.mean(scores))
+print(statistics.median(scores))
+print(pm.sqrt(2))
+print(pm.pi)
+print(textwrap.shorten("RAMEN can use any Python library", 20))
+
+# A Python function that gives back a list or a dict becomes a RAMEN list or dict
+pyimport collections
+let counts = collections.Counter(["a", "b", "a"])
+print(counts["a"])
+print(counts.most_common(1))
+
+# A module that is not installed is a normal error you can catch
+try:
+    pyimport definitely_not_a_real_module
+except e:
+    print("no such module:", e.message)

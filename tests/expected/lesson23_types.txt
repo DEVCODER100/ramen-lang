@@ -1,0 +1,15 @@
+5 RAMEN 2.0
+5
+found at 1
+not found
+ok 2.5
+error: cannot divide by zero
+3.0 -1.0
+True Ok(42) Err("'x4' is not a whole number")
+zero
+small
+pair 7 8
+greeting
+big
+other
+nested 5
