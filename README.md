@@ -1,8 +1,8 @@
-# RAMEN v0.1
+# RAMEN v0.2
 
-A small learning programming language (`.rmn` files) with Python-like syntax
-and a few Rust-like safety ideas, written in Python. It is an early version for
-learning, not for real products.
+A small programming language (`.rmn` files) with Python-like syntax and a few
+Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
+default). It is written in Python, using only the standard library.
 
 ## Setup
 
@@ -21,124 +21,158 @@ ramen run hello.rmn
 ```
 
 The first line lasts only for that PowerShell window. To keep it, add this
-folder to your user `Path` in Windows "Edit environment variables".
-Without it, type `.\ramen run hello.rmn` from this folder.
-
-`python ramen.py run hello.rmn` always works too, on any system.
+folder to your user `Path`. Without it, type `.\ramen run hello.rmn`.
+`python ramen.py run hello.rmn` always works, on any system.
 
 ### Install as a Python package (optional)
 
-`pyproject.toml` lets `pip install .` create a `ramen` command. Use a virtual
-environment, because RAMEN's files have general names such as `parser`.
-Windows Application Control may block the `ramen.exe` that pip creates; in
-that case use `python -m ramen run hello.rmn` or the method above.
+`pip install .` creates a `ramen` command (use a virtual environment: RAMEN's
+files have general names such as `parser`).
 
-### Native mode (optional)
+### Optional extras
 
-Needs one extra package: `python -m pip install llvmlite` (tested: 0.50.0).
+- Native mode: `python -m pip install llvmlite`
+- `pyimport` can use any library you install, e.g. `python -m pip install requests numpy`
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `ramen run file.rmn` | Run a program |
-| `ramen run file.rmn --vm` | Run with the bytecode virtual machine |
-| `ramen run file.rmn --native` | Compile to machine code and run |
-| `ramen check file.rmn` | Find syntax and type errors without running |
-| `ramen bytecode file.rmn` | Show the bytecode |
-| `ramen llvm file.rmn` | Show the LLVM code |
-| `ramen repl` | Type RAMEN interactively (`exit` to leave) |
+| `ramen` | Open the interactive prompt (REPL): multi-line, `history`, `exit` |
+| `ramen run file.rmn [args]` | Run a program (bytecode VM). `ramen file.rmn` works too |
+| `ramen run file.rmn --tree` | Run with the old tree-walking interpreter |
+| `ramen run file.rmn --dump-bytecode` | Show the bytecode instead of running |
+| `ramen run file.rmn --native` | Compile integer-only programs to machine code |
+| `ramen check file.rmn [--json]` | Find syntax and type errors without running |
+| `ramen test [folder]` | Run every `test_*.rmn` file |
+| `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
+| `ramen install <github-url>` | Download a package into `packages/` |
+| `ramen bytecode file.rmn`, `ramen llvm file.rmn` | Show bytecode / LLVM code |
 | `ramen --version` | Show the version |
 
-Errors show the line, the column and a suggested fix. Add `--json` to `run` or
-`check` for JSON. `check --json` prints `{"ok", "file", "errors"}`.
+Errors show the file, line, column, the offending line, a stack trace for
+functions, and a suggested fix. `--json` gives JSON for tools.
 
 **Using an AI assistant?** Give it [GUIDE.md](GUIDE.md).
 
 ## A taste of the language
 
 ```
-let name = "RAMEN"
-let mut total = 0
+class Task:
+    fn init(self, title: str):
+        self.title = title
+        self.done = False
 
-fn add(a: int, b: int) -> int:
-    return a + b
+fn find(tasks: list, title: str) -> Option:
+    for i, task in enumerate(tasks):
+        if task.title == title:
+            return Some(i)
+    return None
 
-for n in range(1, 4):
-    total = add(total, n)
-
-if total > 5:
-    print(name + " " + str(total))
-else:
-    print("small")
+let mut tasks = [Task("boil water"), Task("add noodles")]
+match find(tasks, "add noodles"):
+    case Some(i):
+        tasks[i].done = True
+        print(f"task {i + 1} done")
+    case None:
+        print("no such task")
 ```
 
-This prints `RAMEN 6`.
+## Syntax guide
 
-- **Variables:** `let` cannot be changed; `let mut` can.
-- **Types:** `int`, `str`, `bool`, `list`. Writing them is optional, and a
-  variable keeps the type it starts with.
-- **Blocks:** indent with spaces.
-- **Control:** `if` / `else`, `while`, `for ... in`.
-- **Functions:** `fn` and `return`. A function sees only its parameters, its
-  own variables, imports and the functions in its file.
-- **Operators:** `+`, `*`, `==`, `!=`, `<`, `>`, `<=`, `>=`.
-- **Built-ins:** `print`, `len`, `range`, `str`.
+**Variables and types.** `let x = 1` cannot change. `let mut x = 1` can
+(`x = 2`, `x += 1`). Types are optional: `let x: int = 1`, `fn f(a: int) -> str`.
+Types: `int float str bool list dict Option Result` and class names. The
+checker runs before your program and reports mistakes; where it cannot tell,
+the check happens while running.
 
-## Imports
+**Numbers.** `int` is 64-bit (overflow is an error). `/` gives a float, `//`
+and `%` round down. `1 == 1.0` is `True`.
+
+**Strings.** `"text"` or `'text'`, `f"x = {x * 2}"`, `f"{price:.2f}"`.
+Methods: `upper lower strip split join replace find startswith endswith count`.
+
+**Lists and dicts.**
 
 ```
-import shapes
-import py math
+let mut nums = [3, 1, 2]
+nums.append(4)
+nums.sort()
+print(nums[-1], nums[1:3], len(nums))
+let mut ages = {"ann": 30}
+ages["bob"] = 25
+print(ages.get("zed", 0), "ann" in ages, ages.keys())
 ```
 
-- `import shapes` loads `shapes.rmn` from the same folder.
-- `import py ...` reaches only the functions listed in `pymodules.py`:
-  `math.isqrt`, `math.gcd`, `math.lcm`, `math.factorial` (up to 1000),
-  `json.dumps`, `json.loads`.
+A `let` list or dict cannot be changed; use `let mut`.
+
+**Control.** `if / elif / else`, `while`, `for x in list` (also strings and
+dicts), `for k, v in d.items()`, `range(n)`, `range(a, b, step)`, `break`,
+`continue`, `pass`. Comprehension: `[x * 2 for x in nums if x > 0]`.
+
+**Functions.** `fn add(a: int, b: int) -> int:` ... `return a + b`. Functions
+can read the file's top-level values but not change them.
+
+**Classes.** `class Dog(Animal):` with `let` fields, `fn init(self, ...)` as the
+constructor, other methods, and `fn to_str(self)` to control how it prints.
+
+**Errors.** `try / except e / finally`, `raise "message"`, bare `raise`,
+`assert cond, "message"`. `e.message`, `e.line`.
+
+**Option, Result, match.** `Some(x)`, `None`, `Ok(x)`, `Err(e)`, `.unwrap()`,
+`.unwrap_or(d)`, `.is_some()`, `parse_int("42")`. `match` patterns: literals,
+names, `_`, `1 | 2`, `[a, b]`, `Some(x)`, `Ok(x)`, `Err(e)`, class names, and a
+guard `case n if n > 5:`. Matches on Option/Result must be complete.
+
+**Modules.** `import name` / `from name import f`. RAMEN looks for `name.rmn` in
+the file's folder, then `lib/`, then the program's `lib/` and `packages/`,
+then RAMEN's built-in library: `io math random time json os sys http`.
+
+**Python.** `pyimport requests`, `pyimport numpy as np`. Numbers, strings,
+lists and dicts are converted; other objects can be passed around and used with
+`.name` and `.method()`.
+
+## Standard library
+
+| Module | Functions |
+|---|---|
+| `io` | `read_file write_file append_file exists input` |
+| `math` | `sqrt pow floor ceil abs sin cos tan log exp pi e` |
+| `random` | `random randint choice seed` |
+| `time` | `now sleep format` |
+| `json` | `parse stringify` |
+| `os`, `sys` | `args env exit` (`os` also `cwd exists listdir remove`) |
+| `http` | `get get_json post serve` |
+
+## Packages
+
+```powershell
+ramen install https://github.com/someone/their-package
+```
+
+This runs `git clone --depth 1` into `packages/their-package` (or downloads
+GitHub's zip if git is missing). Then `import` any `.rmn` file inside it.
+Only install packages you trust: importing runs their code.
+
+## Real programs
+
+- [programs/todo.rmn](programs/todo.rmn): a command-line todo list saved to JSON.
+- [programs/fetch.rmn](programs/fetch.rmn): fetches a web page with `http` and `pyimport requests`.
+- [examples/](examples/): one example per lesson.
 
 ## What RAMEN cannot do yet
 
-**Language**
-
-- No subtraction, division, remainder, negative numbers or decimals.
-- No comments.
-- No `True`, `False`, `None`, `and`, `or`, `not`.
-- No `elif`, `break`, `continue`.
-- No dictionaries, classes, or changing one item of a list.
-- Lists do not record what type their items are.
-- No keyboard input and no reading or writing files (imports only read `.rmn`).
+- No default or keyword arguments (`f(a, timeout=3)`), lambdas, functions as
+  values, closures or nested functions.
+- No tuples, sets, ternary `a if c else b`, `del`, dict comprehensions.
+- Only the first error is reported when running (`check` reports several).
 - Calls can be nested at most 100 deep.
+- No debugger. VS Code support is highlighting only.
+- Native mode supports only integers, `if`, `while`, `for ... in range`,
+  functions and `print`.
 
-**Tools**
-
-- Only the first error is reported.
-- `check` does not find missing names, changes to a `let` variable, or errors
-  in imported files. Running the program does.
-- No debugger, formatter or package manager.
-- VS Code support is highlighting only: no error underlines or completion.
-
-**Native mode** supports only integers, variables, `if`, `while`,
-`for ... in range(...)`, functions and `print`. In it:
-
-- Numbers are limited to 64 bits.
-- A variable must be created on every path before use.
-- A name cannot be both `let` and `let mut` in one function.
-- A function returns a value on every path, or never.
-- Ctrl+C may not stop an endless loop; close the terminal.
-- No `.exe` is produced.
-
-**Security:** the Python allow list limits what a program can call, but RAMEN
-is not a sandbox. A program can still use up time and memory. Do not run code
-you do not trust.
-
-## VS Code highlighting
-
-To try the extension without installing it, run in PowerShell from this folder:
-
-```powershell
-code --extensionDevelopmentPath="$PWD\vscode-ramen" .
-```
+**Security:** `pyimport` and `ramen install` run code you did not write, and
+RAMEN is not a sandbox. Do not run code or install packages you do not trust.
 
 ## Development
 
@@ -147,7 +181,7 @@ python -m unittest
 ```
 
 ```powershell
-python compare.py
+python benchmark.py --quick
 ```
 
 | File | Job |
@@ -155,12 +189,14 @@ python compare.py
 | `lexer.py` | Text to tokens |
 | `parser.py` | Tokens to syntax tree |
 | `checker.py` | Type checks before running |
-| `interpreter.py` | Walks the tree; holds the shared language rules |
-| `compiler.py`, `vm.py` | Bytecode and the virtual machine |
-| `native.py` | Machine code with LLVM |
-| `pymodules.py` | Allowed Python functions |
-| `ramen.py`, `ramen.cmd` | The command line |
-| `repl.py` | The interactive prompt |
-| `examples/` | Example programs (`error_demo.rmn` fails on purpose) |
-| `tests/` | Automated tests |
-| `vscode-ramen/` | VS Code highlighting |
+| `compiler.py`, `vm.py` | Syntax tree to bytecode, and the stack machine that runs it |
+| `interpreter.py` | The tree walker; also the shared rules of the language |
+| `values.py`, `methods.py` | Value types; methods of str, list, dict, Option, Result |
+| `stdlib.py` | `io math random time json os sys http` |
+| `pyffi.py` | `pyimport`: the bridge to Python |
+| `native.py` | Machine code with LLVM (integers only) |
+| `pymodules.py` | The old `import py` allow list |
+| `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
+| `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
+| `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
+| `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |

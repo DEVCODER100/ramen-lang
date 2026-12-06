@@ -5,10 +5,16 @@ REPL means Read, Evaluate, Print, Loop.
 
 import os
 
+try:  # gives the arrow-key history and editing on Linux and Mac
+    import readline  # noqa: F401
+except ImportError:  # Windows: the console has its own up-arrow history
+    readline = None
+
 import interpreter as base
 from checker import RamenTypeError, check, type_of
 from lexer import lex
 from parser import Parser, parse
+from values import show
 
 ERRORS = (SyntaxError, RamenTypeError, base.RamenError, RecursionError, ValueError)
 
@@ -45,7 +51,7 @@ class Session:
         else:
             value = base.evaluate(node, variables)
         if value is not None:
-            print(repr(value) if type(value) is str else value)
+            print(show(value, quote=True))
 
 
 def as_expression(tokens):
@@ -60,20 +66,22 @@ def as_expression(tokens):
 
 def needs_more(lines):
     """Is the input unfinished?"""
-    if lines[0].rstrip().endswith(":"):
+    if lines[0].rstrip().endswith(":") or lines[0].startswith(("@",)):
         return lines[-1].strip() != ""  # a block ends with an empty line
     try:
         kinds = [token[0] for token in lex("\n".join(lines))]
     except SyntaxError:
         return False  # let run() report the mistake
-    opened = kinds.count("LPAREN") + kinds.count("LBRACKET")
-    closed = kinds.count("RPAREN") + kinds.count("RBRACKET")
+    opened = sum(kinds.count(k) for k in ("LPAREN", "LBRACKET", "LBRACE"))
+    closed = sum(kinds.count(k) for k in ("RPAREN", "RBRACKET", "RBRACE"))
     return opened > closed
 
 
 def main():
-    print("RAMEN REPL. Type 'exit' to leave. End a block with an empty line.")
+    print("RAMEN REPL. 'exit' leaves, 'history' lists what you typed, "
+          "'help' shows tips. End a block with an empty line.")
     session = Session()
+    history = []
 
     while True:
         try:
@@ -82,8 +90,17 @@ def main():
                 break
             if not lines[0].strip():
                 continue
+            if lines[0].strip() == "history":
+                for number, entry in enumerate(history, start=1):
+                    print(f"{number:3}  {entry.splitlines()[0]}")
+                continue
+            if lines[0].strip() == "help":
+                print("Type any RAMEN code. A bare expression shows its value.\n"
+                      "Blocks (if, fn, class ...) end with an empty line.")
+                continue
             while needs_more(lines):
                 lines.append(input("  ...> "))
+            history.append("\n".join(lines))
             session.run("\n".join(lines))
         except EOFError:  # Ctrl+Z then Enter on Windows
             print()

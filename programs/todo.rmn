@@ -1,0 +1,82 @@
+# A command-line todo list that saves to a JSON file.
+#   ramen run programs/todo.rmn add "buy noodles"
+#   ramen run programs/todo.rmn list
+#   ramen run programs/todo.rmn done 1
+#   ramen run programs/todo.rmn remove 1
+# Set RAMEN_TODO_FILE to choose another file (default: todo.json).
+import io
+import json
+import os
+
+let FILE = os.env("RAMEN_TODO_FILE", "todo.json")
+
+class Task:
+    fn init(self, title: str, done: bool):
+        self.title = title
+        self.done = done
+
+    fn to_dict(self) -> dict:
+        return {"title": self.title, "done": self.done}
+
+    fn to_str(self) -> str:
+        if self.done:
+            return f"[x] {self.title}"
+        return f"[ ] {self.title}"
+
+fn load() -> list:
+    if not io.exists(FILE):
+        return []
+    let mut tasks = []
+    for item in json.parse(io.read_file(FILE)):
+        tasks.append(Task(item["title"], item["done"]))
+    return tasks
+
+fn save(tasks: list):
+    io.write_file(FILE, json.stringify([t.to_dict() for t in tasks], 2))
+
+fn pick(tasks: list, text: str) -> Result:
+    match parse_int(text):
+        case Ok(n):
+            if n < 1 or n > len(tasks):
+                return Err(f"there is no task number {n}")
+            return Ok(n - 1)
+        case Err(message):
+            return Err(message)
+
+fn show(tasks: list):
+    if len(tasks) == 0:
+        print("Nothing to do!")
+    for i, task in enumerate(tasks):
+        print(f"{i + 1}. {task}")
+
+fn main(args: list):
+    if len(args) == 0:
+        print("usage: add <title> | list | done <n> | remove <n>")
+        return
+    let mut tasks = load()
+    let command = args[0]
+    if command == "add" and len(args) > 1:
+        let task = Task(" ".join(args[1:]), False)
+        tasks.append(task)
+        save(tasks)
+        print(f"Added: {task}")
+    elif command == "list":
+        show(tasks)
+    elif command == "done" or command == "remove":
+        if len(args) < 2:
+            print(f"{command} needs a task number")
+            return
+        match pick(tasks, args[1]):
+            case Ok(index):
+                if command == "done":
+                    tasks[index].done = True
+                    print(f"Done: {tasks[index]}")
+                else:
+                    print(f"Removed: {tasks.pop(index)}")
+                save(tasks)
+            case Err(message):
+                print("Error:", message)
+    else:
+        print("unknown command:", command)
+
+main(os.args())

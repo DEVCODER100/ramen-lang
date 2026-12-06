@@ -1,0 +1,7 @@
+# Run with:  python ramen.py test
+fn add(a: int, b: int) -> int:
+    return a + b
+
+assert add(2, 3) == 5, "add should add"
+assert [x * 2 for x in range(3)] == [0, 2, 4]
+assert "a,b".split(",") == ["a", "b"]

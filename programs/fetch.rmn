@@ -1,0 +1,42 @@
+# Fetch a web page (or JSON) and show facts about it.
+#   ramen run programs/fetch.rmn                      (fetches https://example.com)
+#   ramen run programs/fetch.rmn http://localhost:8000/data.json
+# It uses RAMEN's own http module, and the Python 'requests' library if you
+# have it installed (pyimport), to show that both ways work.
+import http
+import os
+
+let args = os.args()
+let url = "https://example.com"
+
+fn title_of(page: str) -> Option:
+    let start = page.find("<title>")
+    let stop = page.find("</title>")
+    if start == -1 or stop == -1:
+        return None
+    return Some(page[start + 7:stop].strip())
+
+fn describe(address: str):
+    let reply = http.get(address)
+    print(f"{address} -> status {reply['status']}, {len(reply['text'])} characters")
+    match title_of(reply["text"]):
+        case Some(title):
+            print("title:", title)
+        case None:
+            print("(no <title> found)")
+
+fn describe_with_requests(address: str):
+    try:
+        pyimport requests
+    except e:
+        print("requests is not installed, skipping the pyimport part")
+        return
+    let reply = requests.get(address)
+    print("requests says status", reply.status_code)
+
+if len(args) > 0:
+    describe(args[0])
+    describe_with_requests(args[0])
+else:
+    describe(url)
+    describe_with_requests(url)
