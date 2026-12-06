@@ -83,6 +83,9 @@ Ok(12) True
   `break` and `continue` work only inside a loop. `pass` is an empty statement.
 - `fn name(a: int, b) -> int:` with `return value` (or a bare `return`).
   Types are optional. Functions go at the top level of a file (or in a class).
+  A function that returns nothing is written `fn main() -> None:`. It cannot `return` a
+  value, and its call cannot be used as a value. A function is **annotated** (checked
+  strictly later on) only when every parameter has a type and it has a `->` return type.
 - `print(a, b)` prints its values separated by a space.
 - Values: `1`, `2.5`, `"text"` or `'text'` (escapes `\n \t \" \' \\`), `True`,
   `False`, `None`, lists `[1, 2]`, dicts `{"a": 1}`, f-strings `f"x = {x + 1}"`

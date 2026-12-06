@@ -76,6 +76,8 @@ FIXES = [
         ("expected", "Check the spelling and punctuation on this line."),
     ("only works inside", "Move 'return' into a function, or remove it."),
     ("same name", "Give each parameter a different name."),
+    ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
+    ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),
     ("is declared", "Change the value, or change the written type."),
     ("cannot be given", "Use a new variable for a value of a different type."),
     ("promises to return", "Add a 'return' at the end of the function."),

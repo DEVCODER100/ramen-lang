@@ -165,7 +165,7 @@ def same_type(first, second, signatures):
 def check_type_name(name, line, signatures):
     """Every name inside a written type must be a type. A dict key must be
     something that can be a key."""
-    if not name:
+    if not name or name == "None":  # '-> None': the function gives back nothing
         return
     kind, inside = split_type(name)
     if not known_type(kind, signatures) and not signatures.get("\0imports"):
@@ -178,6 +178,7 @@ def check_type_name(name, line, signatures):
         fail(line, f"a dict key must be int, float, str or bool, not {inside[0]}")
 
 
+NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
 TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtree.py)
 
 
@@ -185,6 +186,11 @@ def type_of(node, env, signatures):
     """Work out the type of an expression without running it. When a TypedTree is being
     filled, the answer is also recorded (only inside annotated functions)."""
     result = find_type(node, env, signatures)
+    if result == "None" and id(node) not in NOTHING_OK:
+        label = node[0]
+        line, name = (node[3], node[2]) if label == "mcall" else (node[1], label.split()[1])
+        fail(line, f"{name!r} returns nothing (it is declared '-> None'), so its "
+                   "result cannot be used as a value")
     if TYPED is not None:
         TYPED.record(node, result)
     return result
@@ -654,6 +660,7 @@ def check_statement(statement, env, signatures, return_type):
             type_of(part, env, signatures)
 
     elif label == "do call":
+        NOTHING_OK[id(children[0])] = children[0]
         type_of(children[0], env, signatures)
 
     elif label == "do expr":
@@ -714,7 +721,7 @@ def check_statement(statement, env, signatures, return_type):
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
         try:
             check_block(body, scope, signatures, wanted)
-            if wanted and not always_returns(body):
+            if wanted and wanted != "None" and not always_returns(body):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
@@ -727,7 +734,11 @@ def check_statement(statement, env, signatures, return_type):
     elif label == "return":
         value, line = children
         got = type_of(value, env, signatures)
-        if return_type and value[0] != "noval":
+        if return_type == "None":
+            if value[0] != "noval":
+                fail(line, "this function is declared '-> None', so it cannot return a "
+                           "value; write just 'return'")
+        elif return_type and value[0] != "noval":
             check_assignable(value, return_type, got, line, env, signatures,
                              f"this function must return {return_type}, not {got}",
                              f"this function must return {return_type}")
@@ -860,7 +871,7 @@ def check_class(name, children, env, signatures):
                                               body, owner=name)
             try:
                 check_block(body, scope, signatures, wanted)
-                if wanted and not always_returns(body):
+                if wanted and wanted != "None" and not always_returns(body):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
@@ -941,6 +952,7 @@ def check(tree, env=None, signatures=None, typed=None):
     env = {} if env is None else env
     signatures = {} if signatures is None else signatures
     saved, TYPED = TYPED, typed
+    NOTHING_OK.clear()
     try:
         collect(tree, signatures)
         check_block(tree, env, signatures, None)

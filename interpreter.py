@@ -578,7 +578,7 @@ def require(value, wanted, line, what):
     """Make sure a value really has the type that was written.
     Only the first word is checked at run time: list[int] is checked as list."""
     wanted = wanted.split("[")[0] if wanted else wanted
-    if wanted and not has_type(value, wanted):
+    if wanted and wanted != "None" and not has_type(value, wanted):
         shown = type_name(value) if value is not None else "no value"
         raise RamenError(f"Line {line}: {what} must be {wanted}, but got {shown}")
 

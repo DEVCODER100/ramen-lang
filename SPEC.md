@@ -165,6 +165,19 @@ Output:
   syntax error) and no default values. A call with the wrong number of arguments is a type error (`check` finds it).
 - Calls may be nested at most 100 deep. A deeper call is a runtime error that `try` can catch.
 
+### `-> None`: a function that returns nothing
+
+- A function that gives back nothing is declared `fn main() -> None:`. It ends without
+  `return`, or with a bare `return`.
+- `return None` and `return value` inside a `-> None` function are **type errors**.
+- A call to a `-> None` function can only be written **on its own line**. Using it as a value
+  (`let x = f()`, `print(f())`, `return f()`, an argument) is a type error, in loose and
+  annotated code alike (as for `append`).
+- `None` after `->` is a type only there. It cannot be used for `let`, parameters or inside
+  `list[...]`; the value `None` and `Option`'s `None` are unchanged.
+- A function is **annotated** only when every parameter has a type **and** it has an explicit
+  `->` return type. `fn main() -> None:` is annotated; `fn main():` stays loose.
+
 ### Typed containers (types with type arguments)
 
 - `list`, `dict`, `Option` and `Result` can say what is inside, written like Python:
@@ -220,8 +233,8 @@ Output:
 
 ### The typed tree and `ramen types`
 
-For every **annotated** function (every parameter and the return have types; a method counts
-when everything except `self` is written), the checker can record the type it found for every
+For every **annotated** function (every parameter has a type and there is a `->` return type,
+which may be `-> None`; a method counts when everything except `self` is written), the checker can record the type it found for every
 expression and every variable. This record is the typed tree. It only records: it never adds
 an error, and loose code is not recorded at all.
 
@@ -484,7 +497,8 @@ version; until then these are the rules.
 **Nothing in this section is true today.** It is the design for a later version, so that
 the checker and the compiler can follow one set of rules. v0.2.x runs all code the flexible way.
 
-- A function is **annotated** when every parameter and its return type are written with types.
+- A function is **annotated** when every parameter has a type and it has an explicit `->`
+  return type (`-> None` for a function that returns nothing).
   Everything else is untyped and stays as flexible as today.
 - Inside annotated code, a type the checker does not know is an **error**, not "allowed".
 - Inside annotated code, `and`, `or`, `not` and the conditions of `if` and `while` must be

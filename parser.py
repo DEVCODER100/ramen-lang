@@ -175,6 +175,14 @@ class Parser:
         self.advance()
         return self.read_type()
 
+    def return_type(self):
+        """'-> int', or '-> None' for a function that gives back nothing."""
+        if self.peek()[0] == "ARROW" and self.peek_kind() == "NONE":
+            self.advance()
+            self.advance()
+            return "None"
+        return self.optional_type("ARROW")
+
     def parameter(self):
         name = self.new_name("a parameter name")
         return (name, self.optional_type())
@@ -449,7 +457,7 @@ class Parser:
         parameters = self.comma_list(self.parameter)
         if len({p[0] for p in parameters}) != len(parameters):
             raise SyntaxError(f"Line {line}: two parameters have the same name")
-        return_type = self.optional_type("ARROW")
+        return_type = self.return_type()
         saved = (self.in_function, self.in_class_body, self.loop_depth)
         self.in_function, self.in_class_body, self.loop_depth = True, False, 0
         try:
