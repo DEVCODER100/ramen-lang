@@ -177,7 +177,7 @@ class CommandTests(unittest.TestCase):
             [sys.executable, "ramen.py", "run", "examples/error_demo.rmn", "--json"],
             cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(json.loads(result.stderr)["type"], "RuntimeError")
+        self.assertEqual(json.loads(result.stdout.strip().splitlines()[-1])["type"], "RuntimeError")
 
 
 if __name__ == "__main__":

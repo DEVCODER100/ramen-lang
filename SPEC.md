@@ -278,7 +278,7 @@ There are three stages, and each has a type name in the message and in `--json`.
 - Text format, printed to stderr: `<Type>: <message>`, then `  --> file, line L, column C`,
   the source line with a `^` under the column, and `Fix: <hint>`. Errors inside functions
   also print a stack trace.
-- `--json` format: `run --json` prints (also to stderr) one object with `type`, `line`, `column`, `message`,
+- `--json` format: `run --json` prints one object to stdout, as the last line, with `type`, `line`, `column`, `message`,
   `fix`, `file`, `trace` and `function`. `check --json` prints
   `{"ok": bool, "file": ..., "errors": [that object, ...]}`.
 

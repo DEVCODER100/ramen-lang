@@ -355,7 +355,7 @@ def main(argv=None):
 
     sys.stdout.flush()  # show the program's output before the error
     if as_json:
-        print(json.dumps(problem), file=sys.stderr)
+        print(json.dumps(problem))
     else:
         print_problem(arguments[0] if arguments else "", problem)
     sys.exit(1)
