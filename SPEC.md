@@ -489,6 +489,53 @@ range is too big (limit 1000000)
   it follows the integer rule: overflow stops the program. Its other rules are not checked
   against this file yet.
 
+### Native subset v1
+
+The subset is what a future compiler will support first. `ramen check --native file.rmn`
+lists every function of the file as **compilable** or **not compilable**, with the reasons. It
+only reads the program (it never runs it) and builds nothing. `native.py` (the old integer-only
+LLVM backend) is not touched. A function is compilable when it is **annotated** and **strict**
+(section 14: the file has no type errors) and uses only the following. Everything not listed
+here is outside the subset; each such use gives a reason naming the construct, with its line.
+
+- **Types.** `int`, `float`, `bool`, `str`, `list[T]`, `Option[T]`, `Result[T, E]`, where `T`
+  and `E` are themselves in this list. `-> None` is allowed. Every parameter, return type,
+  variable and expression of the function must have one of these types (the typed tree gives
+  them). `Some(x)`, `Ok(x)`, `Err(e)`, `None`, `[]` and a bare `return` may be partly unknown
+  on their own, as in section 14.
+- **Statements.** `let`, `let mut`, assignment (`x = v`, `x += v`), writing `xs[i] = v` on a
+  list, `if`/`elif`/`else`, `while`, `for` over `range(...)` or over a list, `break`,
+  `continue`, `return`, `pass`, and `match` on an `Option`, a `Result` or a literal (patterns:
+  `Some(x)`, `Ok(x)`, `Err(x)`, `None`, a literal, a name, `_`; no guards, no `|`, no list or
+  class patterns).
+- **Expressions.** Literals (`int`, `float`, `bool`, `str`, `None`), names of the function's own
+  variables, `+ - * / // %` on numbers, `+` on two strings, comparisons, `and`, `or`, `not`,
+  unary minus, list literals, and reading `xs[i]` (a list) or `s[i]` (a string).
+- **Calls.** Another compilable function of the same file (recursion and mutual recursion are
+  fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, `round`,
+  `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`.
+- **The function must be annotated** (every parameter and the return typed, section 14).
+- **A function that calls a function that is not compilable is not compilable**, and its
+  reason names that function. The test is "everything it uses is in the subset", so a function
+  that calls itself, or two that call each other, are fine when everything else is.
+
+Not in the subset, each with its own reason message: `dict` (as a type, a literal or any
+method), classes and objects (also every method; they are listed with `Class.method`),
+`try`/`except`/`finally`, `raise`, `assert`, `pyimport` and `import py`, standard library
+modules (`io`, `http`, `os`, `json`, `time`, `random` and others; `math` is reported as
+"standard library, not yet supported" because it is a good candidate for later), list
+comprehensions, f-strings (for now), slices, `in` and `not in`, `for` over anything but
+`range(...)` or a list (a string, a dict, `enumerate`, `d.items()`), `+` and `*` on lists,
+`str` and `Option`/`Result` methods, the other built-ins (`input`, `type`, `sorted`,
+`enumerate`, `parse_int`, `parse_float`, `Error`), reading a file-level variable, calling a
+function from another file, calling a function that is itself not compilable, any unknown
+type, and a function that is not annotated.
+
+Output: one line per function (`✓ name` or `✗ name: reason (line N); reason (line M)`), or with
+`--json` a list of `{function, compilable, reasons: [{line, column, message}]}`. The command
+exits 0 when it could analyse the file, and 1 when the file has a syntax or type error (the
+errors are shown as `check` shows them). Statements outside functions are not analysed.
+
 ## 13. Decisions
 
 Small questions that were open, and what v0.2.0 decided. Each can be revisited in a later
@@ -569,5 +616,8 @@ are not part of the language contract and may change.
 - The frozen-value rule (section 6) is checked only at run time.
   `check` accepts `let xs = [1]` followed by `xs[0] = 5`.
 - `check` does not look inside imported files. Their errors appear when `run` loads them.
+- `sum` of an **empty** `list[float]` returns the whole number `0`, not `0.0` (it is also why
+  `sum` of a `list[float]` has no known type in annotated code). A compiler needs one answer, so
+  this needs a rule before compiling; probably `0.0`. The behaviour is unchanged for now.
 - `native.py` uses its own wording for overflow ("the number is too big for native mode")
   instead of `integer overflow`.
