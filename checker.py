@@ -418,6 +418,9 @@ def find_type(node, env, signatures):
 
 def check_method_call(node, env, signatures, as_value=True):
     _, target_node, name, line, *argument_nodes = node
+    class_name = target_node[0].split()[1] if target_node[0].startswith("name ") else None
+    if STRICT and isinstance(signatures.get(class_name), ClassInfo) and class_name not in env:
+        return check_parent_call(class_name, name, line, argument_nodes, env, signatures)
     target = type_of(target_node, env, signatures)
     kind = head(target)
     if as_value and kind == "list" and name == "append":
@@ -469,6 +472,21 @@ def check_method_call(node, env, signatures, as_value=True):
         check_arguments(f"{target}.{name}", parameters, types, line, signatures)
         return return_type
     return None
+
+
+def check_parent_call(class_name, name, line, argument_nodes, env, signatures):
+    """Animal.init(self, name): a method called through its class, with self as the first
+    argument. Checked like a normal method call."""
+    types = [type_of(argument, env, signatures) for argument in argument_nodes]
+    found = find_method(class_name, name, signatures)
+    if found is None:
+        fail(line, f"{class_name!r} has no method {name!r}")
+    if not types or not compatible(class_name, types[0], signatures):
+        fail(line, f"{class_name}.{name} needs an object of the class {class_name} "
+                   f"as its first argument (self), but got {types[0] if types else 'nothing'}")
+    parameters, return_type = found
+    check_arguments(f"{class_name}.{name}", parameters, types[1:], line, signatures)
+    return return_type
 
 
 def fill_in(text, letters):
@@ -894,6 +912,9 @@ def check_statement(statement, env, signatures, return_type):
             if value[0] != "noval":
                 fail(line, "this function is declared '-> None', so it cannot return a "
                            "value; write just 'return'")
+        elif return_type and value[0] == "noval" and STRICT:
+            fail(line, f"this function returns {return_type}, so return needs a value; "
+                       "write 'return' followed by a value")
         elif return_type and value[0] != "noval":
             check_assignable(value, return_type, got, line, env, signatures,
                              f"this function must return {return_type}, not {got}",

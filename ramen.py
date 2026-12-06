@@ -4,6 +4,7 @@
     ramen run file.rmn [args]   run a program (bytecode VM; --tree = tree walker)
     ramen check file.rmn        find syntax and type errors without running
     ramen types file.rmn        show the type the checker found for every expression
+    ramen check file.rmn --native  list which functions a future compiler could handle
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
@@ -14,6 +15,7 @@ Flags: --tree  --vm  --native  --dump-bytecode  --json
 """
 
 import json
+import nativecheck
 import os
 import re
 import sys
@@ -28,7 +30,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.2.1"  # keep the same as in pyproject.toml
+VERSION = "0.3.0"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
          "ramen repl|test|fmt|install|types")
@@ -85,6 +87,8 @@ FIXES = [
     ("must be a bool", "Write a comparison, such as 'x != 0', 'len(xs) > 0' or 's != \"\"'."),
     ("cannot be used as a value", "Write the call on its own line, or give the function a return type."),
     ("so it cannot return a value", "Write just 'return', or change '-> None' to a real type."),
+    ("so return needs a value", "Write 'return' followed by a value of that type, or change "
+                                "the type after '->'."),
     ("is declared", "Change the value, or change the written type."),
     ("cannot be given", "Use a new variable for a value of a different type."),
     ("promises to return", "Add a 'return' at the end of the function."),
@@ -212,6 +216,20 @@ def check_file(path):
         errors = check_all(tree)
     return [fill_file(describe(kind, str(error), error), path)
             for error in errors[:MAX_ERRORS]]
+
+
+def native_file(path):
+    """Check one file and give back (reports, problems): for every function, whether it is in
+    the native subset and why not (nativecheck.py). Nothing is run. With problems in the file
+    there is no report: they are the problems 'check' finds."""
+    problems = check_file(path)
+    if problems:
+        return None, problems
+    with open(path, encoding="utf-8-sig") as file:
+        tree = parse(lex(file.read()))
+    typed = TypedTree()
+    check(tree, typed=typed)
+    return nativecheck.analyse(tree, typed), []
 
 
 def shown_type(kind):
@@ -395,6 +413,19 @@ def main(argv=None):
     if arguments[0] in COMMANDS:
         command = arguments.pop(0)
     program_args = arguments[1:]
+
+    if command == "check" and "--native" in flags and len(arguments) == 1:
+        reports, problems = native_file(arguments[0])
+        sys.stdout.flush()
+        if as_json:
+            print(json.dumps(nativecheck.as_data(reports) if reports is not None else
+                             {"ok": False, "file": arguments[0], "errors": problems}))
+        elif problems:
+            for problem in problems:
+                print_problem(arguments[0], problem)
+        else:
+            print(nativecheck.as_text(reports))
+        sys.exit(1 if problems else 0)
 
     if command == "check" and len(arguments) == 1:
         problems = check_file(arguments[0])

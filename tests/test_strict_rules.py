@@ -317,8 +317,8 @@ class LooseStaysLooseTests(StrictHelpers):
                     "    return z\nprint(f())", "s")
 
     def test_a_typed_container_let_inside_a_loose_init_keeps_the_shallow_check(self):
-        self.prints("fn mixed():\n    return [1, \"a\"]\nclass A:\n    fn init(self):\n"
-                    "        let xs: list[int] = mixed()\n        print(xs)\nA()", "[1, 'a']")
+        self.prints("fn mixed():\n    return [1, \"a\"]\nclass A:\n    fn init(self, k):\n"
+                    "        let xs: list[int] = mixed()\n        print(xs)\nA(1)", "[1, 'a']")
 
     def test_a_typed_let_does_not_hide_a_call_that_returns_nothing(self):
         base = "fn f() -> None:\n    print(1)\n"

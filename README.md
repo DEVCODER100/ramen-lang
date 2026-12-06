@@ -1,4 +1,4 @@
-# RAMEN v0.2.1
+# RAMEN v0.3.0
 
 A small programming language (`.rmn` files) with Python-like syntax and a few
 Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
@@ -45,6 +45,7 @@ files have general names such as `parser`).
 | `ramen run file.rmn --native` | Compile integer-only programs to machine code |
 | `ramen check file.rmn [--json]` | Find syntax and type errors without running |
 | `ramen types file.rmn [--json]` | Show the type found for every expression in annotated functions |
+| `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |
@@ -211,6 +212,7 @@ python benchmark.py --quick
 | `stdlib.py` | `io math random time json os sys http` |
 | `pyffi.py` | `pyimport`: the bridge to Python |
 | `native.py` | Machine code with LLVM (integers only) |
+| `nativecheck.py` | `ramen check --native`: which functions are in the native subset |
 | `pymodules.py` | The old `import py` allow list |
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |

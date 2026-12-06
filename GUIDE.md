@@ -203,9 +203,12 @@ Inside an annotated function:
 - A call from loose code into an annotated function checks the arguments, **inside the lists
   and dicts too**, so a wrong value cannot sneak into strict code.
 
-A class method is annotated the same way (`fn bump(self, by: int) -> int`). Write
-`fn init(self, xs: list[int]) -> None` if you want the list a caller passes to be checked
-inside; the type of a field comes from what `init` assigns to it.
+A class method is annotated the same way (`fn bump(self, by: int) -> int`). `fn init` always
+returns nothing, so you do not write `->` on it (`-> None` is allowed): when every parameter
+after `self` has a type, `init` is annotated, and the lists a loose caller passes are checked
+inside. The type of a field comes from what `init` assigns to it. Annotated functions also
+follow two return rules: a bare `return` is only for `-> None`, and a function with a return
+type must return a value on every path.
 
 The errors say what to write. `ramen check file.rmn --json` lists them. See
 `examples/strict.rmn` for a small program that uses all of this.
@@ -230,6 +233,33 @@ fn add(x: int, xs: list[int]) -> int   (line 1)
 - Functions without full annotations are not listed.
 - `--json` prints the same as one JSON object (`null` instead of `?`).
 - It never runs the program. If the program has errors, it shows them like `check`.
+
+## Which functions could be compiled?
+
+RAMEN will get a compiler for a small part of the language, the **native subset**
+(SPEC.md, "Native subset v1"). `ramen check file.rmn --native` says which of your functions
+are already inside it. It only reads the program; it does not run or build anything.
+
+```text
+✓ fib
+✗ hyp: standard library, not yet supported: `math.sqrt` (a good candidate for the compiler later) (line 24)
+✗ uses_hyp: calls `hyp`, which is not compilable (line 27)
+✗ P.init: a method of the class `P`: classes and objects are not supported yet (line 52)
+1 of 4 functions can be compiled
+```
+
+- A function is compilable when it is **annotated** (every parameter and the return have
+  types), passes the strict rules above, and uses only: `int`, `float`, `bool`, `str`,
+  `list[T]`, `Option[T]`, `Result[T, E]`; `let`, `let mut`, assignment, `if`, `while`,
+  `for` over `range(...)` or a list, `break`, `continue`, `return`, `match` on an Option, a
+  Result or a literal; calls to other compilable functions, `print`, `len`, `range`, `str`,
+  `int`, `float`, `abs`, `min`, `max`, `sum`, `round` and the list methods `append` and `pop`.
+- Each reason names what is missing and its line. A function that calls a function that is
+  not compilable is not compilable either. Recursion is fine.
+- Not in the subset yet: dicts, classes and objects (so every method), `try`, `raise`,
+  `assert`, Python imports, the standard library, comprehensions, f-strings, slices, `in`.
+- `--json` prints a list of `{function, compilable, reasons: [{line, column, message}]}`.
+  If the file has errors, they are shown like `check` shows them and the exit code is 1.
 
 ## Errors
 
