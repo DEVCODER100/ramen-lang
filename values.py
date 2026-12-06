@@ -84,6 +84,11 @@ class Function:
         self.run = run  # run(local_variables) -> the returned value
         self.owner = None  # the class, for methods
         self.display = name  # the name shown in errors and stack traces
+        # Annotated: every parameter (not 'self') has a written type and so does the return.
+        # Loose code that calls it gets its arguments looked at inside (see invoke).
+        written = [(n, t) for n, t in params if not (n == "self" and t is None)]
+        self.strict = bool(return_type) and all(t for _, t in written)
+        self.deep = [(n, t) for n, t in written if t and "[" in t] if self.strict else []
 
 
 class ClassDef:

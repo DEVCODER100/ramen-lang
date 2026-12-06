@@ -87,6 +87,7 @@ current = new_module(".")  # the file whose code is running now
 loaded = {}  # path -> module, so each file runs only once
 loading = set()  # paths being loaded right now (to catch circles)
 call_stack = []  # names of the functions being run, for stack traces
+in_strict = False  # is the code running right now inside an annotated function?
 handling = []  # errors being handled by an 'except' (for a bare 'raise')
 entry_folder = "."
 depth = 0
@@ -875,7 +876,7 @@ def note_frame(error, name, caller_module, line, caller):
 
 def invoke(function, args, line):
     """Call a RAMEN function: check, run the body, give back what it returns."""
-    global current, depth
+    global current, depth, in_strict
     parameters = function.params
     shown = function.display
     if len(args) != len(parameters):
@@ -891,8 +892,14 @@ def invoke(function, args, line):
     for (parameter, wanted), value in zip(parameters, args):
         require(value, wanted, line, f"{parameter!r}")
         local_variables[parameter] = (value, BORROWED, None)
+    if function.deep and not in_strict:
+        # loose code calls annotated code: look inside the lists and dicts it passes
+        for (parameter, wanted), value in zip(parameters, args):
+            if wanted and "[" in wanted:
+                require_inside(value, wanted, line, f"{parameter!r}")
 
     previous = current
+    previous_strict, in_strict = in_strict, function.strict
     caller = call_stack[-1] if call_stack else "<program>"
     current = function.home
     call_stack.append(shown)
@@ -906,6 +913,7 @@ def invoke(function, args, line):
         raise
     finally:
         current = previous
+        in_strict = previous_strict
         depth -= 1
         call_stack.pop()
 

@@ -220,6 +220,57 @@ class PyimportTests(StrictHelpers):
                     "print(f(9.0))", "3.0")
 
 
+class BoundaryTests(StrictHelpers):
+    """Rule 5: loose code calling an annotated function has its arguments looked at inside."""
+
+    SUM = "fn total(xs: list[int]) -> int:\n    let mut t = 0\n    for x in xs:\n        t += x\n    return t\n"
+
+    def test_a_right_value_passes(self):
+        self.prints(self.SUM + "print(total([1, 2, 3]))", "6")
+
+    def test_a_wrong_item_is_caught_at_the_call(self):
+        self.fails(self.SUM + 'let mixed = [1, "a"]\nprint(total(mixed))', "RuntimeError", 7,
+                   "'xs' must be list[int], but item 1 is str")
+
+    def test_from_a_loose_function(self):
+        self.fails(self.SUM + "fn caller(x):\n    return total(x)\nprint(caller([1, \"b\"]))",
+                   "RuntimeError", 7, "item 1 is str")
+
+    def test_dicts_and_nested_containers(self):
+        self.fails("fn f(d: dict[str, list[int]]) -> int:\n    return len(d)\n"
+                   "let d = {\"a\": [1], \"b\": [\"x\"]}\nprint(f(d))", "RuntimeError", 4,
+                   "the value of 'b': item 0 is str")
+
+    def test_methods_and_constructors(self):
+        self.fails("class A:\n    fn init(self, xs: list[int]) -> None:\n        self.n = len(xs)\n"
+                   "fn mk(v):\n    return v\nlet a = A(mk([\"q\"]))", "RuntimeError", 6,
+                   "item 0 is str")
+        self.fails("class A:\n    fn m(self, xs: list[int]) -> int:\n        return len(xs)\n"
+                   "fn mk(v):\n    return v\nlet a = A()\nprint(a.m(mk([1.5])))",
+                   "RuntimeError", 7, "item 0 is float")
+
+    def test_annotated_code_calling_annotated_code_is_not_rechecked(self):
+        self.prints(self.SUM + "fn twice(xs: list[int]) -> int:\n    return total(xs) * 2\n"
+                    "print(twice([1, 2]))", "6")
+
+    def test_a_loose_function_with_typed_parameters_keeps_the_shallow_check(self):
+        self.prints("fn f(xs: list[int]):\n    return len(xs)\nlet m = [1, \"a\"]\nprint(f(m))",
+                    "2")
+
+    def test_the_first_word_is_still_checked(self):
+        self.fails(self.SUM + "fn mk(v):\n    return v\nprint(total(mk(5)))", "RuntimeError", 8,
+                   "must be list")
+
+    def test_a_failure_inside_annotated_code_does_not_confuse_later_calls(self):
+        self.prints("fn boom(xs: list[int]) -> int:\n    return xs[10]\ntry:\n    boom([1])\n"
+                    "except e:\n    print(\"caught\")\n" + self.SUM.replace("fn total", "fn total2")
+                    + "print(total2([4]))", "caught", "4")
+        # after the error the loose caller is loose again: this must still be checked
+        self.fails("fn boom(xs: list[int]) -> int:\n    return xs[10]\ntry:\n    boom([1])\n"
+                   "except e:\n    pass\nfn mk(v):\n    return v\nprint(boom(mk([\"x\"])))",
+                   "RuntimeError", 9, "item 0 is str")
+
+
 if __name__ == "__main__":
     import unittest
     unittest.main()
