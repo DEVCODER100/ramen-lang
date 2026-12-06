@@ -11,6 +11,7 @@ import re
 from functools import lru_cache
 
 import methods
+import stdtypes
 from values import NONE
 
 COMPARE = ("==", "!=", "<", ">", "<=", ">=")
@@ -308,7 +309,12 @@ def find_type(node, env, signatures):
     if kind == "float":
         return "float"
     if kind == "name":
-        return env.get(name)
+        found = env.get(name)
+        if found is None and "." in name:  # math.pi
+            module, member = name.split(".", 1)
+            if module in signatures.get("\0stdlib", ()):
+                return stdtypes.value_type(module, member)
+        return found
     return check_call(name, children[0], children[1:], env, signatures)
 
 
@@ -478,6 +484,8 @@ def check_call(name, line, arguments, env, signatures):
             return "Result[float, str]"
         if name == "sorted" and len(types) == 1 and head(types[0]) == "list":
             return types[0]
+        if name in ("abs", "round", "sum", "min", "max"):
+            return number_builtin(name, types)
         return BUILTIN_RETURNS[name]
 
     info = signatures.get(name)
@@ -487,11 +495,42 @@ def check_call(name, line, arguments, env, signatures):
         return name
 
     if info is None:
-        return None  # the interpreter reports missing functions
+        return standard_call(name, types, signatures)  # or None: the interpreter reports it
 
     parameters, return_type = info
     check_arguments(name, parameters, types, line, signatures)
     return return_type
+
+
+def number_builtin(name, types):
+    """abs, round, sum, min and max, when the argument types make the answer certain.
+    sum of a list[float] stays unknown: sum([]) is the int 0, not a float."""
+    first = types[0] if types else None
+    if name == "abs":
+        return first if len(types) == 1 and first in NUMBERS else None
+    if name == "round":
+        if len(types) == 1 and first in NUMBERS:
+            return "int"
+        return first if len(types) == 2 and first in NUMBERS and types[1] == "int" else None
+    if name == "sum":
+        return "int" if len(types) == 1 and first == "list[int]" else None
+    if len(types) == 1 and head(first) == "list":  # min or max
+        inside = element_of(first)
+        return inside if inside in ("int", "float", "str") else None
+    if len(types) >= 2 and first in ("int", "float", "str") and set(types) == {first}:
+        return first
+    return None
+
+
+def standard_call(name, types, signatures):
+    """The type of math.sqrt(x), or of sqrt(x) after 'from math import sqrt'."""
+    if "." in name:
+        module, member = name.split(".", 1)
+        if module in signatures.get("\0stdlib", ()):
+            return stdtypes.return_type(module, member, types)
+        return None
+    found = signatures.get("\0from", {}).get(name)
+    return stdtypes.return_type(*found, types) if found else None
 
 
 FOUND = None  # a list while check_all() runs: mistakes are noted, not raised
@@ -915,6 +954,11 @@ def collect(tree, signatures):
         label = statement[0]
         if label.startswith(("use ", "from ", "pyimport ")):
             signatures["\0imports"] = True
+        if label.startswith("use ") and label.split()[1] in stdtypes.MODULES:
+            signatures.setdefault("\0stdlib", set()).add(label.split()[1])
+        if label.startswith("from ") and label.split()[1] in stdtypes.MODULES:
+            for imported in statement[2]:
+                signatures.setdefault("\0from", {})[imported] = (label.split()[1], imported)
         if label.startswith("fn "):
             name = label.split()[1]
             parameters = [(p[0], p[1]) for p in statement[1][1:]]
