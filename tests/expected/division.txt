@@ -1,0 +1,12 @@
+3
+2
+-4
+3
+2 is even
+4 is even
+6 is even
+2
+7
+0
+4
+3.5

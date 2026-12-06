@@ -47,13 +47,15 @@ RAMEN: 12
   lists `[1, 2]`. Index from 0: `items[0]`.
 - Types: `int`, `str`, `bool`, `list`. A `bool` comes only from a comparison.
 - Operators: `+` (two ints, two strings or two lists), `-` and `*` (ints),
-  `-x` negates (`-2`, `5 - -3`),
+  `-x` negates (`-2`, `5 - -3`), `//` whole division and `%` remainder (both
+  round **down**: `-7 // 2` is `-4`, `-7 % 3` is `2`), `/` gives a decimal
+  (`7 / 2` is `3.5`). Dividing by zero is a runtime error.
   `== !=` (any), `< > <= >=` (two ints or two strings).
 - Built-ins: `len(x)`, `range(stop)`, `range(start, stop)`, `str(x)`.
 
 ## Does NOT exist
 
-- `/`, `%`, decimals
+- Decimal literals (`1.5`)
 - `True`, `False`, `None`, `and`, `or`, `not`
 - `elif`, `break`, `continue`, `pass`, empty blocks
 - Single-quoted strings, f-strings

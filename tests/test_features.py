@@ -82,6 +82,44 @@ class FeatureTests(ProgramHelpers):
     def test_minus_native_refused(self):
         self.native_refuses("print(5 - 3)", 1, "subtraction")
 
+    # ----- 3. division and remainder -----
+    # RAMEN keeps Python's rules: `//` and `%` round DOWN (-7 // 2 is -4),
+    # and `/` always gives a decimal number (7 / 2 is 3.5).
+
+    def test_whole_division_and_remainder(self):
+        self.prints("print(7 // 2)\nprint(7 % 3)\nprint(6 // 3)\nprint(0 % 5)\n"
+                    "print(2 + 7 % 4 * 2)", "3", "1", "2", "0", "8")
+
+    def test_negative_division_rounds_down(self):
+        self.prints("print(-7 // 2)\nprint(7 // -2)\nprint(-7 % 3)\nprint(7 % -3)",
+                    "-4", "-4", "2", "-2")
+
+    def test_slash_gives_a_decimal(self):
+        self.prints("print(7 / 2)\nprint(6 / 2)", "3.5", "3.0")
+
+    def test_division_by_zero(self):
+        for operator in ("/", "//", "%"):
+            with self.subTest(operator):
+                self.fails_at(f"let x = 0\nprint(5 {operator} x)", "RuntimeError", 2,
+                              9, "division by zero")
+
+    def test_division_by_zero_inside_a_function(self):
+        self.fails_at("fn half(n, d):\n    return n // d\nprint(half(4, 0))",
+                      "RuntimeError", 2, 14, "division by zero")
+
+    def test_division_needs_numbers(self):
+        self.fails_at('print("a" // 2)', "TypeError", 1, 11, "cannot use '//'")
+        self.fails_at('print(5 % "a")', "TypeError", 1, 9, "cannot use '%'")
+
+    def test_division_needs_a_value(self):
+        self.fails_at("print(5 //)", "SyntaxError", 1, 11, "expected a value")
+
+    def test_division_native_refused(self):
+        for operator, words in (("/", "division"), ("//", "division"),
+                                ("%", "the % operator")):
+            with self.subTest(operator):
+                self.native_refuses(f"print(7 {operator} 2)", 1, words)
+
 
 if __name__ == "__main__":
     unittest.main()

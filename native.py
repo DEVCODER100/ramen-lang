@@ -52,9 +52,6 @@ NICE_NAMES = {"MINUS": "subtraction and negative numbers", "SLASH": "division",
               "ASSERT": "assert", "PYIMPORT": "pyimport", "FROM": "from-imports"}
 
 
-NOT_NATIVE = {"MINUS": "subtraction or negative numbers"}
-
-
 def scan(source):
     """Find unsupported features in the tokens, which all have line numbers."""
     tokens = lex(source)
@@ -65,8 +62,6 @@ def scan(source):
             refuse(line, "decimal numbers")
         before = tokens[position - 1][0] if position else None
         after = tokens[position + 1][0] if position + 1 < len(tokens) else None
-        if kind in NOT_NATIVE:
-            refuse(line, NOT_NATIVE[kind])
         if kind == "STRING":
             refuse(line, "strings")
         if kind == "LBRACKET":

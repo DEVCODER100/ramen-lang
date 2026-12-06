@@ -1,0 +1,20 @@
+# Whole division (//) and remainder (%) round down
+print(17 // 5)
+print(17 % 5)
+print(-17 // 5)
+print(-17 % 5)
+
+# Is a number even?
+let mut n = 1
+while n <= 6:
+    if n % 2 == 0:
+        print(str(n) + " is even")
+    n += 1
+
+# Digits of 4072, from the right
+let mut rest = 4072
+while rest > 0:
+    print(rest % 10)
+    rest = rest // 10
+
+print(7 / 2)
