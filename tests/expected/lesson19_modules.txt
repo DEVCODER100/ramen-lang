@@ -1,0 +1,8 @@
+mathtools loaded
+2
+27
+25
+8
+27
+Hello, RAMEN!
+HELLO, NOODLES!

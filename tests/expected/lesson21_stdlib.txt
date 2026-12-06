@@ -1,0 +1,17 @@
+4.0
+1024.0
+3 4 4
+True
+True
+True
+only
+True
+{"name": "ramen", "tags": ["a", "b"], "price": 4.5, "none": null}
+b 4.5 None
+[1, 2, {'x': True}]
+['line one', 'line two', '']
+True
+False
+[]
+None
+fallback

@@ -1,0 +1,15 @@
+2.5
+caught: cannot divide by zero
+finally runs
+index 5 is out of range (length is 2)
+something went wrong
+1
+risky saw: 5 is too big
+outer saw: 5 is too big
+cleanup after return
+returned
+body 0
+finally 0
+finally 1
+finally 2
+assertion failed: one is not bigger

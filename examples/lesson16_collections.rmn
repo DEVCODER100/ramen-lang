@@ -1,0 +1,59 @@
+# Lesson 16: lists, dicts, strings, f-strings
+let nums = [10, 20, 30, 40, 50]
+print(nums[0])
+print(nums[-1])
+print(nums[1:3])
+print(nums[::2])
+print(nums[-2:])
+
+let mut stack = [1, 2]
+stack.append(3)
+stack.append(4)
+print(stack.pop())
+print(stack)
+stack.reverse()
+print(stack)
+let mut messy = [3, 1, 2]
+messy.sort()
+print(messy)
+print(messy.len())
+stack[0] = 99
+print(stack)
+
+let mut ages = {"ann": 30, "bob": 25}
+ages["cy"] = 41
+print(ages["ann"])
+print(ages.get("bob"))
+print(ages.get("zed", 0))
+print(ages.keys())
+print(ages.values())
+print(ages.items())
+print(len(ages))
+print("ann" in ages)
+
+let text = "  Hello, RAMEN World  "
+let clean = text.strip()
+print(clean.upper())
+print(clean.lower())
+print(clean.replace("World", "Noodles"))
+print(clean.find("RAMEN"))
+print(clean.find("nope"))
+let words = clean.split(", ")
+print(words)
+print("-".join(["a", "b", "c"]))
+print(clean[0])
+print(clean[-5:])
+
+let name = "RAMEN"
+let price = 4.5
+print(f"Hello {name}! 2 + 3 = {2 + 3}")
+print(f"{name} costs {price * 2} yen")
+print(f"{price:.2f} / {7 / 2}")
+print(10 - 3, 7 // 2, 7 % 3, -5 + 2)
+print(1 < 2 and not 3 < 2, True or False)
+if 5 > 10:
+    print("no")
+elif 5 > 3:
+    print("elif works")
+else:
+    print("no")

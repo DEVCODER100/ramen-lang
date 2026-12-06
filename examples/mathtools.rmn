@@ -1,0 +1,17 @@
+# A module: other files can import it.
+print("mathtools loaded")
+
+let VERSION = 2
+
+fn square(n):
+    return n * n
+
+fn cube(n):
+    return n * square(n)
+
+class Box:
+    fn init(self, size):
+        self.size = size
+
+    fn volume(self):
+        return cube(self.size)

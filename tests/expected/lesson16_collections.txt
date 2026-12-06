@@ -1,0 +1,34 @@
+10
+50
+[20, 30]
+[10, 30, 50]
+[40, 50]
+4
+[1, 2, 3]
+[3, 2, 1]
+[1, 2, 3]
+3
+[99, 2, 1]
+30
+25
+0
+['ann', 'bob', 'cy']
+[30, 25, 41]
+[['ann', 30], ['bob', 25], ['cy', 41]]
+3
+True
+HELLO, RAMEN WORLD
+hello, ramen world
+Hello, RAMEN Noodles
+7
+-1
+['Hello', 'RAMEN World']
+a-b-c
+H
+World
+Hello RAMEN! 2 + 3 = 5
+RAMEN costs 9.0 yen
+4.50 / 3.5
+7 3 1 -3
+True True
+elif works

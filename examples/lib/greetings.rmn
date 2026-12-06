@@ -1,0 +1,6 @@
+# Found in the lib/ folder, because it is not next to the program.
+fn hello(name: str) -> str:
+    return f"Hello, {name}!"
+
+fn shout(name: str) -> str:
+    return hello(name).upper()

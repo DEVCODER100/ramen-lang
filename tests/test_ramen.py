@@ -11,45 +11,13 @@ import unittest
 
 from ramen import run_file
 from repl import Session, needs_more
+from tests.helpers import ProgramHelpers
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(10000)
 
 
-class ProgramTests(unittest.TestCase):
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.folder = folder.name
-
-    def write(self, name, source):
-        path = os.path.join(self.folder, name)
-        with open(path, "w", encoding="utf-8") as file:
-            file.write(source)
-        return path
-
-    def run_both(self, path):
-        """Run with the interpreter and the VM; they must agree."""
-        results = []
-        for mode in ("interpreter", "vm"):
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                problem = run_file(path, "run", mode)
-            results.append((out.getvalue().split("\n")[:-1], problem))
-        self.assertEqual(results[0], results[1])
-        return results[0]
-
-    def prints(self, source, *expected):
-        output, problem = self.run_both(self.write("main.rmn", source))
-        self.assertIsNone(problem)
-        self.assertEqual(output, list(expected))
-
-    def fails(self, source, kind, line, words):
-        _, problem = self.run_both(self.write("main.rmn", source))
-        self.assertIsNotNone(problem, "expected an error")
-        self.assertEqual((problem["type"], problem["line"]), (kind, line))
-        self.assertIn(words, problem["message"])
-
+class ProgramTests(ProgramHelpers):
     # ----- things that work -----
 
     def test_arithmetic_order(self):
@@ -138,6 +106,8 @@ for i in range(60):
     def test_examples(self):
         examples = os.path.join(ROOT, "examples")
         for name in sorted(os.listdir(examples)):
+            if not name.endswith(".rmn"):
+                continue
             with self.subTest(name):
                 _, problem = self.run_both(os.path.join(examples, name))
                 if name == "error_demo.rmn":  # this one fails on purpose

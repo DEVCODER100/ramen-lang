@@ -1,0 +1,42 @@
+# Lesson 21: the standard library
+import io
+import math
+import random
+import time
+import json
+import os
+
+print(math.sqrt(16))
+print(math.pow(2, 10))
+print(math.floor(3.7), math.ceil(3.2), math.abs(-4))
+print(math.pi > 3.14 and math.pi < 3.15)
+
+random.seed(7)
+let r = random.random()
+print(r >= 0 and r < 1)
+let d = random.randint(1, 6)
+print(d >= 1 and d <= 6)
+print(random.choice(["only"]))
+
+let start = time.now()
+time.sleep(0.01)
+print(time.now() > start)
+
+let data = {"name": "ramen", "tags": ["a", "b"], "price": 4.5, "none": None}
+let text = json.stringify(data)
+print(text)
+let back = json.parse(text)
+print(back["tags"][1], back["price"], back["none"])
+print(json.parse("[1, 2, {\"x\": true}]"))
+
+io.write_file("lesson21_tmp.txt", "line one\n")
+io.append_file("lesson21_tmp.txt", "line two\n")
+let content = io.read_file("lesson21_tmp.txt")
+print(content.split("\n"))
+print(io.exists("lesson21_tmp.txt"))
+os.remove("lesson21_tmp.txt")
+print(io.exists("lesson21_tmp.txt"))
+
+print(os.args())
+print(os.env("RAMEN_SURELY_NOT_SET"))
+print(os.env("RAMEN_SURELY_NOT_SET", "fallback"))

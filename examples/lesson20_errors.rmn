@@ -1,0 +1,70 @@
+# Lesson 20: try / except / finally / raise
+fn divide(a, b):
+    if b == 0:
+        raise "cannot divide by zero"
+    return a / b
+
+try:
+    print(divide(10, 4))
+    print(divide(1, 0))
+    print("not reached")
+except e:
+    print("caught:", e.message)
+finally:
+    print("finally runs")
+
+# errors from the language itself can be caught too
+try:
+    let items = [1, 2]
+    print(items[5])
+except err:
+    print(err.message)
+
+fn add(a, b):
+    return a + b
+
+try:
+    print(add(1, "a"))
+except:
+    print("something went wrong")
+
+# raise an Error value, and raise again from an except block
+fn risky(n):
+    try:
+        if n > 2:
+            raise Error(f"{n} is too big")
+        return n
+    except e:
+        print("risky saw:", e.message)
+        raise
+
+try:
+    print(risky(1))
+    print(risky(5))
+except outer:
+    print("outer saw:", outer.message)
+
+# finally also runs on return, break and continue
+fn with_return():
+    try:
+        return "returned"
+    finally:
+        print("cleanup after return")
+
+print(with_return())
+
+for i in range(3):
+    try:
+        if i == 1:
+            continue
+        if i == 2:
+            break
+        print("body", i)
+    finally:
+        print("finally", i)
+
+assert 1 + 1 == 2, "math works"
+try:
+    assert 1 > 2, "one is not bigger"
+except e:
+    print(e.message)

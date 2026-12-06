@@ -1,0 +1,17 @@
+Generic makes a sound
+Animal(Generic)
+4
+Rex says Woof
+- sit
+- roll
+Animal(Rex)
+Animal(Rex) has 4 legs
+Max says Woof
+2
+7
+7
+Point(x=3, y=4)
+7
+Point
+1
+5

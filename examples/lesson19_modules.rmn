@@ -1,0 +1,15 @@
+# Lesson 19: modules and import
+import mathtools
+import mathtools          # a second import does not load the file again
+from mathtools import square, Box
+import greetings
+from greetings import hello
+
+print(mathtools.VERSION)
+print(mathtools.cube(3))
+print(square(5))
+let b = Box(2)
+print(b.volume())
+print(mathtools.Box(3).volume())
+print(hello("RAMEN"))
+print(greetings.shout("noodles"))

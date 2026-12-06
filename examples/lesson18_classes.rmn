@@ -1,0 +1,62 @@
+# Lesson 18: classes
+class Animal:
+    let legs = 4
+
+    fn init(self, name: str):
+        self.name = name
+
+    fn speak(self):
+        print(f"{self.name} makes a sound")
+
+    fn to_str(self) -> str:
+        return f"Animal({self.name})"
+
+class Dog(Animal):
+    fn init(self, name: str, tricks: list):
+        Animal.init(self, name)
+        self.tricks = tricks
+
+    fn speak(self):
+        print(f"{self.name} says Woof")
+
+    fn show_tricks(self):
+        for trick in self.tricks:
+            print(f"- {trick}")
+
+class Counter:
+    let count: int = 0
+
+    fn add(self, amount: int) -> int:
+        self.count += amount
+        return self.count
+
+let a = Animal("Generic")
+a.speak()
+print(a)
+print(a.legs)
+
+let mut d = Dog("Rex", ["sit", "roll"])
+d.speak()
+d.show_tricks()
+print(d)
+print(f"{d} has {d.legs} legs")
+d.name = "Max"
+d.speak()
+
+let mut c = Counter()
+print(c.add(2))
+print(c.add(5))
+print(c.count)
+
+class Point:
+    fn init(self, x: int, y: int):
+        self.x = x
+        self.y = y
+
+let p = Point(3, 4)
+print(p)
+print(p.x + p.y)
+print(type(p))
+let shapes = [Point(1, 2), Point(5, 6)]
+for s in shapes:
+    print(s.x)

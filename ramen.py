@@ -1,12 +1,19 @@
-"""The RAMEN command:  python ramen.py run|check|bytecode file.rmn [--vm] [--json]
-                    python ramen.py repl
+"""The RAMEN command:
 
---vm compiles to bytecode and uses the virtual machine.
+    ramen                       open the interactive prompt (REPL)
+    ramen run file.rmn [args]   run a program (bytecode VM; --tree = tree walker)
+    ramen check file.rmn        find syntax and type errors without running
+    ramen test [folder]         run every test_*.rmn file
+    ramen fmt files-or-folders  make the code look the same everywhere
+    ramen install <github-url>  download a package into packages/
+    ramen bytecode file.rmn     show the bytecode   (same as run --dump-bytecode)
+
+Flags: --tree  --vm  --native  --dump-bytecode  --json
 --native compiles to machine code (needs llvmlite; integers only).
-'llvm file.rmn' shows the LLVM code.
 """
 
 import json
+import os
 import re
 import sys
 
@@ -17,14 +24,26 @@ from compiler import compile_program, show
 from interpreter import RamenError, run
 from lexer import lex
 from parser import parse
+from stdlib import ExitProgram
 
-VERSION = "0.1.0"  # keep the same as in pyproject.toml
+VERSION = "0.2.0"  # keep the same as in pyproject.toml
 
-USAGE = ("python ramen.py run|check|bytecode|llvm file.rmn [--vm|--native] [--json]"
-         "  or  python ramen.py repl")
+USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
+         "ramen repl|test|fmt|install")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
+    ("division by zero", "Check the number you divide by before dividing."),
+    ("no case matches", "Add a 'case _:' at the end to catch everything else."),
+    ("must handle", "Add the missing case, or end the match with 'case _:'."),
+    ("assertion failed", "Fix the code, or fix the condition in the assert."),
+    ("has no method", "Check the spelling, or look at what methods this type has."),
+    ("has no field", "Check the spelling of the field name."),
+    ("must start with 'self'", "Write 'self' as the first parameter of the method."),
+    ("cannot import the Python module", "Install it with: python -m pip install <name>"),
+    ("not in the dict", "Check the key, or use dict.get(key, default)."),
+    ("only works inside a loop", "Move 'break' or 'continue' into a for or while loop."),
+    ("unknown type", "Use int, float, str, bool, list, dict, Option, Result or a class name."),
     ("native compilation does not support", "Run without --native, or remove that feature."),
     ("too big for native mode", "Use smaller numbers, or run without --native."),
     ("does not exist here", "Create the variable before the 'if' or loop that uses it."),
@@ -51,8 +70,7 @@ FIXES = [
     ("expected ')'", "Add the missing ')'."),
     ("expected ']'", "Add the missing ']'."),
     ("expected a new line", "Put each statement on its own line."),
-    ("unknown type", "Use one of: int, str, bool, list."),
-    ("expected", "Check the spelling and punctuation on this line."),
+        ("expected", "Check the spelling and punctuation on this line."),
     ("only works inside", "Move 'return' into a function, or remove it."),
     ("same name", "Give each parameter a different name."),
     ("is declared", "Change the value, or change the written type."),
@@ -80,38 +98,58 @@ FIXES = [
 ]
 
 
-def describe(kind, text):
-    """Turn an error message into a dictionary with four parts."""
+def describe(kind, text, error=None):
+    """Turn an error message into a dictionary with the details."""
     match = re.match(r"Line (\d+)(?:, column (\d+))?: (.*)", text, re.DOTALL)
     line = int(match.group(1)) if match else None
     column = int(match.group(2)) if match and match.group(2) else None
     message = match.group(3) if match else text
 
+    message = re.sub(r"^in \S+: ", "", message)  # 'file' says which file
     fix = "Read the message and check the code near that line."
     for words, advice in FIXES:
         if words in message:
             fix = advice
             break
 
-    return {"type": kind, "line": line, "column": column,
-            "message": message, "fix": fix}
+    frames = getattr(error, "frames", [])
+    trace = [{"file": path, "line": call_line, "function": caller}
+             for path, call_line, caller in reversed(frames)]
+    return {"type": kind, "line": line, "column": column, "message": message,
+            "fix": fix, "file": getattr(error, "path", None), "trace": trace,
+            "function": getattr(error, "innermost", None) or "<program>"}
+
+
+def source_line(path, line):
+    """The text of one line of a file, or None."""
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            return file.read().split("\n")[line - 1].rstrip().replace("\t", " ")
+    except (OSError, UnicodeDecodeError, IndexError, TypeError):
+        return None
+
+
+def short(path):
+    """A file name as short as is clear."""
+    try:
+        relative = os.path.relpath(path)
+    except ValueError:
+        return path
+    return relative if not relative.startswith("..") else path
 
 
 def pointer(path, problem):
     """The faulty line with a ^ under the exact column."""
-    line, column = problem["line"], problem["column"]
-    if not column or problem["message"].startswith("in "):
-        return ""  # no column, or the mistake is in an imported file
-    try:
-        with open(path, encoding="utf-8-sig") as file:
-            lines = file.read().split("\n")
-        text = lines[line - 1].rstrip().replace("\t", " ")
-    except (OSError, UnicodeDecodeError, IndexError):
+    text = source_line(problem.get("file") or path, problem["line"])
+    if text is None:
         return ""
+    column = problem["column"]
+    if not column:
+        return f"    {text.strip()}"
     return f"    {text}\n    {' ' * (column - 1)}^"
 
 
-def run_file(path, command, mode="interpreter"):
+def run_file(path, command, mode="vm", args=None, dump=False):
     """Run or only check a program. Return None, or a description of what went wrong."""
     try:
         with open(path, encoding="utf-8-sig") as file:
@@ -122,26 +160,37 @@ def run_file(path, command, mode="interpreter"):
         problem["fix"] = "Check the file name and that it is a UTF-8 text file."
         return problem
 
+    error = None
     try:
         tree = parse(lex(code))
         check(tree)
-        if command == "bytecode":
+        if command == "bytecode" or dump:
             show(compile_program(tree))
         elif command == "llvm" or (command == "run" and mode == "native"):
             return run_native(tree, code, command)
         elif command == "run":
-            (vm.run if mode == "vm" else run)(tree, path)
-    except SyntaxError as error:
-        return describe("SyntaxError", str(error))
-    except RamenTypeError as error:
-        return describe("TypeError", str(error))
-    except RamenError as error:
-        return describe("RuntimeError", str(error))
+            (run if mode in ("interpreter", "tree") else vm.run)(tree, path, args)
+    except SyntaxError as caught:
+        return fill_file(describe("SyntaxError", str(caught), caught), path)
+    except RamenTypeError as caught:
+        return fill_file(describe("TypeError", str(caught), caught), path)
+    except RamenError as caught:
+        return fill_file(describe("RuntimeError", str(caught), caught), path)
+    except ExitProgram as caught:
+        return {"type": "Exit", "code": caught.code, "line": None, "column": None,
+                "message": "", "fix": "", "file": None, "trace": []}
     except RecursionError:
         return describe("RuntimeError", "the program is nested too deeply")
     except ValueError:  # Python refuses to convert numbers with 4300+ digits
         return describe("RuntimeError", "a number is too long")
     return None
+
+
+def fill_file(problem, path):
+    """Say which file the error is in (the main file if nothing else is known)."""
+    if not problem["file"]:
+        problem["file"] = os.path.abspath(path)
+    return problem
 
 
 def run_native(tree, code, command):
@@ -161,50 +210,114 @@ def run_native(tree, code, command):
     except native.NativeError as error:
         return describe("NativeError", str(error))
     except RamenError as error:
-        return describe("RuntimeError", str(error))
+        return describe("RuntimeError", str(error), error)
     return None
 
 
-def main():
+def print_problem(path, problem):
+    """Show an error: the call trail, then where it happened, then a fix."""
+    if problem.get("trace"):
+        print("Traceback (most recent call last):", file=sys.stderr)
+        for frame in problem["trace"]:
+            print(f'  File "{short(frame["file"])}", line {frame["line"]}, '
+                  f'in {frame["function"]}', file=sys.stderr)
+            text = source_line(frame["file"], frame["line"])
+            if text:
+                print(f"    {text.strip()}", file=sys.stderr)
+    print(f"{problem['type']}: {problem['message']}", file=sys.stderr)
+    if problem["line"]:
+        where = f"line {problem['line']}"
+        if problem["column"]:
+            where += f", column {problem['column']}"
+        file = problem.get("file") or path
+        inside = f" (in {problem['function']})" if problem["function"] != "<program>" else ""
+        print(f"  --> {short(file)}, {where}{inside}", file=sys.stderr)
+        shown = pointer(path, problem)
+        if shown:
+            print(shown, file=sys.stderr)
+    print(f"Fix: {problem['fix']}", file=sys.stderr)
+
+
+FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode")
+COMMANDS = ("run", "check", "bytecode", "llvm", "repl", "test", "fmt", "install")
+
+
+def split_flags(arguments):
+    """Take the flags out. After '--', everything belongs to the program."""
+    flags, rest = set(), []
+    for position, argument in enumerate(arguments):
+        if argument == "--":
+            rest.extend(arguments[position + 1:])
+            break
+        if argument in FLAGS:
+            flags.add(argument)
+        else:
+            rest.append(argument)
+    return flags, rest
+
+
+def main(argv=None):
     sys.setrecursionlimit(10000)
     # Print any language, even when output goes to a pipe or a file
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    arguments = sys.argv[1:]
-    if arguments == ["--version"]:
+    flags, arguments = split_flags(sys.argv[1:] if argv is None else argv)
+    if arguments in (["--version"], ["-V"]):
         print(f"RAMEN {VERSION}")
         return
-    as_json = "--json" in arguments
-    mode = "interpreter"
-    if "--vm" in arguments:
-        mode = "vm"
-    if "--native" in arguments:
-        mode = "native"
-    arguments = [a for a in arguments if a not in ("--json", "--vm", "--native")]
-
-    if arguments == ["repl"]:
-        repl.main()
+    if arguments in (["--help"], ["-h"], ["help"]):
+        print(__doc__)
         return
 
+    as_json = "--json" in flags
+    mode = "vm"
+    if "--tree" in flags:
+        mode = "tree"
+    if "--native" in flags:
+        mode = "native"
+
+    if not arguments or arguments == ["repl"]:
+        repl.main()
+        return
+    if arguments[0] == "test":
+        import runner
+        sys.exit(runner.main(arguments[1:]))
+    if arguments[0] == "fmt":
+        import formatter
+        sys.exit(formatter.main(arguments[1:]))
+    if arguments[0] == "install":
+        import packages
+        sys.exit(packages.main(arguments[1:]))
+
+    command = "run"  # 'ramen file.rmn' is the same as 'ramen run file.rmn'
+    if arguments[0] in COMMANDS:
+        command = arguments.pop(0)
+    program_args = arguments[1:]
+
     try:
-        if len(arguments) == 2 and arguments[0] in ("run", "check", "bytecode", "llvm"):
-            problem = run_file(arguments[1], arguments[0], mode)
+        if arguments and (command == "run" or len(arguments) == 1):
+            problem = run_file(arguments[0], command, mode, program_args,
+                               dump="--dump-bytecode" in flags)
         else:
             problem = describe("UsageError", "wrong command")
             problem["fix"] = f"Type: {USAGE}"
     except KeyboardInterrupt:
         sys.exit("Stopped.")
 
+    if problem and problem["type"] == "Exit":
+        sys.stdout.flush()
+        sys.exit(problem["code"])
+
     # 'check --json' always prints one report, for tools and AI assistants
-    if as_json and arguments[0:1] == ["check"] and len(arguments) == 2:
-        report = {"ok": problem is None, "file": arguments[1],
+    if as_json and command == "check" and len(arguments) == 1:
+        report = {"ok": problem is None, "file": arguments[0],
                   "errors": [] if problem is None else [problem]}
         sys.stdout.flush()
         print(json.dumps(report))
         sys.exit(0 if problem is None else 1)
 
     if problem is None:
-        if arguments[0] == "check":
+        if command == "check":
             print("OK")
         return
 
@@ -212,14 +325,7 @@ def main():
     if as_json:
         print(json.dumps(problem), file=sys.stderr)
     else:
-        where = f" on line {problem['line']}" if problem["line"] else ""
-        if problem["column"]:
-            where += f", column {problem['column']}"
-        print(f"{problem['type']}{where}: {problem['message']}", file=sys.stderr)
-        shown = pointer(arguments[1], problem) if len(arguments) == 2 else ""
-        if shown:
-            print(shown, file=sys.stderr)
-        print(f"Fix: {problem['fix']}", file=sys.stderr)
+        print_problem(arguments[0] if arguments else "", problem)
     sys.exit(1)
 
 

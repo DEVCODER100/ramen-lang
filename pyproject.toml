@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ramen-lang"
-version = "0.1.0"
+version = "0.2.0"
 description = "RAMEN: a small learning programming language"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,12 +20,19 @@ ramen = "ramen:main"
 py-modules = [
     "checker",
     "compiler",
+    "formatter",
     "interpreter",
     "lexer",
+    "methods",
     "native",
+    "packages",
     "parser",
+    "pyffi",
     "pymodules",
     "ramen",
     "repl",
+    "runner",
+    "stdlib",
+    "values",
     "vm",
 ]

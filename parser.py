@@ -1,42 +1,74 @@
 import sys
 
 from lexer import Position, lex
+from values import NONE
 
-TYPES = ("int", "str", "bool", "list")
-
-# Grammar (the rules of RAMEN so far):
-#   program    -> statement*
+# Grammar (the rules of RAMEN). A "block" is an indented list of statements.
 #   statement  -> "let" "mut"? NAME (":" TYPE)? "=" expression
-#               | NAME "=" expression
-#               | "print" "(" expression ")"
-#               | "if" expression ":" block ("else" ":" block)?
+#               | target ("=" | "+=" | "-=" | "*=" | "/=") expression
+#               | "print" "(" (expression ("," expression)*)? ")"
+#               | "if" expression ":" block ("elif" expression ":" block)* ("else" ":" block)?
 #               | "while" expression ":" block
-#               | "for" NAME "in" expression ":" block
-#               | "fn" NAME "(" (param ("," param)*)? ")" ("->" TYPE)? ":" block
-#   param      -> NAME (":" TYPE)?
-#   TYPE       -> "int" | "str" | "bool" | "list"
-#               | "return" expression              (only inside fn)
+#               | "for" NAME ("," NAME)? "in" expression ":" block
+#               | "fn" NAME "(" params ")" ("->" TYPE)? ":" block
+#               | "class" NAME ("(" NAME ")")? ":" (fn | let)+
+#               | "try" ":" block ("except" NAME? ":" block)? ("finally" ":" block)?
+#               | "raise" expression? | "assert" expression ("," expression)?
+#               | "match" expression ":" ("case" pattern ("if" expression)? ":" block)+
+#               | "return" expression? | "break" | "continue" | "pass"
+#               | "import" NAME | "import" "py" NAME | "from" NAME "import" NAME ("," NAME)*
+#               | "pyimport" NAME ("as" NAME)?
 #               | call
-#               | "import" "py"? NAME              (not inside a block)
-#   (a NAME that is used, not created, can also be  module.name)
-#   call       -> NAME "(" (expression ("," expression)*)? ")"
-#   block      -> INDENT statement+ DEDENT
-#   expression -> sum (COMPARE sum)?
-#   sum        -> term ("+" term)*
-#   term       -> factor ("*" factor)*
-#   factor     -> primary ("[" expression "]")*
-#   primary    -> NUMBER | STRING | NAME | call | "(" expression ")"
-#               | "[" (expression ("," expression)*)? "]"
+#   target     -> NAME | target "[" expression "]" | target "." NAME
+#   TYPE       -> NAME ("[" TYPE ("," TYPE)* "]")?
+#   expression -> or
+#   or         -> and ("or" and)*
+#   and        -> not ("and" not)*
+#   not        -> "not" not | comparison
+#   comparison -> sum ((== != < > <= >= in | not in) sum)?
+#   sum        -> term (("+" | "-") term)*
+#   term       -> unary (("*" | "/" | "//" | "%") unary)*
+#   unary      -> "-" unary | postfix
+#   postfix    -> primary ("[" index "]" | "." NAME ("(" args ")")?)*
+#   primary    -> NUMBER | STRING | FSTRING | True | False | None | NAME | call
+#               | "(" expression ")" | "[" (expression ("," expression)*)? "]"
+#               | "[" expression "for" NAME "in" or ("if" or)? "]"
+#               | "{" (expression ":" expression ("," ...)*)? "}"
+
+OPERATORS = {"PLUS": "+", "MINUS": "-", "STAR": "*", "SLASH": "/",
+             "DSLASH": "//", "PERCENT": "%"}
 
 
 class Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens, module_names=None):
         self.tokens = tokens
         self.pos = 0  # index of the next token to read
         self.depth = 0  # how many blocks we are inside
         self.in_function = False
+        self.in_class_body = False
+        self.loop_depth = 0
+        # Names that were imported. 'math.sqrt' is a module member only for these.
+        self.module_names = set() if module_names is None else module_names
+        self.find_imports()
 
     # ----- helpers -----
+
+    def find_imports(self):
+        """Look through all tokens for 'import x' and 'pyimport x as y'."""
+        tokens = self.tokens
+        for i, (kind, text, line) in enumerate(tokens):
+            ahead = tokens[i + 1:i + 4]
+            if kind == "IMPORT" and ahead:
+                if ahead[0][1] == "py" and len(ahead) > 1 and ahead[1][0] == "NAME" \
+                        and ahead[1][2] == line:
+                    self.module_names.add(ahead[1][1])
+                elif ahead[0][0] == "NAME":
+                    self.module_names.add(ahead[0][1])
+            elif kind == "PYIMPORT" and ahead and ahead[0][0] == "NAME":
+                if len(ahead) > 2 and ahead[1][0] == "AS":
+                    self.module_names.add(ahead[2][1])
+                else:
+                    self.module_names.add(ahead[0][1])
 
     def peek(self):
         """Look at the next token without using it up."""
@@ -46,6 +78,11 @@ class Parser:
         real = [t[2] for t in self.tokens if t[0] not in ("INDENT", "DEDENT")]
         last = real[-1] if real else Position(1, 1)
         return ("END", "end of file", Position(last, last.end))
+
+    def peek_kind(self, offset=1):
+        if self.pos + offset < len(self.tokens):
+            return self.tokens[self.pos + offset][0]
+        return "END"
 
     def advance(self):
         """Use up the next token and return it."""
@@ -61,6 +98,8 @@ class Parser:
 
     def error(self, what):
         kind, text, line = self.peek()
+        if kind == "FSTRING":
+            text = "f-string"
         # If something is missing at the end of a line, blame that line
         if self.pos > 0:
             previous = self.tokens[self.pos - 1][2]
@@ -75,11 +114,19 @@ class Parser:
         return self.expect("NAME", what)[1]
 
     def read_type(self):
-        kind, text, line = self.peek()
-        if kind == "NAME" and text not in TYPES:
-            raise SyntaxError(f"Line {line}: unknown type {text!r} "
-                              "(use int, str, bool or list)")
-        return self.expect("NAME", "a type")[1]
+        """A type such as int, list[int] or Point. Only the first word is kept."""
+        name = self.expect("NAME", "a type")[1]
+        if self.peek()[0] == "DOT":  # a type from a module: shapes.Point
+            self.advance()
+            name = self.expect("NAME", "a type name after the dot")[1]
+        if self.peek()[0] == "LBRACKET":
+            self.advance()
+            self.read_type()
+            while self.peek()[0] == "COMMA":
+                self.advance()
+                self.read_type()
+            self.expect("RBRACKET", "']'")
+        return name
 
     def optional_type(self, marker="COLON"):
         """Read ': int' (or '-> int') if it is there."""
@@ -91,13 +138,6 @@ class Parser:
     def parameter(self):
         name = self.new_name("a parameter name")
         return (name, self.optional_type())
-
-    def dotted(self, name):
-        """Read 'module.name' if a '.' follows."""
-        if self.peek()[0] != "DOT":
-            return name
-        self.advance()
-        return f"{name}.{self.expect('NAME', 'a name after the dot')[1]}"
 
     # ----- one function per grammar rule -----
 
@@ -126,24 +166,42 @@ class Parser:
         self.expect("DEDENT", "the end of the block")
         return (label, *statements)
 
+    def loop_block(self, label):
+        self.loop_depth += 1
+        try:
+            return self.block(label)
+        finally:
+            self.loop_depth -= 1
+
+    def if_statement(self):
+        """'if' or 'elif', its block, and whatever follows."""
+        self.advance()
+        condition = self.expression()
+        then_block = self.block("then")
+        kind = self.peek()[0]
+        if kind == "ELIF":  # elif is an 'else' that holds another 'if'
+            return ("if", condition, then_block, ("else", self.if_statement()))
+        if kind != "ELSE":
+            return ("if", condition, then_block)
+        self.advance()
+        return ("if", condition, then_block, self.block("else"))
+
     def statement(self):
         kind, text, line = self.peek()
 
-        if kind == "ELSE":
-            raise SyntaxError(f"Line {line}: 'else' has no matching 'if' "
+        if kind in ("ELSE", "ELIF"):
+            raise SyntaxError(f"Line {line}: {text!r} has no matching 'if' "
+                              "(check its indentation)")
+
+        if kind in ("EXCEPT", "FINALLY"):
+            raise SyntaxError(f"Line {line}: {text!r} has no matching 'try' "
                               "(check its indentation)")
 
         if kind == "INDENT":
             raise SyntaxError(f"Line {line}: unexpected indentation")
 
         if kind == "IF":
-            self.advance()
-            condition = self.expression()
-            then_block = self.block("then")
-            if self.peek()[0] != "ELSE":
-                return ("if", condition, then_block)
-            self.advance()
-            return ("if", condition, then_block, self.block("else"))
+            return self.if_statement()
 
         if kind == "IMPORT":
             if self.depth > 0:
@@ -157,21 +215,64 @@ class Parser:
             self.end_of_line()
             return (f"{label} {name}", line)
 
+        if kind == "FROM":
+            if self.depth > 0:
+                raise SyntaxError(f"Line {line}: 'from' cannot be inside a block")
+            self.advance()
+            name = self.new_name("a module name")
+            self.expect("IMPORT", "'import'")
+            names = [self.new_name("a name to import")]
+            while self.peek()[0] == "COMMA":
+                self.advance()
+                names.append(self.new_name("a name to import"))
+            self.end_of_line()
+            return (f"from {name}", line, tuple(names))
+
+        if kind == "PYIMPORT":
+            if self.depth > 0:
+                raise SyntaxError(f"Line {line}: 'pyimport' cannot be inside a block")
+            self.advance()
+            name = self.new_name("a Python module name")
+            alias = None
+            if self.peek()[0] == "AS":
+                self.advance()
+                alias = self.new_name("a name")
+            self.end_of_line()
+            return (f"pyimport {name}", line, alias)
+
         if kind == "FN":
             return self.function()
+
+        if kind == "CLASS":
+            return self.class_definition()
 
         if kind == "RETURN":
             if not self.in_function:
                 raise SyntaxError(f"Line {line}: 'return' only works inside a function")
             self.advance()
+            next_kind, _, next_line = self.peek()
+            if next_kind in ("END", "DEDENT") or next_line != line:
+                return ("return", ("noval",), line)  # a bare 'return'
             value = self.expression()
             self.end_of_line()
             return ("return", value, line)
 
+        if kind in ("BREAK", "CONTINUE"):
+            if self.loop_depth == 0:
+                raise SyntaxError(f"Line {line}: '{text}' only works inside a loop")
+            self.advance()
+            self.end_of_line()
+            return (text, line)
+
+        if kind == "PASS":
+            self.advance()
+            self.end_of_line()
+            return ("pass",)
+
         if kind == "WHILE":
             self.advance()
             condition = self.expression()
-            return ("while", condition, self.block("do"))
+            return ("while", condition, self.loop_block("do"))
 
         if kind == "LET":
             self.advance()
@@ -188,38 +289,84 @@ class Parser:
 
         if kind == "FOR":
             self.advance()
-            name = self.new_name("a variable name")
+            names = [self.new_name("a variable name")]
+            while self.peek()[0] == "COMMA":
+                self.advance()
+                names.append(self.new_name("a variable name"))
             self.expect("IN", "'in'")
             items = self.expression()
-            return (f"for {name}", items, self.block("do"), line)
+            return (f"for {','.join(names)}", items, self.loop_block("do"), line)
+
+        if kind == "TRY":
+            return self.try_statement()
+
+        if kind == "RAISE":
+            self.advance()
+            next_kind, _, next_line = self.peek()
+            if next_kind in ("END", "DEDENT") or next_line != line:
+                return ("raise", None, line)  # re-raise the error being handled
+            value = self.expression()
+            self.end_of_line()
+            return ("raise", value, line)
+
+        if kind == "ASSERT":
+            self.advance()
+            condition = self.expression()
+            message = None
+            if self.peek()[0] == "COMMA":
+                self.advance()
+                message = self.expression()
+            self.end_of_line()
+            return ("assert", condition, message, line)
+
+        if kind == "MATCH":
+            return self.match_statement()
 
         if kind == "NAME" and text == "print":
             self.advance()
             self.expect("LPAREN", "'('")
-            value = self.expression()
-            self.expect("RPAREN", "')'")
+            values = self.comma_list(self.expression)
             self.end_of_line()
-            return ("print", value)
+            if len(values) == 1:
+                return ("print", values[0])
+            return ("printn", line, *values)
 
-        if kind == "NAME":  # x = ...   or   greet(...)
+        # An assignment or a call:  x = ...   items[0] = ...   p.x = ...   greet(...)
+        target = self.expression()
+        label = target[0]
+        kind2, text2, line2 = self.peek()
+        if kind2 in ("EQUALS", "AUGMENT"):
             self.advance()
-            text = self.dotted(text)
-            if self.peek()[0] == "LPAREN":
-                call = self.call(text, line)
-                self.end_of_line()
-                return ("do call", call)
-            self.expect("EQUALS", "'=' or '('")
-            if "." in text:
-                raise SyntaxError(f"Line {line}: imported values are read-only")
             value = self.expression()
             self.end_of_line()
-            return (f"set {text}", value, line)
+            if kind2 == "AUGMENT":
+                value = (text2, target, value, line2)
+            return self.assignment(target, value, line2, line)
+        if label.startswith("call "):
+            self.end_of_line()
+            return ("do call", target)
+        if label == "mcall":
+            self.end_of_line()
+            return ("do expr", target)
+        self.error("'=' or '('")
 
-        self.error("a statement")
+    def assignment(self, target, value, line, start):
+        label = target[0]
+        if label.startswith("name "):
+            name = label.split()[1]
+            if "." in name:
+                raise SyntaxError(f"Line {start}: imported values are read-only")
+            return (f"set {name}", value, target[1])
+        if label == "index":
+            return ("set_item", target[1], target[2], value, target[3])
+        if label == "attr":
+            return ("set_attr", target[1], target[2], value, target[3])
+        raise SyntaxError(f"Line {start}: you can only assign to a name, "
+                          "an item or a field")
 
     def function(self):
         line = self.advance()[2]  # use up 'fn'
-        if self.depth > 0:
+        if self.depth > 0 and not self.in_class_body:
             raise SyntaxError(f"Line {line}: functions cannot be inside a block")
         name = self.new_name("a function name")
         self.expect("LPAREN", "'('")
@@ -227,20 +374,153 @@ class Parser:
         if len({p[0] for p in parameters}) != len(parameters):
             raise SyntaxError(f"Line {line}: two parameters have the same name")
         return_type = self.optional_type("ARROW")
-        self.in_function = True
-        body = self.block("body")
-        self.in_function = False
+        saved = (self.in_function, self.in_class_body, self.loop_depth)
+        self.in_function, self.in_class_body, self.loop_depth = True, False, 0
+        try:
+            body = self.block("body")
+        finally:
+            self.in_function, self.in_class_body, self.loop_depth = saved
         params = ("params", *parameters)  # each one is (name, type)
         return (f"fn {name}", params, body, line, return_type)
 
-    def comma_list(self, read_item, end="RPAREN", symbol="')'"):
-        """Read 'item, item, ...' up to and including the closing bracket."""
-        items = []
-        if self.peek()[0] != end:
-            items.append(read_item())
-            while self.peek()[0] == "COMMA":
+    def class_definition(self):
+        line = self.advance()[2]  # use up 'class'
+        if self.depth > 0:
+            raise SyntaxError(f"Line {line}: classes cannot be inside a block")
+        name = self.new_name("a class name")
+        base = None
+        if self.peek()[0] == "LPAREN":
+            self.advance()
+            base = self.expect("NAME", "the name of the parent class")[1]
+            if self.peek()[0] == "DOT":
                 self.advance()
-                items.append(read_item())
+                base += "." + self.expect("NAME", "a name after the dot")[1]
+            self.expect("RPAREN", "')'")
+        self.expect("COLON", "':'")
+        self.end_of_line()
+        self.expect("INDENT", "an indented block")
+        members = []
+        self.depth += 1
+        self.in_class_body = True
+        while self.peek()[0] not in ("DEDENT", "END"):
+            kind, text, member_line = self.peek()
+            if kind == "FN":
+                members.append(self.function())
+            elif kind == "LET":  # a field with a starting value
+                self.advance()
+                field = self.new_name("a field name")
+                declared = self.optional_type()
+                self.expect("EQUALS", "'='")
+                value = self.expression()
+                self.end_of_line()
+                members.append((f"field {field}", value, member_line, declared))
+            elif kind == "PASS":
+                self.advance()
+            else:
+                self.error("'fn' or 'let' inside a class")
+        self.in_class_body = False
+        self.depth -= 1
+        self.expect("DEDENT", "the end of the class")
+        return (f"class {name}", base, line, ("members", *members))
+
+    def try_statement(self):
+        line = self.advance()[2]  # use up 'try'
+        body = self.block("try")
+        handler = None
+        final = None
+        if self.peek()[0] == "EXCEPT":
+            self.advance()
+            name = None
+            if self.peek()[0] == "NAME":
+                name = self.advance()[1]
+            handler = (name, self.block("except"))
+        if self.peek()[0] == "FINALLY":
+            self.advance()
+            final = self.block("finally")
+        if handler is None and final is None:
+            self.error("'except' or 'finally'")
+        return ("try", body, handler, final, line)
+
+    # ----- match and patterns -----
+
+    def match_statement(self):
+        line = self.advance()[2]  # use up 'match'
+        subject = self.expression()
+        self.expect("COLON", "':'")
+        self.end_of_line()
+        self.expect("INDENT", "an indented block")
+        cases = []
+        self.depth += 1
+        while self.peek()[0] not in ("DEDENT", "END"):
+            if self.peek()[0] != "CASE":
+                self.error("'case'")
+            self.advance()
+            pattern = self.pattern()
+            guard = None
+            if self.peek()[0] == "IF":
+                self.advance()
+                guard = self.expression()
+            cases.append(("case", pattern, guard, self.block("then")))
+        self.depth -= 1
+        self.expect("DEDENT", "the end of the match")
+        if not cases:
+            raise SyntaxError(f"Line {line}: 'match' needs at least one 'case'")
+        return ("match", subject, ("cases", *cases), line)
+
+    def pattern(self):
+        first = self.simple_pattern()
+        if self.peek()[0] != "PIPE":
+            return first
+        options = [first]
+        while self.peek()[0] == "PIPE":
+            self.advance()
+            options.append(self.simple_pattern())
+        return ("p_or", *options)
+
+    def simple_pattern(self):
+        kind, text, line = self.peek()
+        if kind == "NUMBER" or kind == "MINUS":
+            sign = 1
+            if kind == "MINUS":
+                self.advance()
+                sign = -1
+                text = self.expect("NUMBER", "a number")[1]
+            else:
+                self.advance()
+            return ("p_lit", sign * (float(text) if "." in text else int(text)), line)
+        if kind == "STRING":
+            self.advance()
+            return ("p_lit", text, line)
+        if kind in ("TRUE", "FALSE"):
+            self.advance()
+            return ("p_lit", kind == "TRUE", line)
+        if kind == "NONE":
+            self.advance()
+            return ("p_lit", NONE, line)
+        if kind == "LBRACKET":
+            self.advance()
+            items = self.comma_list(self.pattern, "RBRACKET", "']'")
+            return ("p_list", *items)
+        if kind == "NAME":
+            self.advance()
+            if self.peek()[0] == "LPAREN" and self.peek()[2] == line:
+                self.advance()
+                items = self.comma_list(self.pattern)
+                return ("p_ctor", text, line, *items)
+            if text == "_":
+                return ("p_wild",)
+            return ("p_name", text)
+        self.error("a pattern")
+
+    def comma_list(self, read_item, end="RPAREN", symbol="')'"):
+        """Read 'item, item, ...' up to and including the closing bracket.
+        A comma after the last item is allowed."""
+        items = []
+        while self.peek()[0] != end:
+            items.append(read_item())
+            if self.peek()[0] != "COMMA":
+                break
+            self.advance()
         self.expect(end, symbol)
         return items
 
@@ -249,57 +529,146 @@ class Parser:
         arguments = self.comma_list(self.expression)
         return (f"call {name}", line, *arguments)
 
+    # ----- expressions, from the loosest operator to the tightest -----
+
     def expression(self):
+        return self.or_expression()
+
+    def or_expression(self):
+        left = self.and_expression()
+        while self.peek()[0] == "OR":
+            line = self.advance()[2]
+            left = ("or", left, self.and_expression(), line)
+        return left
+
+    def and_expression(self):
+        left = self.not_expression()
+        while self.peek()[0] == "AND":
+            line = self.advance()[2]
+            left = ("and", left, self.not_expression(), line)
+        return left
+
+    def not_expression(self):
+        if self.peek()[0] == "NOT":
+            line = self.advance()[2]
+            return ("not", self.not_expression(), line)
+        return self.comparison()
+
+    def comparison(self):
         left = self.sum()
-        if self.peek()[0] == "COMPARE":
+        kind = self.peek()[0]
+        if kind == "COMPARE":
             _, operator, line = self.advance()
-            left = (operator, left, self.sum(), line)
+            return (operator, left, self.sum(), line)
+        if kind == "IN":
+            line = self.advance()[2]
+            return ("in", left, self.sum(), line)
+        if kind == "NOT" and self.peek_kind() == "IN":
+            line = self.advance()[2]
+            self.advance()
+            return ("not in", left, self.sum(), line)
         return left
 
     def sum(self):
         left = self.term()
-        while self.peek()[0] == "PLUS":
-            line = self.advance()[2]
-            left = ("+", left, self.term(), line)
+        while self.peek()[0] in ("PLUS", "MINUS"):
+            _, operator, line = self.advance()
+            left = (operator, left, self.term(), line)
         return left
 
     def term(self):
-        left = self.factor()
-        while self.peek()[0] == "STAR":
-            line = self.advance()[2]
-            left = ("*", left, self.factor(), line)
+        left = self.unary()
+        while self.peek()[0] in ("STAR", "SLASH", "DSLASH", "PERCENT"):
+            _, operator, line = self.advance()
+            left = (operator, left, self.unary(), line)
         return left
 
-    def factor(self):
-        value = self.primary()
-        # Indexing: items[0]. The '[' must be on the same line.
-        while (self.peek()[0] == "LBRACKET"
-               and self.peek()[2] == self.tokens[self.pos - 1][2]):
+    def unary(self):
+        if self.peek()[0] == "MINUS":
             line = self.advance()[2]
-            index = self.expression()
+            operand = self.unary()
+            kind = operand[0].split()[0]
+            if kind in ("number", "float") and " " in operand[0]:
+                return (f"{kind} -{operand[0].split()[1]}",)  # -5 is just a number
+            return ("neg", operand, line)
+        return self.postfix()
+
+    def postfix(self):
+        value = self.primary()
+        while True:
+            kind, text, line = self.peek()
+            same_line = line == self.tokens[self.pos - 1][2]
+            if kind == "LBRACKET" and same_line:  # items[0] or items[1:3]
+                self.advance()
+                value = self.index_or_slice(value, line)
+            elif kind == "DOT":
+                self.advance()
+                name = self.expect("NAME", "a name after the dot")[1]
+                if self.peek()[0] == "LPAREN" and self.peek()[2] == self.tokens[self.pos - 1][2]:
+                    self.advance()
+                    arguments = self.comma_list(self.expression)
+                    value = ("mcall", value, name, line, *arguments)
+                else:
+                    value = ("attr", value, name, line)
+            else:
+                return value
+
+    def index_or_slice(self, target, line):
+        start = None
+        if self.peek()[0] != "COLON":
+            start = self.expression()
+        if self.peek()[0] != "COLON":
             self.expect("RBRACKET", "']'")
-            value = ("index", value, index, line)
-        return value
+            return ("index", target, start, line)
+        self.advance()  # the first ':'
+        stop = step = None
+        if self.peek()[0] not in ("COLON", "RBRACKET"):
+            stop = self.expression()
+        if self.peek()[0] == "COLON":
+            self.advance()
+            if self.peek()[0] != "RBRACKET":
+                step = self.expression()
+        self.expect("RBRACKET", "']'")
+        return ("slice", target, start, stop, step, line)
 
     def primary(self):
         kind, text, line = self.peek()
 
         if kind == "NUMBER":
             self.advance()
-            return (f"number {text}",)
+            return (f"float {text}",) if "." in text else (f"number {text}",)
 
         if kind == "STRING":
             self.advance()
             return (f"string {text!r}", text)
 
+        if kind == "FSTRING":
+            self.advance()
+            return self.fstring(text, line)
+
+        if kind in ("TRUE", "FALSE"):
+            self.advance()
+            return ("const", kind == "TRUE")
+
+        if kind == "NONE":
+            self.advance()
+            return ("const", NONE)
+
         if kind == "LBRACKET":
             self.advance()
-            items = self.comma_list(self.expression, "RBRACKET", "']'")
-            return ("list", *items)
+            return self.list_literal(line)
+
+        if kind == "LBRACE":
+            self.advance()
+            pairs = self.comma_list(self.dict_pair, "RBRACE", "'}'")
+            return ("dict", line, *pairs)
 
         if kind == "NAME" and text != "print":
             self.advance()
-            text = self.dotted(text)
+            if text in self.module_names and self.peek()[0] == "DOT" \
+                    and self.peek_kind() == "NAME":
+                self.advance()  # math.sqrt: a member of an imported module
+                text = f"{text}.{self.advance()[1]}"
             if self.peek()[0] == "LPAREN":
                 return self.call(text, line)
             return (f"name {text}", line)  # keep the line for errors
@@ -312,6 +681,78 @@ class Parser:
 
         self.error("a value")
 
+    def dict_pair(self):
+        key = self.expression()
+        self.expect("COLON", "':'")
+        return ("pair", key, self.expression())
+
+    def list_literal(self, line):
+        if self.peek()[0] == "RBRACKET":
+            self.advance()
+            return ("list",)
+        first = self.expression()
+        if self.peek()[0] == "FOR":  # [x * 2 for x in numbers if x > 0]
+            self.advance()
+            name = self.new_name("a variable name")
+            self.expect("IN", "'in'")
+            items = self.or_expression()
+            condition = None
+            if self.peek()[0] == "IF":
+                self.advance()
+                condition = self.or_expression()
+            self.expect("RBRACKET", "']'")
+            return ("listcomp", first, name, items, condition, line)
+        items = [first]
+        while self.peek()[0] == "COMMA":
+            self.advance()
+            if self.peek()[0] == "RBRACKET":
+                break
+            items.append(self.expression())
+        self.expect("RBRACKET", "']'")
+        return ("list", *items)
+
+    def fstring(self, pieces, line):
+        """f"Hello {name}" becomes ("fstr", line, part, part, ...)."""
+        parts = []
+        for piece in pieces:
+            if piece[0] == "text":
+                parts.append((f"string {piece[1]!r}", piece[1]))
+                continue
+            source, column = piece[1], piece[2]
+            spec = None
+            split = find_format_spec(source)
+            if split is not None:
+                source, spec = source[:split], piece[1][split + 1:]
+            if not source.strip():
+                raise SyntaxError(f"Line {Position(line, column)}: "
+                                  "empty {} in an f-string")
+            tokens = lex(source, line_offset=int(line) - 1, column_offset=column - 1)
+            inner = Parser(tokens, self.module_names)
+            value = inner.expression()
+            if inner.peek()[0] != "END":
+                inner.error("the end of the f-string part")
+            parts.append(("fmt", value, spec, line) if spec is not None else value)
+        return ("fstr", line, *parts)
+
+
+def find_format_spec(source):
+    """Where does ':spec' start in 'value:.2f'? None if there is none."""
+    depth = 0
+    quote = None
+    for i, char in enumerate(source):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == ":" and depth == 0:
+            return i
+    return None
+
 
 def parse(tokens):
     return Parser(tokens).program()
@@ -321,9 +762,9 @@ def print_tree(node, depth=0):
     """A node is a tuple: (label, child, child, ...).
     Some nodes also hold a line number, which is not printed."""
     label, *children = node
-    print("  " * depth + label)
+    print("  " * depth + str(label))
     for child in children:
-        if isinstance(child, tuple):  # skip line numbers
+        if isinstance(child, tuple) and child and isinstance(child[0], str):
             print_tree(child, depth + 1)
 
 
