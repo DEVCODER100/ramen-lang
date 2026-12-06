@@ -273,6 +273,45 @@ class FeatureTests(ProgramHelpers):
         self.native_refuses("let mut i = 0\nwhile i < 5:\n    i = i + 1\n    break", 4, "break")
         self.native_refuses("let mut i = 0\nwhile i < 5:\n    continue", 3, "continue")
 
+    # ----- B1. changing one list item: items[0] = 5 -----
+
+    def test_change_one_item(self):
+        self.prints("let mut a = [1, 2, 3]\na[0] = 5\na[-1] = 9\nprint(a)\n"
+                    "a[1] = a[0] + a[2]\nprint(a)", "[5, 2, 9]", "[5, 14, 9]")
+
+    def test_change_item_in_a_loop_and_in_a_function(self):
+        self.prints("fn double_all(items: list):\n    for i in range(len(items)):\n"
+                    "        items[i] = items[i] * 2\n"
+                    "let mut a = [1, 2, 3]\ndouble_all(a)\nprint(a)", "[2, 4, 6]")
+
+    def test_item_can_change_to_another_type(self):
+        self.prints('let mut a = [1, 2]\na[0] = "x"\nprint(a)', "['x', 2]")
+
+    def test_change_item_of_a_nested_list(self):
+        self.prints("let mut grid = [[1, 2], [3, 4]]\ngrid[1][0] = 9\nprint(grid)",
+                    "[[1, 2], [9, 4]]")
+
+    def test_change_item_needs_let_mut(self):
+        self.fails_at("let a = [1, 2]\na[0] = 5", "RuntimeError", 2, 2, "cannot change 'a'")
+
+    def test_change_item_out_of_range(self):
+        self.fails_at("let mut a = [1, 2]\na[2] = 5", "RuntimeError", 2, 2,
+                      "index 2 is out of range (length is 2)")
+        self.fails_at("let mut a = [1, 2]\na[-3] = 5", "RuntimeError", 2, 2, "out of range")
+        self.fails_at("let mut a = []\na[0] = 1", "RuntimeError", 2, 2, "out of range")
+
+    def test_change_item_type_errors_are_found_before_running(self):
+        self.fails_at('let mut a = [1]\nprint(7)\na["x"] = 5', "TypeError", 3, 2,
+                      "index must be an int, not str")
+        self.fails_at('let mut s = "abc"\ns[0] = "x"', "TypeError", 2, 2,
+                      "cannot change an item of type str")
+        self.fails_at("let mut n = 5\nn[0] = 1", "TypeError", 2, 2, "type int")
+        _, problem = self.run_both(self.write("main.rmn", 'let mut a = [1]\nprint(7)\na["x"] = 5'))
+        self.assertEqual(problem["type"], "TypeError")  # nothing was printed first
+
+    def test_change_item_native_refused(self):
+        self.native_refuses("let mut a = [1]\na[0] = 2", 1, "lists")
+
     def test_division_native_refused(self):
         for operator, words in (("/", "division"), ("//", "division"),
                                 ("%", "the % operator")):

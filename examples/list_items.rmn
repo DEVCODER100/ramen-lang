@@ -1,0 +1,18 @@
+# Change one item of a list. The list must be 'let mut'.
+let mut scores = [10, 20, 30]
+scores[0] = 11
+scores[-1] = scores[1] + 5
+print(scores)
+
+# Change every item with a loop
+for i in range(len(scores)):
+    scores[i] = scores[i] * 2
+print(scores)
+
+# A function can change the list it is given
+fn reset(items: list):
+    for i in range(len(items)):
+        items[i] = 0
+
+reset(scores)
+print(scores)
