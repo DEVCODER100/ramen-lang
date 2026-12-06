@@ -35,6 +35,11 @@ class ClassInfo:
         self.methods = {}  # name -> (parameters without self, return type)
 
 
+def head(name):
+    """list[int] -> list. (Only the first word is understood for now.)"""
+    return name.split("[")[0] if name else name
+
+
 def fail(line, message):
     raise RamenTypeError(f"Line {line}: {message}")
 
@@ -541,7 +546,7 @@ def check_statement(statement, env, signatures, return_type):
             if not compatible(wanted, got, signatures):
                 fail(line, f"{name!r} is {wanted}, so it cannot be given {got}")
         else:
-            wanted = children[2]  # the written type, or None
+            wanted = head(children[2])  # the written type, or None
             check_type_name(wanted, line, signatures)
             if not compatible(wanted, got, signatures):
                 fail(line, f"{name!r} is declared {wanted}, but the value is {got}")
@@ -556,7 +561,8 @@ def check_class(name, children, env, signatures):
         if member[0].startswith("fn "):
             method = member[0].split()[1]
             params, body, fn_line, wanted = member[1:]
-            parameters = [(p[0], p[1]) for p in params[1:]]
+            wanted = head(wanted)
+            parameters = [(p[0], head(p[1])) for p in params[1:]]
             if not parameters or parameters[0][0] != "self":
                 fail(fn_line, f"method {method!r} of {name!r} must start with 'self'")
             for _, written in parameters:
@@ -571,6 +577,7 @@ def check_class(name, children, env, signatures):
                               "but can end without 'return'")
         else:
             node, field_line, declared = member[1:]
+            declared = head(declared)
             check_type_name(declared, field_line, signatures)
             got = type_of(node, env, signatures)
             if not compatible(declared, got, signatures):
@@ -609,18 +616,18 @@ def collect(tree, signatures):
             signatures["\0imports"] = True
         if label.startswith("fn "):
             name = label.split()[1]
-            parameters = [(p[0], p[1]) for p in statement[1][1:]]
-            signatures[name] = (parameters, statement[4])
+            parameters = [(p[0], head(p[1])) for p in statement[1][1:]]
+            signatures[name] = (parameters, head(statement[4]))
         elif label.startswith("class "):
             name = label.split()[1]
             info = ClassInfo(name, statement[1].split(".")[-1] if statement[1] else None)
             for member in statement[3][1:]:
                 if member[0].startswith("fn "):
-                    params = [(p[0], p[1]) for p in member[1][1:]][1:]  # without self
-                    info.methods[member[0].split()[1]] = (params, member[4])
+                    params = [(p[0], head(p[1])) for p in member[1][1:]][1:]  # without self
+                    info.methods[member[0].split()[1]] = (params, head(member[4]))
                 else:
                     if member[3]:
-                        info.fields[member[0].split()[1]] = member[3]
+                        info.fields[member[0].split()[1]] = head(member[3])
             signatures[name] = info
 
 
