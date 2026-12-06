@@ -1,0 +1,33 @@
+# 'let' freezes the VALUE: nothing can change it, not even a function.
+fn add_nine(xs):
+    xs.append(9)
+
+let scores = [1, 2, 3]
+try:
+    add_nine(scores)
+except e:
+    print("refused:", e.message)
+
+# Make a changeable copy with .copy(), or use let mut.
+let mut mine = scores.copy()
+add_nine(mine)
+print(mine, scores)
+
+# Freezing is deep: the list inside is frozen too.
+let grid = [[1], [2]]
+try:
+    grid[0].append(5)
+except e:
+    print("refused:", e.message)
+
+# 'let' takes its own copy of a changeable list.
+let mut base = [1]
+let snapshot = base
+base.append(2)
+print(base, snapshot)
+
+# 'let mut' cannot start from a frozen value.
+try:
+    let mut oops = scores
+except e:
+    print("refused:", e.message)

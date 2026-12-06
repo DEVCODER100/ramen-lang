@@ -1,0 +1,5 @@
+refused: cannot change 'xs': the value is frozen (it was made with 'let'; change a .copy() or use 'let mut')
+[1, 2, 3, 9] [1, 2, 3]
+refused: cannot change 'grid': the value is frozen (it was made with 'let'; change a .copy() or use 'let mut')
+[1, 2] [1]
+refused: cannot make 'oops' with 'let mut': the value is frozen (use .copy() to get a changeable copy)
