@@ -203,6 +203,10 @@ Inside an annotated function:
 - A call from loose code into an annotated function checks the arguments, **inside the lists
   and dicts too**, so a wrong value cannot sneak into strict code.
 
+A class method is annotated the same way (`fn bump(self, by: int) -> int`). Write
+`fn init(self, xs: list[int]) -> None` if you want the list a caller passes to be checked
+inside; the type of a field comes from what `init` assigns to it.
+
 The errors say what to write. `ramen check file.rmn --json` lists them. See
 `examples/strict.rmn` for a small program that uses all of this.
 

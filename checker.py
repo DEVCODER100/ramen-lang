@@ -183,6 +183,7 @@ def check_type_name(name, line, signatures):
 
 ENFORCE = True  # the strict rules for annotated code (tests switch it off to look at inference)
 CURRENT = [None]  # the statement being checked, for its line number
+PYTHON = set()  # names made by pyimport / import py in the file being checked
 IN_FUNCTION = False  # True inside any function or method
 STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
@@ -195,9 +196,9 @@ TYPED = None  # a TypedTree while a caller wants the types recorded (see typedtr
 def type_of(node, env, signatures):
     """Work out the type of an expression without running it. When a TypedTree is being
     filled, the answer is also recorded (only inside annotated functions)."""
-    if STRICT and node[0].startswith(("name ", "call ")) and signatures.get("\0python"):
+    if STRICT and PYTHON and node[0].startswith(("name ", "call ")):
         root = node[0].split()[1].split(".")[0]
-        if root in signatures["\0python"]:
+        if root in PYTHON:
             fail(position(node) or position(CURRENT[0]),
                  f"`{root}` comes from pyimport (Python), so it cannot be used in annotated "
                  "code; put this code in a function without a '->' return type")
@@ -207,7 +208,7 @@ def type_of(node, env, signatures):
         line, name = (node[3], node[2]) if label == "mcall" else (node[1], label.split()[1])
         fail(line, f"{name!r} returns nothing (it is declared '-> None'), so its "
                    "result cannot be used as a value")
-    if STRICT and ENFORCE and id(node) not in NOTHING_OK and unknown(result)             and not exempt(node):
+    if STRICT and ENFORCE and unknown(result) and id(node) not in NOTHING_OK             and not exempt(node):
         fail(position(node) or position(CURRENT[0]), unknown_message(node, result, signatures))
     if TYPED is not None:
         TYPED.record(node, result)
@@ -237,6 +238,7 @@ def need_bool(kind, node, what):
                              "write a comparison, such as `x != 0` or `len(xs) > 0`")
 
 
+@lru_cache(maxsize=None)
 def unknown(kind):
     """Is this type unknown, or a container whose contents are unknown (list, dict[str, any])?"""
     if kind is None or kind == "any":
@@ -1148,9 +1150,7 @@ def python_names(block, found):
 def collect(tree, signatures):
     """Gather the types of every function and class first, so that calls can
     be checked anywhere in the file."""
-    names = python_names(tree[1:], set())
-    if names:
-        signatures["\0python"] = names
+    signatures.setdefault("\0python", set()).update(python_names(tree[1:], set()))
     for statement in tree[1:]:
         label = statement[0]
         if label.startswith(("use ", "from ", "pyimport ")):
@@ -1193,13 +1193,14 @@ def check_all(tree, typed=None):
 def check(tree, env=None, signatures=None, typed=None):
     """Check a program. The REPL passes in what it already knows. Pass a TypedTree as
     'typed' to have the types of annotated functions recorded into it."""
-    global TYPED
+    global TYPED, PYTHON
     env = {} if env is None else env
     signatures = {} if signatures is None else signatures
     saved, TYPED = TYPED, typed
     NOTHING_OK.clear()
     try:
         collect(tree, signatures)
+        PYTHON = signatures["\0python"]
         infer_fields(tree, env, signatures)
         check_block(tree, env, signatures, None)
     finally:
