@@ -419,7 +419,7 @@ def find_type(node, env, signatures):
 def check_method_call(node, env, signatures, as_value=True):
     _, target_node, name, line, *argument_nodes = node
     class_name = target_node[0].split()[1] if target_node[0].startswith("name ") else None
-    if isinstance(signatures.get(class_name), ClassInfo) and class_name not in env:
+    if STRICT and isinstance(signatures.get(class_name), ClassInfo) and class_name not in env:
         return check_parent_call(class_name, name, line, argument_nodes, env, signatures)
     target = type_of(target_node, env, signatures)
     kind = head(target)

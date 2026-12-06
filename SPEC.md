@@ -177,6 +177,15 @@ Output:
   `list[...]`; the value `None` and `Option`'s `None` are unchanged.
 - A function is **annotated** only when every parameter has a type **and** it has an explicit
   `->` return type. `fn main() -> None:` is annotated; `fn main():` stays loose.
+- **`init` is always `-> None`.** A method called `init` inside a class returns nothing, so
+  the `->` may be left out (writing `-> None` is allowed). It counts as annotated when every
+  parameter after `self` has a type, **including an `init` with no parameters but `self`**, so
+  a loose caller's arguments are checked at the border (section 14, rule 5) and its body is
+  strict. A value returned from `init` is a type error, in loose and annotated code alike.
+- **Return rules.** A function with a `->` type other than `None` must end in a `return` on
+  every path (`promises to return ...`; this applies to loose functions that write a `->`
+  type too). In an **annotated** function a bare `return` is a type error
+  (`this function returns int, so return needs a value`); loose code is not checked here.
 
 ### Typed containers (types with type arguments)
 
@@ -498,7 +507,7 @@ version; until then these are the rules.
 
 A function is **annotated** when every parameter has a written type **and** it has a written
 `->` return type (`-> None` for a function that returns nothing; a method does not need a type
-for `self`). Everything else is **loose** and behaves exactly as in the sections above. A
+for `self`, and `init` is always `-> None`). Everything else is **loose** and behaves exactly as in the sections above. A
 `.rmn` file can mix both. `check`, `run` and `types` apply the strict rules to annotated
 functions only; the errors are ordinary `TypeError`s with a line, a column and a fix.
 
