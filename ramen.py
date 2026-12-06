@@ -3,6 +3,7 @@
     ramen                       open the interactive prompt (REPL)
     ramen run file.rmn [args]   run a program (bytecode VM; --tree = tree walker)
     ramen check file.rmn        find syntax and type errors without running
+    ramen types file.rmn        show the type the checker found for every expression
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
@@ -25,11 +26,12 @@ from interpreter import RamenError, run
 from lexer import MAX_ERRORS, lex, lex_all
 from parser import parse, parse_all
 from stdlib import ExitProgram
+from typedtree import TypedTree
 
 VERSION = "0.2.1"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
-         "ramen repl|test|fmt|install")
+         "ramen repl|test|fmt|install|types")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
@@ -203,6 +205,64 @@ def check_file(path):
             for error in errors[:MAX_ERRORS]]
 
 
+def shown_type(kind):
+    """A type for people: ? when the checker could not tell."""
+    return "?" if kind is None else kind
+
+
+def types_file(path):
+    """Check one file and give back (report, problems). The report lists every annotated
+    function with the type of each of its variables and expressions; it is None when the
+    file has problems (the same ones 'check' finds)."""
+    problems = check_file(path)
+    if problems:
+        return None, problems
+    with open(path, encoding="utf-8-sig") as file:
+        tree = parse(lex(file.read()))
+    typed = TypedTree()
+    check(tree, typed=typed)
+    functions = []
+    for function in typed.functions:
+        functions.append({
+            "function": function.name, "line": function.line,
+            "parameters": [{"name": name, "type": kind}
+                           for name, kind in function.parameters],
+            "return_type": function.return_type,
+            "variables": [{"name": name, "line": line, "type": kind, "kind": how}
+                          for name, line, kind, how in function.variables],
+            "expressions": [{"line": line, "text": text, "type": kind}
+                            for line, text, kind, _ in typed.entries(function)]})
+    return {"ok": True, "file": path, "functions": functions}, []
+
+
+def print_types(report):
+    """The report as text: each annotated function, then its source lines with the
+    types found on each line."""
+    try:
+        with open(report["file"], encoding="utf-8-sig") as file:
+            lines = file.read().splitlines()
+    except OSError:
+        lines = []
+    if not report["functions"]:
+        print("no annotated functions (every parameter and the return need a type)")
+    for function in report["functions"]:
+        parameters = ", ".join(f"{p['name']}: {p['type']}" for p in function["parameters"])
+        print(f"fn {function['function']}({parameters}) -> {function['return_type']}"
+              f"   (line {function['line']})")
+        print("  variables:")
+        for variable in function["variables"]:
+            print(f"    {variable['name']} : {shown_type(variable['type'])}"
+                  f"   ({variable['kind']}, line {variable['line']})")
+        previous = None
+        for expression in function["expressions"]:
+            if expression["line"] != previous:
+                previous = expression["line"]
+                text = lines[previous - 1].strip() if 0 < previous <= len(lines) else ""
+                print(f"  line {previous}:  {text}")
+            print(f"    {expression['text']} : {shown_type(expression['type'])}")
+        print()
+
+
 def fill_file(problem, path):
     """Say which file the error is in (the main file if nothing else is known)."""
     if not problem["file"]:
@@ -256,7 +316,7 @@ def print_problem(path, problem):
 
 
 FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode")
-COMMANDS = ("run", "check", "bytecode", "llvm", "repl", "test", "fmt", "install")
+COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install")
 
 
 def split_flags(arguments):
@@ -340,6 +400,19 @@ def main(argv=None):
                 print_problem(arguments[0], problem)
             if len(problems) > 1:
                 print(f"{len(problems)} problems found", file=sys.stderr)
+        sys.exit(1 if problems else 0)
+
+    if command == "types" and len(arguments) == 1:
+        report, problems = types_file(arguments[0])
+        sys.stdout.flush()
+        if as_json:
+            print(json.dumps(report if report else
+                             {"ok": False, "file": arguments[0], "errors": problems}))
+        elif problems:
+            for problem in problems:
+                print_problem(arguments[0], problem)
+        else:
+            print_types(report)
         sys.exit(1 if problems else 0)
 
     tracker = None

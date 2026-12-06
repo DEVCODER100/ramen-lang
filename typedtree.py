@@ -29,7 +29,7 @@ class FunctionTypes:
 
     def __init__(self, name, line, parameters, return_type, body, owner=None):
         self.name = name  # for a method: "Class.method"
-        self.line = line
+        self.line = int(line)  # the parser's lines also remember a column; keep the number
         self.parameters = parameters  # [(name, type)]
         self.return_type = return_type
         self.body = body  # the ("body", ...) node, to walk in order
@@ -57,7 +57,7 @@ class TypedTree:
         self.functions.append(function)
         self.current = function
         for parameter, written in parameters:
-            function.variables.append((parameter, line, written, "param"))
+            function.variables.append((parameter, int(line), written, "param"))
         return before
 
     def end_function(self, before):
@@ -81,7 +81,7 @@ class TypedTree:
 
     def variable(self, name, line, kind, how):
         if self.current is not None:
-            self.current.variables.append((name, line, kind, how))
+            self.current.variables.append((name, int(line), kind, how))
 
     # ----- what a reader (ramen types, the compiler) calls -----
 
@@ -128,7 +128,7 @@ def own_line(node):
     line = None
     for child in node[1:]:
         if isinstance(child, int) and not isinstance(child, bool):
-            line = child
+            line = int(child)
     return line
 
 

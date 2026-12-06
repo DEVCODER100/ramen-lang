@@ -281,3 +281,83 @@ class Safeguard(unittest.TestCase):
         tree = parse(lex("let r = (1 + 2) * 3 - -4\nlet s = not (a and b) or c\n"))
         shown = [show_expression(statement[1]) for statement in tree[1:]]
         self.assertEqual(shown, ["(1 + 2) * 3 - -4", "not (a and b) or c"])
+
+
+# ----- the command: ramen types -----
+
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+from tests.helpers import ProgramHelpers  # noqa: E402
+
+SAMPLE = """\
+fn add(x: int, xs: list[int]) -> int:
+    let y = x + xs[0]
+    return y * 2
+
+fn loose(a):
+    return a
+"""
+
+
+def cli(*args):
+    return subprocess.run([sys.executable, os.path.join(ROOT, "ramen.py"), *args],
+                          cwd=ROOT, capture_output=True, text=True)
+
+
+class TypesCommand(ProgramHelpers):
+    def test_text_output(self):
+        result = cli("types", self.write("t.rmn", SAMPLE))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = result.stdout
+        self.assertIn("fn add(x: int, xs: list[int]) -> int   (line 1)", out)
+        self.assertIn("    y : int   (let, line 2)", out)
+        self.assertIn("  line 2:  let y = x + xs[0]", out)
+        self.assertIn("    x + xs[0] : int", out)
+        self.assertIn("    xs[0] : int", out)
+        self.assertIn("    y * 2 : int", out)
+        self.assertNotIn("loose", out)  # a loose function is not listed
+
+    def test_json_output(self):
+        result = cli("types", self.write("t.rmn", SAMPLE), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["ok"])
+        (function,) = report["functions"]
+        self.assertEqual(function["function"], "add")
+        self.assertEqual(function["return_type"], "int")
+        self.assertEqual(function["parameters"],
+                         [{"name": "x", "type": "int"}, {"name": "xs", "type": "list[int]"}])
+        self.assertIn({"line": 2, "text": "x + xs[0]", "type": "int"},
+                      function["expressions"])
+
+    def test_unknown_is_a_question_mark_in_text_and_null_in_json(self):
+        code = 'fn f(d: dict[str, int]) -> int:\n    let m = d.get("a")\n    return 1\n'
+        path = self.write("u.rmn", code)
+        self.assertIn("m : ?", cli("types", path).stdout)
+        report = json.loads(cli("types", path, "--json").stdout)
+        self.assertIn({"line": 2, "text": 'd.get("a")', "type": None},
+                      report["functions"][0]["expressions"])
+
+    def test_no_annotated_functions(self):
+        result = cli("types", self.write("l.rmn", "print(1)\n"))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("no annotated functions", result.stdout)
+
+    def test_a_program_with_errors_reports_them_like_check(self):
+        path = self.write("e.rmn", "let x: int = \"a\"\n")
+        result = cli("types", path)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("TypeError", result.stderr)
+        report = json.loads(cli("types", path, "--json").stdout)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["errors"][0]["type"], "TypeError")
+
+    def test_types_does_not_run_the_program(self):
+        result = cli("types", self.write("p.rmn", "print(\"hello\")\n"))
+        self.assertNotIn("hello", result.stdout.replace("no annotated", ""))
+
+    def test_programs_print_the_same_with_annotated_functions(self):
+        # recording never changes what a program prints
+        self.prints("fn double(x: int) -> int:\n    return x * 2\nprint(double(4))", "8")
