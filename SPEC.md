@@ -218,6 +218,25 @@ Output:
 165 2
 ```
 
+### The typed tree and `ramen types`
+
+For every **annotated** function (every parameter and the return have types; a method counts
+when everything except `self` is written), the checker can record the type it found for every
+expression and every variable. This record is the typed tree. It only records: it never adds
+an error, and loose code is not recorded at all.
+
+- A type is written like an annotation (`int`, `list[int]`, `Option[int]`, a class name).
+  **`?` means unknown** (`null` in JSON): the checker could not tell. Today that is, for
+  example, `d.get(k)` and a value that comes from an untyped function.
+- An empty `[]` or `{}` written where a type is declared gets that type
+  (`let xs: list[int] = []` records `[]` as `list[int]`). Without a declaration it is `list`
+  (contents unknown).
+- `ramen types file.rmn` prints, for each annotated function, its variables and then each
+  source line with the expressions on it and their types (`x + 1 : int`). `--json` prints
+  `{"ok": true, "file", "functions": [{function, line, parameters, return_type, variables,
+  expressions: [{line, text, type}]}]}`. A file with errors prints them like `check` (exit 1).
+- `x += 1` is recorded as `x + 1`, because that is how it is stored in the tree.
+
 ## 6. Mutability and frozen values
 
 - `let x = v` makes a **frozen value**. `let` stores a frozen, deep copy of `v`, unless `v` is
