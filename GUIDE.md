@@ -173,6 +173,27 @@ import py math            # the old way: only a short allow list
 - Python is limited by `import py` to `math.isqrt`, `math.gcd`, `math.lcm`,
   `math.factorial` (up to 20, because 21! overflows), `json.dumps`, `json.loads`.
 
+## Seeing the types
+
+`ramen types file.rmn` shows what the checker knows about each **annotated** function
+(every parameter and the return have types). For each source line it lists the
+expressions and their types:
+
+```text
+fn add(x: int, xs: list[int]) -> int   (line 1)
+  variables:
+    x : int   (param, line 1)
+    y : int   (let, line 2)
+  line 2:  let y = x + xs[0]
+    x + xs[0] : int
+    xs[0] : int
+```
+
+- `?` means the checker could not tell the type (for example `d.get(k)`).
+- Functions without full annotations are not listed.
+- `--json` prints the same as one JSON object (`null` instead of `?`).
+- It never runs the program. If the program has errors, it shows them like `check`.
+
 ## Errors
 
 `check --json` prints one JSON object:

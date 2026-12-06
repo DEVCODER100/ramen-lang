@@ -44,6 +44,7 @@ files have general names such as `parser`).
 | `ramen run file.rmn --dump-bytecode` | Show the bytecode instead of running |
 | `ramen run file.rmn --native` | Compile integer-only programs to machine code |
 | `ramen check file.rmn [--json]` | Find syntax and type errors without running |
+| `ramen types file.rmn [--json]` | Show the type found for every expression in annotated functions |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |

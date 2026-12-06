@@ -218,6 +218,25 @@ Output:
 165 2
 ```
 
+### The typed tree and `ramen types`
+
+For every **annotated** function (every parameter and the return have types; a method counts
+when everything except `self` is written), the checker can record the type it found for every
+expression and every variable. This record is the typed tree. It only records: it never adds
+an error, and loose code is not recorded at all.
+
+- A type is written like an annotation (`int`, `list[int]`, `Option[int]`, a class name).
+  **`?` means unknown** (`null` in JSON): the checker could not tell. Today that is, for
+  example, `d.get(k)` and a value that comes from an untyped function.
+- An empty `[]` or `{}` written where a type is declared gets that type
+  (`let xs: list[int] = []` records `[]` as `list[int]`). Without a declaration it is `list`
+  (contents unknown).
+- `ramen types file.rmn` prints, for each annotated function, its variables and then each
+  source line with the expressions on it and their types (`x + 1 : int`). `--json` prints
+  `{"ok": true, "file", "functions": [{function, line, parameters, return_type, variables,
+  expressions: [{line, text, type}]}]}`. A file with errors prints them like `check` (exit 1).
+- `x += 1` is recorded as `x + 1`, because that is how it is stored in the tree.
+
 ## 6. Mutability and frozen values
 
 - `let x = v` makes a **frozen value**. `let` stores a frozen, deep copy of `v`, unless `v` is
@@ -486,10 +505,6 @@ are not part of the language contract and may change.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.
-- `print(xs, xs.pop())` prints different text on the two engines: the tree walker turns each argument
-  into text one at a time (so the first `xs` shows the list before the `pop`), the VM turns them
-  all into text after every argument has been evaluated. Do not change a value inside the
-  arguments of `print`.
 - `str({...})` and `str([...])` use Python-style single quotes.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is

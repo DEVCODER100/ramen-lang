@@ -1231,7 +1231,9 @@ def execute(statement, variables):
         evaluate_method_call(children[0], variables)
     elif label == "printn":
         line, *parts = children
-        print(" ".join(show(evaluate(part, variables)) for part in parts))
+        # evaluate every argument first, then turn them into text (like the VM and Python)
+        values = [evaluate(part, variables) for part in parts]
+        print(" ".join(show(value) for value in values))
     elif label == "break":
         raise BreakSignal()
     elif label == "continue":

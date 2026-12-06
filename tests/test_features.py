@@ -548,6 +548,13 @@ class FeatureTests(ProgramHelpers):
                 self.native_refuses(f"print(7 {operator} 2)", 1, words)
 
 
+class PrintOrder(ProgramHelpers):
+    def test_print_arguments_are_evaluated_before_any_is_shown(self):
+        # the list is the same object, not a snapshot, so the first argument shows the popped list
+        self.prints("let mut xs = [1, 2, 3]\nprint(xs, xs.pop())", "[1, 2] 3")
+        self.prints("let mut xs = [1]\nprint(xs.pop(), xs)", "1 []")
+
+
 class BuiltinErrors(ProgramHelpers):
     """The built-ins give exact errors; no Python exception is turned into a guess."""
 
