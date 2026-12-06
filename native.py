@@ -7,7 +7,6 @@ Needs llvmlite:  python -m pip install llvmlite
 """
 
 import ctypes
-import operator
 
 import llvmlite.binding as llvm
 from llvmlite import ir

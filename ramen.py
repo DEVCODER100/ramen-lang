@@ -161,7 +161,6 @@ def run_file(path, command, mode="vm", args=None, dump=False):
         problem["fix"] = "Check the file name and that it is a UTF-8 text file."
         return problem
 
-    error = None
     try:
         tree = parse(lex(code))
         check(tree)

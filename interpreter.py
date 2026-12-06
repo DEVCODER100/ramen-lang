@@ -19,7 +19,6 @@ from checker import RamenTypeError, check
 from lexer import lex
 from parser import parse
 from pymodules import ALLOWED, is_ramen_value
-from stdlib import ExitProgram
 from values import (INT_MAX, INT_MIN, NONE, ClassDef, Err, ErrorValue, Function, Instance, Ok,
                     PyObject, Some, equal, has_type, show, type_name)
 

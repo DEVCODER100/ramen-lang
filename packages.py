@@ -98,7 +98,7 @@ def install(source, base="."):
     os.makedirs(os.path.join(base, "packages"), exist_ok=True)
     try:
         clone(url, target)
-    except InstallError as error:
+    except InstallError:
         if github is None or shutil.which("git"):
             raise
         download_zip(github, target)  # no git at all: use the zip

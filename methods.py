@@ -5,7 +5,7 @@ most arguments, type it gives back or None, does it change the value?).
 The checker reads the same table, so both always agree.
 """
 
-from values import (NONE, Err, ErrorValue, Ok, Some, equal, show)
+from values import (NONE, Err, Ok, Some, equal, show)
 
 
 class MethodError(Exception):
