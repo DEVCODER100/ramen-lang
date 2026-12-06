@@ -29,7 +29,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.2.1"  # keep the same as in pyproject.toml
+VERSION = "0.3.0"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
          "ramen repl|test|fmt|install|types")

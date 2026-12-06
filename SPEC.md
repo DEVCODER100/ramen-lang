@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.2.1)
+# RAMEN language specification (v0.3.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all

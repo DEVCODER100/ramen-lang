@@ -1,4 +1,4 @@
-# RAMEN v0.2.1
+# RAMEN v0.3.0
 
 A small programming language (`.rmn` files) with Python-like syntax and a few
 Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
