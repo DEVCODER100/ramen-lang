@@ -1,0 +1,20 @@
+# String reversal by index, and a palindrome test.
+
+fn reverse(s: str) -> str:
+    let mut out = ""
+    let mut i = len(s) - 1
+    while i >= 0:
+        out += s[i]
+        i -= 1
+    return out
+
+fn is_palindrome(s: str) -> bool:
+    return s == reverse(s)
+
+fn main() -> None:
+    print(reverse("stressed"), reverse(""), reverse("a"))
+    for word in range(3):
+        print(word)
+    print(is_palindrome("racecar"), is_palindrome("ramen"), is_palindrome(""))
+
+main()

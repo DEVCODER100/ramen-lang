@@ -192,11 +192,20 @@ fn odd(n: int) -> bool:
     return x
 """, "f", "made again with another type or with a different `let mut`")
 
-    def test_strings_not_lowered(self):
-        self.skipped("""\
-fn f() -> None:
-    print("hi")
-""", "f", "str")
+    def test_strings(self):
+        """Part 3c step 1: literals, +, len, indexing, str(x), comparisons, print."""
+        text = self.text("""\
+fn f(s: str, n: int) -> str:
+    let t = s + "!"
+    if t < "b" and len(t) > 1:
+        print(t, t[-1])
+    return str(n) + t[0]
+""", "f")
+        self.assertIn('t = str.concat s, "!" @ line 2 col 15', text)
+        self.assertIn("lt.s t, \"b\"", text)
+        self.assertIn("str.len t", text)
+        self.assertIn("str.get t, -1 @ line 4", text)
+        self.assertIn("tostr n", text)
 
     def test_lists_not_lowered(self):
         self.skipped("""\
@@ -224,11 +233,13 @@ fn f(b: float) -> float:
 
     def test_caller_of_a_skipped_function_is_skipped(self):
         result = lowered("""\
-fn g(s: str) -> int:
-    return 1
+fn g(b: bool) -> int:
+    if b:
+        let x = 1
+    return x
 
 fn f() -> int:
-    return g("a")
+    return g(True)
 """)
         self.assertEqual(set(result.skipped), {"f", "g"})
         self.assertEqual(result.program.functions, [])

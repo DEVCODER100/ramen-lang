@@ -80,7 +80,8 @@ class NativePrograms(unittest.TestCase):
             self.assertIn("there is no `fn main() -> None:`", problem["message"])
             other = os.path.join(folder, "bad_main.rmn")
             with open(other, "w", encoding="utf-8") as file:
-                file.write('fn main() -> None:\n    print("hi")\n\nmain()\n')
+                file.write('fn main() -> None:\n    let d: dict[str, int] = {}\n    print(d)\n'
+                           '\nmain()\n')
             problem = ramen.run_file(other, "run", "ir")
             self.assertEqual(problem["type"], "IRError")
             self.assertIn("main", problem["message"])

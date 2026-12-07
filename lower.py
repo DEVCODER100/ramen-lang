@@ -3,8 +3,8 @@
 The core is: int, float, bool and unit; let, let mut, assignment; checked arithmetic;
 comparisons; and / or / not; if / elif / else; while; for over range(...); break and continue;
 calls (recursion too); return; print of numbers and bools; int() float() abs() min() max()
-round(). Everything else (str, list, Option, Result, match ...) is reported as "not lowered
-yet" with a reason. That is a `NotLowered` exception inside the walk, caught for each function:
+round(). Part 3c adds str (literals, +, len, indexing, str(x), comparisons, print), then
+lists, Option, Result and match. Anything else is reported as "not lowered yet" with a reason. That is a `NotLowered` exception inside the walk, caught for each function:
 lowering never crashes on a program that `ramen check --native` accepts.
 
 How a function is lowered:
@@ -18,10 +18,10 @@ import checker
 import irprint
 import irverify
 import nativecheck
-from ir import (BOOL, F64, I64, SIMPLE_TYPES, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch, Const,
-                Function, Instr, Jump, Local, Program, Ret, Trap)
+from ir import (BOOL, F64, I64, SIMPLE_TYPES, STR, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch,
+                Const, Function, Instr, Jump, Local, Program, Ret, Trap)
 
-CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT}
+CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT, "str": STR}
 COMPARE = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge"}
 INT_OPS = {"+": "add.i", "-": "sub.i", "*": "mul.i", "//": "floordiv.i", "%": "mod.i",
            "/": "truediv.i"}
@@ -29,7 +29,7 @@ FLOAT_OPS = {"+": "add.f", "-": "sub.f", "*": "mul.f", "/": "div.f", "//": "floo
              "%": "mod.f"}
 
 
-NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None"}  # IR type -> source type
+NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None", STR: "str"}  # IR -> source
 
 
 # Words the IR text form uses itself. A source variable called `ret` or `true` must not become a
@@ -64,8 +64,8 @@ def core_type(kind, what):
     if kind in CORE_TYPES:
         return CORE_TYPES[kind]
     shown = "an unknown type" if kind is None else f"the type {kind}"
-    raise NotLowered(f"{what} has {shown}, which is not lowered yet (only int, float, bool "
-                     "and None are in the core)")
+    raise NotLowered(f"{what} has {shown}, which is not lowered yet (only int, float, bool, "
+                     "str and None so far)")
 
 
 def signature(node):
@@ -219,6 +219,8 @@ class FunctionLowerer:
             return Const(int(label.split()[1]))
         if label.startswith("float "):
             return Const(float(label.split()[1]))
+        if label.startswith("string "):
+            return Const(children[0])
         if label.startswith("bignum"):  # does not fit in 64 bits: the interpreter raises overflow
             self.terminate(Trap("overflow", (), *where(children[0])))
             return Const(0)
@@ -244,6 +246,8 @@ class FunctionLowerer:
                               kind, into, children[1])
         if label.startswith("call "):
             return self.call(node, label.split()[1], children, into)
+        if label == "index":
+            return self.index(node, children, into)
         raise NotLowered(f"{self.describe(label)} is not lowered yet", checker.position(node))
 
     def describe(self, label):
@@ -264,6 +268,9 @@ class FunctionLowerer:
     def arithmetic(self, label, node, children, into):
         left, right, position = children
         kinds = (self.kind(left), self.kind(right))
+        if kinds == (STR, STR) and label == "+":
+            first, second = self.expr(left), self.expr(right)
+            return self.value("str.concat", (first, second), STR, into, position)
         if not all(kind in (I64, F64) for kind in kinds):
             raise NotLowered(f"`{label}` between {kinds[0]} and {kinds[1]} is not lowered yet",
                              position)
@@ -283,14 +290,14 @@ class FunctionLowerer:
             # Python compares an int and a float exactly; i2f first would be wrong above 2**53
             raise NotLowered("mixed int/float comparison; convert with float(...) first "
                              "(check --native refuses it too)", position)
-        if kinds[0] not in (I64, F64, BOOL):
+        if kinds[0] not in (I64, F64, BOOL, STR):
             raise NotLowered(f"comparing {kinds[0]} values is not lowered yet", position)
         first, second = self.expr(left), self.expr(right)
         if label in ("==", "!="):
             return self.value("eq" if label == "==" else "ne", (first, second), BOOL, into)
         if kinds[0] == BOOL:
             raise NotLowered("ordering bools is not lowered", position)
-        suffix = "i" if kinds[0] == I64 else "f"
+        suffix = {I64: "i", F64: "f", STR: "s"}[kinds[0]]
         return self.value(f"{COMPARE[label]}.{suffix}", (first, second), BOOL, into)
 
     def logic(self, label, children):
@@ -350,6 +357,18 @@ class FunctionLowerer:
         return self.builtin(node, name, arguments, position, into)
 
     def builtin(self, node, name, arguments, position, into):
+        if name == "len" and len(arguments) == 1:
+            kind = self.kind(arguments[0])
+            if kind == STR:
+                return self.value("str.len", (self.expr(arguments[0]),), I64, into)
+            raise NotLowered(f"len() of {kind} is not lowered yet", position)
+        if name == "str" and len(arguments) == 1:
+            kind = self.kind(arguments[0])
+            if kind == STR:
+                return self.expr(arguments[0])
+            if kind in (I64, F64, BOOL):
+                return self.value("tostr", (self.expr(arguments[0]),), STR, into)
+            raise NotLowered(f"str() of {kind} is not lowered yet", position)
         if name == "int" and len(arguments) == 1:
             return self.to_int(arguments[0], into, position)
         if name == "float" and len(arguments) == 1:
@@ -373,6 +392,15 @@ class FunctionLowerer:
             raise NotLowered("round(x, digits) is not lowered yet (it gives a float, and the "
                              "IR has no instruction for it)", position)
         raise NotLowered(f"the built-in `{name}` is not lowered yet", position)
+
+    def index(self, node, children, into):
+        """`s[i]`: bounds-checked, a negative index counts from the end (str.get / list.get)."""
+        target, position = children[0], children[2]
+        kind = self.kind(target)
+        if kind != STR:
+            raise NotLowered(f"indexing {kind} is not lowered yet", position)
+        items, number = self.expr(target), self.expr(children[1])
+        return self.value("str.get", (items, number), STR, into, position)
 
     def bool_to_int(self, operand):
         """True -> 1, False -> 0, with a branch (the IR has no bool-to-int instruction)."""
@@ -522,7 +550,7 @@ class FunctionLowerer:
         operands = []
         for part in parts:
             kind = self.kind(part)
-            if kind not in (I64, F64, BOOL):
+            if kind not in (I64, F64, BOOL, STR):
                 raise NotLowered(f"print of {kind} is not lowered yet", checker.position(part))
             operands.append(self.expr(part))
         self.emit("print", None, operands)

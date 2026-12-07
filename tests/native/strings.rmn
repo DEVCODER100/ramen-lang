@@ -1,0 +1,40 @@
+# Strings: literals, +, +=, len, indexing (also negative), str(x), comparisons, print.
+
+fn repeat(s: str, n: int) -> str:
+    let mut out = ""
+    for i in range(n):
+        out += s
+    return out
+
+fn describe(x: int, y: float, ok: bool) -> str:
+    return "x=" + str(x) + " y=" + str(y) + " ok=" + str(ok)
+
+fn count_char(s: str, c: str) -> int:
+    let mut n = 0
+    for i in range(len(s)):
+        if s[i] == c:
+            n += 1
+    return n
+
+fn smallest(a: str, b: str) -> str:
+    if a < b:
+        return a
+    return b
+
+fn main() -> None:
+    let word = "ramen"
+    print(word, len(word), word[0], word[-1], word[-5])
+    print(repeat("ab", 3), repeat("x", 0) == "", len(repeat("xyz", 4)))
+    print(describe(-7, 2.5, True))
+    print(str(0.1 + 0.2), str(-0.0), str(10000000000000000.0), str(1.0 / 3.0))
+    print(count_char("banana", "a"), count_char("", "a"))
+    print(smallest("pear", "peach"), smallest("Z", "a"), "abc" <= "abc", "b" > "abc")
+    print("tab\there", "quote\"s", "back\\slash")
+    print("")
+    print("é" + "ü", len("héllo"), "héllo"[1])
+    let mut s = "a"
+    s = s + s
+    s += "!"
+    print(s, s != "aa!", s == "aa!")
+
+main()
