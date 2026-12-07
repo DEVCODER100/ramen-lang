@@ -1,0 +1,353 @@
+# RAMEN IR: design (Step 3, part 3a)
+
+Status: **PROPOSAL, waiting for the author's answers** (section 9). No IR code exists yet.
+
+## 0. What is an IR, and why have one?
+
+Today RAMEN has three ways to run a program: the tree walker, the bytecode VM, and the old
+integer-only LLVM backend. Each one reads the **typed tree** (a tree that looks like the source:
+`if` inside `while` inside `fn`, with expressions nested inside expressions) and has to
+understand all of RAMEN's rules again: overflow, floor division, `and`/`or`, `match`, frozen
+lists...
+
+An **IR** (intermediate representation) is a second, much simpler form of the same program,
+sitting between the typed tree and the machine:
+
+```
+RAMEN source -> typed tree -> IR -> C (Step 4)  / LLVM (maybe later)
+                              |
+                              +-> IR interpreter (part 3b): the "reference executor"
+```
+
+The IR has **no nested expressions, no `while`, no `match`, no `and`/`or`**. A program is a
+list of tiny steps and jumps. Every rule of RAMEN (what overflows, what traps, what the error
+text is) is written out as a visible instruction, so a backend only has to translate small
+steps and never has to know RAMEN's source rules. The IR is also fully typed: every slot and
+every operand has one of a few known types.
+
+The IR covers exactly **Native subset v1** (SPEC.md section 12), the thing `ramen check
+--native` calls compilable.
+
+## 1. The form: basic blocks, three-address code, named slots
+
+A **function** is a list of **basic blocks**. A basic block is a straight line of instructions
+that you can only enter at the top and can only leave at the bottom. The last instruction of a
+block, the **terminator**, says where to go next. There are exactly four terminators:
+
+| Terminator | Meaning |
+|---|---|
+| `jump L` | go to block `L` |
+| `branch c, L1, L2` | if the bool `c` is true go to `L1`, else to `L2` |
+| `ret v` / `ret` | leave the function (with a value, or with nothing for `-> None`) |
+| `trap kind ...` | stop the program with a runtime error |
+
+Every other instruction does **one** thing and has at most one result ("three-address code":
+`dst = op a, b`). Example, `fn fib(n: int) -> int` (text form, see section 7):
+
+```
+fn fib(n: i64) -> i64
+  local t0: bool
+  local t1: i64
+  local t2: i64
+  local t3: i64
+  local t4: i64
+  local t5: i64
+entry:
+  t0 = lt.i n, 2
+  branch t0, base, rec
+base:
+  ret n
+rec:
+  t1 = sub.i n, 1      @ line 4
+  t2 = call fib(t1)    @ line 4
+  t3 = sub.i n, 2      @ line 4
+  t4 = call fib(t3)    @ line 4
+  t5 = add.i t2, t4    @ line 4
+  ret t5
+```
+
+**Named, typed local slots (not SSA).** Each function declares its slots: its parameters, every
+source variable (`let`, `let mut`, loop variables), and temporaries (`t0`, `t1`...). A slot
+has one type for the whole function and can be assigned many times. That is how a `while`
+loop counter works: `i = add.i i, 1`.
+
+### SSA versus this (in simple words)
+
+**SSA** ("static single assignment") is a rule: every slot is assigned **exactly once**. A
+loop counter then cannot be updated, so you make a *new* name each time around and write
+`i2 = phi(i0, i3)` at the top of the loop ("`i2` is `i0` if we came from outside, `i3` if we
+came around"). SSA makes many optimisations (removing dead code, constant folding, finding
+repeated computations) much easier, because each name means exactly one value.
+
+| | Slots, assigned many times (proposed) | SSA |
+|---|---|---|
+| Lowering from the tree | Easy: `x = x + 1` is one instruction | Harder: needs `phi` and a pass to place them |
+| Writing IR by hand in tests | Easy to read and write | `phi` is confusing for beginners |
+| Verifier | "defined before use on every path" (a small dataflow pass) | "each name assigned once, and defined where used" |
+| Optimising | Weaker (but C compilers and LLVM do their own SSA anyway) | Stronger |
+| Backends | C: one C variable per slot, trivially. LLVM: needs `alloca` + `mem2reg`, a known standard trick | LLVM: direct. C: needs `phi` elimination |
+
+**Trade-off:** slots make lowering, tests and the C backend simplest, and nothing in the plan
+(C via `zig cc`) benefits from SSA, because the C compiler optimises anyway. SSA can be added
+**later as a pass** (IR -> SSA IR, with the same instructions plus `phi`); nothing here
+prevents that. **Recommendation: slots, no SSA.**
+
+## 2. Types in the IR
+
+| IR type | RAMEN type | Notes |
+|---|---|---|
+| `i64` | `int` | signed 64-bit |
+| `f64` | `float` | IEEE 754 double |
+| `bool` | `bool` | |
+| `str` | `str` | immutable text, indexed and measured in **characters** (Unicode code points), like the interpreter |
+| `list<T>` | `list[T]` | growable, bounds-checked, **by reference** (see section 5, frozen) |
+| `option<T>` | `Option[T]` | `some v` or `none` |
+| `result<T,E>` | `Result[T, E]` | `ok v` or `err e` |
+| `unit` | the result of `-> None` | one value, has no operations; only for call results and `ret` |
+
+`T` and `E` are themselves IR types, nested as deep as needed. There are no classes, dicts,
+functions-as-values or unknown types (those are not in the subset). Every operand is either a
+**slot** or a **constant** (`5`, `2.5`, `true`, `"hi"`); a constant's type is fixed by where it
+is used, and the verifier checks it. So there is no separate `const` instruction.
+
+## 3. Semantics made explicit (nothing hidden inside an instruction's name)
+
+The rules are the interpreter's, and SPEC.md is the source of truth.
+
+- **Checked integer arithmetic.** `add.i sub.i mul.i neg.i` compute in exact arithmetic and
+  **trap `overflow`** if the result is outside -2^63 .. 2^63-1. Nothing wraps.
+- **Floor division and remainder.** `floordiv.i` and `mod.i` round **down** (like Python): `-7 // 2
+  = -4`, `-7 % 3 = 2`, and always `a == (a // b) * b + a % b`. They **trap `div_zero`** when the
+  divisor is 0, and `floordiv.i` traps `overflow` for `MIN // -1`. (A C backend must *not* use C's
+  `/` and `%` directly: C truncates toward zero.)
+- **`/`** always gives a float: `truediv.i a, b` takes two ints and gives an `f64`, with the *exact*
+  result Python gives for ints (not `float(a) / float(b)`, which can differ for numbers above
+  2^53). `div.f` takes two floats. Both trap `div_zero` when the divisor is zero (also `0.0`).
+- **Floats.** `add.f sub.f mul.f neg.f div.f floordiv.f mod.f`: plain IEEE arithmetic; no
+  overflow trap (a too-big result is `inf`); NaN is not equal to itself. Mixed int/float
+  expressions get an explicit `i2f` first.
+- **Bounds-checked indexing.** `list.get`, `list.set`, `str.get` take the index as written
+  (negative counts from the end, as the interpreter defines it) and **trap `index`** when it is
+  outside `-len .. len-1`. The check is part of the instruction, not left to the backend.
+- **Traps.** A trap has a **kind**, the source **line** and **column**, and (for some kinds) the
+  numbers it needs for its message. Every instruction that can trap carries its source position
+  (`@ line 4`). Section 4 lists the kinds.
+
+## 4. Runtime errors in compiled programs: same error?
+
+Today a failing RAMEN program prints (SPEC.md and `ramen.py`):
+
+```
+Traceback (most recent call last):          <- the chain of calls, one pair of lines per call
+  File "t2.rmn", line 4, in <program>
+    main()
+RuntimeError: index 5 is out of range (length is 2)
+  --> t2.rmn, line 3, column 13 (in main)   <- file, line, column, function
+        print(xs[5])                         <- the source line and a ^ under the column
+                ^
+Fix: Use an index from 0 to the length minus one.   <- a hint chosen from the message
+```
+
+and the exit code is 1. There are three levels of "same":
+
+| Level | What matches | What the compiled program needs | Cost |
+|---|---|---|---|
+| A | message text, line, exit code 1 | the trap kind, the numbers, the line | tiny: a `trap` carries them |
+| B | + column, function name, source line with `^`, the `Fix:` hint | also the column and function name in every trapping instruction, the source text (or file path) available at run time, the table of hints | small to medium: bigger binaries, a hint table to share with `ramen.py` |
+| C | + the whole traceback | a "shadow call stack" of call-site lines, pushed and popped on **every call** | real: a slower call, plus extra memory |
+
+**Recommendation: YES, same message, same line, same exit code (level A), and make the IR
+carry line AND column on every trapping instruction, so level B is possible later without
+changing the IR.** Level C is optional and can be a build flag. The interpreter stays the source
+of truth: tests compare the IR interpreter and later the compiled program with it on the first
+line of the error (`RuntimeError: ...`), the line number and the exit code.
+
+**A thing this exposes:** the interpreter stops a program whose calls are nested more than **100**
+deep (`MAX_DEPTH = 100`): "too many calls inside each other (does 'f' ever stop?)". A compiled
+program that has no such limit would run a program that the interpreter rejects (and would
+crash with a segfault on infinite recursion instead of a clean error). To be identical, `call`
+must count the depth, which costs a counter on every call. See question 7b.
+
+### Trap kinds (all of them, copied from the interpreter; the exact text is checked in 3b/3c)
+
+| Kind | Message | When |
+|---|---|---|
+| `overflow` | `integer overflow (ints are 64-bit: -9223372036854775808 to 9223372036854775807)` | checked `i64` arithmetic, `f2i`, `round`, a literal too big |
+| `div_zero` | `division by zero` | `/`, `//`, `%`, ints and floats |
+| `index` | `index {i} is out of range (length is {n})` | `list.get`, `list.set`, `str.get` |
+| `pop_empty` | `cannot pop from an empty list` | `list.pop` |
+| `pop_index` | `pop index {i} is out of range (length is {n})` | `list.pop` with an index |
+| `frozen` | `cannot change '{name}': the value is frozen` | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
+| `range_step` | `range step cannot be 0` | `range.len` |
+| `range_big` | `range is too big (limit 1000000)` | `range.len` |
+| `too_big` | `the result is too big (limit 10000000 items)` | `str.concat` (and later list `+`) |
+| `convert` | `cannot turn {x} into a float / an int` | `int(str)`, `float(str)`, and `f2i` of `nan` / `inf` |
+| `too_deep` | `too many calls inside each other (does '{f}' ever stop?)` | `call` at depth 100 |
+
+## 5. A rule that is not in the plan: **frozen lists**
+
+SPEC.md section 6: `let xs = [1, 2]` makes a **frozen deep copy**, and *changing* a frozen list
+is the runtime error `cannot change 'xs': the value is frozen`. `let mut` lists can be changed
+and are never frozen. Strict types do **not** say which a list is: `fn grow(xs: list[int])`
+can be called with a frozen list or with a changeable one, and the answer is only known at run
+time. So a list value in the IR carries a **frozen flag**, and:
+
+- `let x = <list>` lowers to `list.freeze` (a deep copy that is marked frozen; a backend may
+  skip the copy when the source is a fresh literal, which is invisible to the program);
+- `let mut x = <list>` of an already changeable value needs no copy; `.copy()` is not in the
+  subset;
+- `list.set`, `list.push` and `list.pop` check the flag and trap `frozen`, using the *name of
+  the variable the change went through* (an operand of the instruction, a string constant).
+
+Strings, numbers, `bool`, `Option` and `Result` need nothing (they cannot be changed, or in
+`Option[list[int]]` the inside list follows the same flag).
+
+This is the biggest hidden rule in the subset. I propose to put it in the IR from the start
+(question 8), because adding a flag later changes every list instruction.
+
+## 6. The instruction list
+
+`dst = ...` means the instruction has a result stored in the slot `dst`. `@L` means it carries
+a source position because it can trap. Operands: slot or constant.
+
+**Data**
+
+| Instruction | Type rule | Traps |
+|---|---|---|
+| `dst = copy a` | `a: T` -> `dst: T` (also loads constants) | |
+| `dst = i2f a` | `i64` -> `f64` | |
+| `dst = f2i a` | `f64` -> `i64`, **truncates toward zero** (`int(x)`) | `convert` (nan, inf), `overflow` |
+| `dst = round a` | `f64` -> `i64`, halves to even (`round(x)`) | `convert`, `overflow` |
+
+**Integer, checked** (`.i`): `add.i sub.i mul.i floordiv.i mod.i` : `i64, i64 -> i64`;
+`neg.i : i64 -> i64`; `truediv.i : i64, i64 -> f64`. Traps as in section 3.
+
+**Float** (`.f`): `add.f sub.f mul.f div.f floordiv.f mod.f : f64, f64 -> f64`; `neg.f`.
+Traps: `div_zero` for `div.f floordiv.f mod.f`.
+
+**Comparison and logic** (all `-> bool`, no traps)
+
+| Instruction | Operand types |
+|---|---|
+| `lt.i le.i gt.i ge.i` | `i64, i64` |
+| `lt.f le.f gt.f ge.f` | `f64, f64` |
+| `lt.s le.s gt.s ge.s` | `str, str` (by character code, like the interpreter) |
+| `eq a, b` / `ne a, b` | any **same** type `T` (deep, structural; floats: NaN != NaN) |
+| `not a` | `bool` |
+
+`and` / `or` are **not** instructions: they are branches (section 8).
+
+**Strings**
+
+| Instruction | Type rule | Traps |
+|---|---|---|
+| `dst = str.concat a, b` | `str, str -> str` | `too_big` |
+| `dst = str.len a` | `str -> i64` (characters) | |
+| `dst = str.get a, i` | `str, i64 -> str` (one character) | `index` |
+| `dst = tostr a` | `i64 / f64 / bool / str -> str` (`str(x)`, same text as `print` gives) | |
+
+**Lists** (`list<T>`)
+
+| Instruction | Type rule | Traps |
+|---|---|---|
+| `dst = list.new` | `-> list<T>` (empty, changeable; `T` is the type of `dst`) | |
+| `list.push xs, v @name` | `list<T>, T` | `frozen` |
+| `dst = list.get xs, i` | `list<T>, i64 -> T` | `index` |
+| `list.set xs, i, v @name` | `list<T>, i64, T` | `index`, `frozen` |
+| `dst = list.pop xs [, i] @name` | `list<T> [, i64] -> T` | `pop_empty`, `pop_index`, `frozen` |
+| `dst = list.len xs` | `list<T> -> i64` | |
+| `dst = list.freeze xs` | `list<T> -> list<T>` (deep copy, marked frozen) | |
+| `dst = range.len a, b, step` | `i64 x3 -> i64`: how many numbers `range(a, b, step)` makes | `range_step`, `range_big` |
+
+A list literal `[a, b, c]` is `list.new` then three `list.push`. (A bulk instruction can be
+added later if C code size matters.)
+
+**Option and Result**
+
+| Instruction | Type rule |
+|---|---|
+| `dst = some a` / `dst = none` | `T -> option<T>` / `-> option<T>` |
+| `dst = ok a` / `dst = err a` | `T -> result<T,E>` / `E -> result<T,E>` |
+| `dst = is_some a` / `is_ok a` | `option<T>` / `result<T,E>` -> `bool` |
+| `dst = unwrap a` | `option<T> -> T`, or `result<T,E> -> T` (the `ok` side) |
+| `dst = unwrap_err a` | `result<T,E> -> E` |
+
+`unwrap` and `unwrap_err` are only emitted after the matching test and are **undefined** when
+the test was not made; the verifier cannot prove that, so the IR interpreter traps with an
+`internal` error (a compiler bug, never a user error) if one is ever wrong.
+
+**Calls and output**
+
+| Instruction | Meaning |
+|---|---|
+| `dst = call f(a, b, ...)` / `call f(...)` | direct call of a function of the same program; argument and result types must match the signature; counts depth, traps `too_deep` |
+| `print a, b, ...` | prints the operands separated by one space, then a newline, using the interpreter's `show` rules for each type (floats, `True`/`False`, `Some(1)`, strings in lists quoted); `print` with no operand prints an empty line |
+
+**Terminators:** `jump L`, `branch c, L1, L2`, `ret [v]`, `trap kind [operands]` (used by
+lowering when it has already decided to fail, e.g. a `match` with no case, which the checker
+makes impossible; most traps happen inside the instructions above).
+
+That is **55 instructions + 4 terminators**. Things that are *not* instructions because they
+lower to the ones above: `abs`, `min`, `max` (compare + branch), `sum` (a loop), `len` (the
+per-type `.len`), `str(x)` of a list/Option/Result (`print`'s `show` rules would be needed: not
+in the subset v1 unless asked), `xs.len()`, `x += 1`.
+
+**Small gap found while reading the subset:** `int(s)` and `float(s)` on a **string** (they can
+fail: `cannot turn 'abc' into an int`) need two more instructions, `str2i` and `str2f`
+(with the `convert` trap). I propose to add them in 3c, step 4, unless you would rather
+restrict `check --native` to numbers only.
+
+## 7. Text and JSON forms (part 3a builds these)
+
+One instruction per line, blocks end with a terminator, `@ line N col M` after an instruction
+that can trap, a function is `fn name(params) -> type` then `local name: type` lines then
+blocks. `ramen ir --json` prints the same thing as JSON. A parser reads the text form back so
+tests can write IR by hand and check `parse(print(x)) == x`.
+
+## 8. How the language features will be lowered (the real work is 3b and 3c)
+
+- **`match`**: evaluate the subject once into a slot; for each case in order, a test block
+  (`is_some`, `is_ok`, `eq` against the literal) that branches to the case body or to the next
+  test; a name pattern binds with `copy` (or `unwrap`); `_` or a name always matches; all
+  bodies jump to one join block. A match with no matching case (only possible for literal
+  patterns without `_`) falls through, exactly like the interpreter.
+- **`for i in range(a, b, step)`**: compute `n = range.len a, b, step` once (this is what traps
+  on step 0 and on more than 1,000,000 numbers, like the interpreter), then a counter loop
+  `k = 0; while k < n: i = a + k*step; body; k += 1`. `range(b)` and `range(a, b)` are the
+  step-1 cases.
+- **`for x in xs`** (a list): evaluate the list once, `n = list.len`, a counter `k` from 0 to
+  `n`, `x = list.get xs, k` at the top of each round (length read each round, so a body that
+  appends behaves exactly as the interpreter's loop; to be confirmed in 3c).
+- **`and` / `or`**: short-circuit with a `branch`: `a and b` is "`r = copy a`; if `r` then `r = copy b`".
+  Strict code only has bools here, so the result is a bool.
+- **`break` / `continue`**: `jump` to the loop's exit block / to its "next round" block (the
+  counter update for `for`, the condition test for `while`).
+- Also: `if/elif/else` is a `branch` chain with a join block; `while` is `header: branch`;
+  compound assignment `x += v` is one `add`; a bare `return` or the end of a `-> None`
+  function is `ret`.
+
+## 9. Questions for the author (my recommendation first)
+
+1. **Form.** Slots + basic blocks, no SSA now, SSA later as a pass. *Recommend yes.*
+2. **Types.** `i64 f64 bool str list<T> option<T> result<T,E> unit`. *Recommend yes.*
+3. **Explicit semantics** as in section 3, using separate instructions (`truediv.i`, `round`,
+   `range.len`, checked `.i` ops). *Recommend yes.*
+4. **Runtime errors.** Same message, same line, same exit code as the interpreter (level A), the
+   IR carries line **and column** so level B is possible; no traceback (level C) for now.
+   *Recommend yes.*
+5. **Instruction list.** As in section 6 (55 + 4). Is anything missing or too much?
+6. **Lowering of `match`, `for`, `and`/`or`, `break`/`continue`.** As in section 8.
+7. **Two extra decisions from what I found in the interpreter:**
+   a. `int(str)` and `float(str)`: add `str2i` / `str2f` in 3c (*recommend*), or take them out of
+      the native subset?
+   b. The interpreter's **100-deep call limit** (`too_deep`): the IR interpreter and `call`
+      keep it (*recommend: keep it in the IR semantics; a later C backend may make the exact
+      number a build option*).
+8. **Frozen lists** (section 5): put the `frozen` flag, `list.freeze` and the `frozen` trap into
+   the IR from the start. *Recommend yes.* The alternative is to leave `let`-frozen
+   semantics out of the compiled subset (the programs that depend on it would be refused by
+   `check --native`), which makes the IR smaller but the subset smaller too.
+
+After your answers I build, one at a time with a commit and a full test run after each:
+`ir.py` (data structures), `irverify.py` (verifier), `irprint.py` (text/JSON form and parser),
+the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
