@@ -188,7 +188,9 @@ IN_FUNCTION = False  # True inside any function or method
 STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
-CHANGEABLE = set()  # in an annotated function: every name it makes with 'let mut'
+# in an annotated function: every name it makes with 'let mut' (a set), or its body, until
+# the first assignment needs the names (most functions never do: walking every body was slow)
+CHANGEABLE = set()
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
 UNKNOWN_OK = {}  # id -> node whose unknown type is fine (a typed let vouches for it)
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
@@ -815,17 +817,32 @@ def pattern_types(pattern, subject):
     return {}
 
 
+def changeable(name):
+    """Is `name` made with 'let mut' in the annotated function being checked?"""
+    global CHANGEABLE
+    if not isinstance(CHANGEABLE, set):
+        CHANGEABLE = letmut_names(CHANGEABLE)
+    return name in CHANGEABLE
+
+
+# the nodes a statement can be inside (an expression never holds a statement)
+STATEMENT_HOLDERS = {"body", "then", "elif", "else", "do", "if", "while", "for", "match",
+                     "cases", "case", "try", "except", "finally"}
+
+
 def letmut_names(body):
     """Every name a function body makes with 'let mut' (anywhere in it: RAMEN has one scope
-    per function)."""
+    per function). Only the nodes that can hold statements are walked, not expressions."""
     found = set()
 
     def walk(node):
-        if isinstance(node, (tuple, list)):
-            if node and isinstance(node[0], str) and node[0].startswith("letmut "):
-                found.add(node[0].split()[1])
-            for child in node:
-                walk(child)
+        for child in node:
+            if isinstance(child, tuple) and child and isinstance(child[0], str):
+                first = child[0].split(" ", 1)[0]
+                if first == "letmut":
+                    found.add(child[0].split()[1])
+                elif first in STATEMENT_HOLDERS:
+                    walk(child)
 
     walk(body)
     return found
@@ -911,7 +928,7 @@ def check_statement(statement, env, signatures, return_type):
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
         saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
         saved_in, IN_FUNCTION = IN_FUNCTION, True
-        saved_changeable, CHANGEABLE = CHANGEABLE, letmut_names(body)
+        saved_changeable, CHANGEABLE = CHANGEABLE, body
         try:
             for parameter, written in parameters:
                 check_written(written, f"parameter {parameter!r}", line)
@@ -1045,7 +1062,7 @@ def check_statement(statement, env, signatures, return_type):
         line = children[1]
 
         if keyword == "set":
-            if STRICT and ENFORCE and name not in CHANGEABLE:
+            if STRICT and ENFORCE and not changeable(name):
                 # strict mode: found now, not when the line runs (loose code: a runtime error)
                 fail(line, f"cannot change {name!r} here: only a 'let mut' variable can be "
                            "given a new value")
@@ -1098,7 +1115,7 @@ def check_class(name, children, env, signatures):
             global STRICT, IN_FUNCTION, CHANGEABLE
             saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
             saved_in, IN_FUNCTION = IN_FUNCTION, True
-            saved_changeable, CHANGEABLE = CHANGEABLE, letmut_names(body)
+            saved_changeable, CHANGEABLE = CHANGEABLE, body
             try:
                 for parameter, written in parameters[1:]:
                     check_written(written, f"parameter {parameter!r}", fn_line)
