@@ -105,13 +105,6 @@ done:
 
     def test_the_trail_of_an_error(self):
         text = """\
-fn g() -> i64
-  local a: i64
-entry:
-  a = div.f 1.0, 0.0 @ line 3 col 1
-  ret 1
-"""
-        text = """\
 fn g() -> unit
   local a: f64
 entry:
@@ -141,7 +134,7 @@ entry:
 """
         _, error = run(text)
         self.assertIn("too many calls inside each other (does 'f' ever stop?)", str(error))
-        self.assertEqual(len(error.frames), 101)  # main + 99 more f + the top level... see below
+        self.assertEqual(len(error.frames), 100)  # main and 99 calls of f are active
 
     def test_range_len(self):
         out = self.prints("a = range.len 0, 10, 3 @ line 1", "b = range.len 5, 0, 1 @ line 1",
