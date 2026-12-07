@@ -5,13 +5,14 @@
     ramen check file.rmn        find syntax and type errors without running
     ramen types file.rmn        show the type the checker found for every expression
     ramen check file.rmn --native  list which functions a future compiler could handle
-    ramen ir file.rmn [--json]  show the IR of the compilable functions (comes in part 3b)
+    ramen ir file.rmn [--json] [--verify]  show the IR of the functions that can be lowered
+    ramen run --ir file.rmn     run `main` through the IR interpreter (a check of the IR)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
     ramen bytecode file.rmn     show the bytecode   (same as run --dump-bytecode)
 
-Flags: --tree  --vm  --native  --dump-bytecode  --json
+Flags: --tree  --vm  --native  --dump-bytecode  --json  --ir  --verify
 --native compiles to machine code (needs llvmlite; integers only).
 """
 
@@ -233,6 +234,21 @@ def native_file(path):
     return nativecheck.analyse(tree, typed), []
 
 
+def lowered_file(path, verify=False):
+    """Check one file and lower it: give back (lowered, problems). `lowered` has `.program`
+    (the IR of every function that could be lowered) and `.skipped` (name -> why not). With
+    problems in the file there is nothing to lower: they are the problems 'check' finds."""
+    import lower
+    problems = check_file(path)
+    if problems:
+        return None, problems
+    with open(path, encoding="utf-8-sig") as file:
+        tree = parse(lex(file.read()))
+    typed = TypedTree()
+    check(tree, typed=typed)
+    return lower.lower_program(tree, typed, verify=verify), []
+
+
 def shown_type(kind):
     """A type for people: ? when the checker could not tell."""
     return "?" if kind is None else kind
@@ -343,7 +359,7 @@ def print_problem(path, problem):
     print(f"Fix: {problem['fix']}", file=sys.stderr)
 
 
-FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode")
+FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode", "--ir", "--verify")
 COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install", "ir")
 
 
@@ -415,11 +431,27 @@ def main(argv=None):
         command = arguments.pop(0)
     program_args = arguments[1:]
 
-    if command == "ir":
-        # Step 3a only has the IR itself (ir.py, irverify.py, irprint.py). Lowering comes in 3b.
-        print("ramen ir: lowering comes in part 3b. The IR exists (IR.md, ir.py, irverify.py, "
-              "irprint.py) but nothing turns a program into IR yet.")
-        sys.exit(1)
+    if command == "ir" and len(arguments) == 1:
+        import irprint
+        import lower
+        try:
+            lowered, problems = lowered_file(arguments[0], verify="--verify" in flags)
+        except lower.LoweringBug as bug:
+            print(f"ramen ir: internal error: {bug}", file=sys.stderr)
+            sys.exit(2)
+        sys.stdout.flush()
+        if problems:
+            for problem in problems:
+                print_problem(arguments[0], problem)
+            sys.exit(1)
+        notes = [f"# not lowered: {name}: {why}" for name, why in lowered.skipped.items()]
+        if as_json:  # the IR on stdout (one JSON document); the notes go to stderr
+            print(irprint.as_json(lowered.program))
+            for note in notes:
+                print(note, file=sys.stderr)
+        else:  # a note is a `#` comment line, so the output still reads back with irprint.parse
+            print(irprint.show(lowered.program) + "\n".join(notes))
+        sys.exit(0)
 
     if command == "check" and "--native" in flags and len(arguments) == 1:
         reports, problems = native_file(arguments[0])
