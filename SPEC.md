@@ -653,6 +653,13 @@ functions only; the errors are ordinary `TypeError`s with a line, a column and a
    fix "Write `let mut` ...") unless the function makes `x` with `let mut` somewhere. So a
    parameter, a loop variable, a `case` name and a plain `let` cannot be given a new value.
    Loose code is unchanged: there it is still the runtime error of section 4. (Since v0.4.0.)
+8. **A match handles every value.** Inside an annotated function, a `match` on an `int`, a
+   `str` or a `float` must end with a catch-all (`case _:` or a name, without `if`), and a match
+   on a `bool` must handle `True` and `False` (or have a catch-all); otherwise it is a check error
+   (`this match on an int must handle every value: end it with 'case _:' (or a name)`, fix "Add
+   `case _:` ..."). A match on an Option or a Result already had to handle both sides. So a
+   match in annotated code can never stop with `no case matches`. Loose code is unchanged.
+   A complete bool match also counts as "returns on every path". (Since v0.4.0.)
 
 Not changed in this part: functions as values, keyword and default arguments, native
 compilation (`--native` refuses `-> None` and everything else it did not support).

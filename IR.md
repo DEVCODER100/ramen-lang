@@ -327,8 +327,13 @@ tests can write IR by hand and check `parse(print(x)) == x`.
 - **`match`**: evaluate the subject once into a slot; for each case in order, a test block
   (`is_some`, `is_ok`, `eq` against the literal) that branches to the case body or to the next
   test; a name pattern binds with `copy` (or `unwrap`); `_` or a name always matches; all
-  bodies jump to one join block. A match with no matching case (only possible for literal
-  patterns without `_`) falls through, exactly like the interpreter.
+  bodies jump to one join block. **Corrected in 3c:** this used to say a match with no
+  matching case "falls through, exactly like the interpreter". That was wrong: the interpreter
+  stops with `no case matches the value 3`. The author's decision: in annotated code a match
+  must handle every value (SPEC.md section 14, rule 8: a catch-all for int, str and float;
+  True and False for bool; Some and None, Ok and Err as before), so lowering never sees a match
+  that can miss, and the IR needs no `no_match` trap. After the last test, lowering ends with
+  `trap internal` (never reached).
 - **`for i in range(a, b, step)`** (CHANGED in 3b, confirmed by the author in 3c): compute
   `n = range.len a, b, step` once (this is what traps on step 0 and on more than 1,000,000
   numbers, at the line and column of `range`, like the interpreter), then a loop with a hidden

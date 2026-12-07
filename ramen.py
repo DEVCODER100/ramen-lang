@@ -42,6 +42,7 @@ FIXES = [
     ("integer overflow", "Use smaller numbers: ints are 64-bit (up to 9223372036854775807)."),
     ("division by zero", "Check the number you divide by before dividing."),
     ("no case matches", "Add a 'case _:' at the end to catch everything else."),
+    ("must handle every value", "Add `case _:` as the last case of the match."),
     ("must handle", "Add the missing case, or end the match with 'case _:'."),
     ("assertion failed", "Fix the code, or fix the condition in the assert."),
     ("has no method", "Check the spelling, or look at what methods this type has."),

@@ -697,7 +697,11 @@ def pattern_heads(pattern):
     if tag in ("p_wild", "p_name"):
         return {"_"}
     if tag == "p_lit":
-        return {"None"} if pattern[1] is NONE else set()
+        if pattern[1] is NONE:
+            return {"None"}
+        if isinstance(pattern[1], bool):  # True and False together cover every bool
+            return {str(pattern[1])}
+        return set()
     if tag == "p_ctor":
         irrefutable = all(pattern_heads(sub) == {"_"} for sub in pattern[3:])
         return {pattern[1]} if irrefutable else set()
@@ -712,7 +716,8 @@ def covers_everything(cases):
     for _, pattern, guard, _ in cases:
         if guard is None:
             heads |= pattern_heads(pattern)
-    return "_" in heads or {"Some", "None"} <= heads or {"Ok", "Err"} <= heads
+    return ("_" in heads or {"Some", "None"} <= heads or {"Ok", "Err"} <= heads
+            or {"True", "False"} <= heads)
 
 
 def check_pattern(pattern, subject, line, signatures):
@@ -1003,6 +1008,14 @@ def check_statement(statement, env, signatures, return_type):
             need = "Some and None" if head(subject) == "Option" else "Ok and Err"
             fail(line, f"this match on a {head(subject)} must handle {need} "
                        "(or end with 'case _:')")
+        elif STRICT and ENFORCE and subject and not covers_everything(cases):
+            # annotated code: like Rust, a match must handle every value, so it can never
+            # stop with "no case matches" (loose code still can)
+            if subject == "bool":
+                fail(line, "this match on a bool must handle True and False "
+                           "(or end with 'case _:')")
+            fail(line, f"this match on {'an' if subject[0] in 'aeiou' else 'a'} {subject} must "
+                       "handle every value: end it with 'case _:' (or a name)")
         result = None
         for _, pattern, guard, block in cases:
             check_pattern(pattern, subject, line, signatures)
