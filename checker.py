@@ -1136,26 +1136,63 @@ def infer_fields(tree, env, signatures):
         FOUND, TYPED, STRICT, FIELD_SINK, IN_FUNCTION = saved
 
 
-def always_returns(block):
-    """Does every path through this block reach a 'return' (or a 'raise')?"""
+def flow(block):
+    """Reachability for one block: (can_finish, can_break).
+    can_finish: can control reach the end of the block and carry on after it?
+    can_break:  is a 'break' for the nearest enclosing loop reachable inside it?
+    A statement after 'return', 'raise', 'break' or 'continue' can never run, so it is ignored."""
+    breaks = False
     for statement in block[1:]:
         label = statement[0]
-        if label in ("return", "raise"):
-            return True
-        if label == "if" and len(statement) == 4:
-            if always_returns(statement[2]) and always_returns(statement[3]):
-                return True
-        if label == "match":
-            cases = statement[2][1:]
-            if covers_everything(cases) and all(always_returns(c[3]) for c in cases):
-                return True
-        if label == "try":
-            body, handler, final, _ = statement[1:]
-            if final and always_returns(final):
-                return True
-            if always_returns(body) and (handler is None or always_returns(handler[1])):
-                return True
-    return False
+        if label in ("return", "raise", "continue"):
+            return False, breaks
+        if label == "break":
+            return False, True
+        finishes, stops = flow_of(statement)
+        breaks = breaks or stops
+        if not finishes:
+            return False, breaks
+    return True, breaks
+
+
+def flow_of(statement):
+    """(can_finish, can_break) for one statement that is not return/raise/break/continue."""
+    label = statement[0]
+    if label == "if":
+        then_finishes, then_breaks = flow(statement[2])
+        if len(statement) < 4:
+            return True, then_breaks
+        else_finishes, else_breaks = flow(statement[3])
+        return then_finishes or else_finishes, then_breaks or else_breaks
+    if label == "while":
+        _, stops = flow(statement[2])
+        forever = statement[1] == ("const", True)
+        return (stops if forever else True), False  # a 'break' here ends only this loop
+    if label.startswith("for "):
+        return True, False  # the list can be empty, and a 'break' ends only this loop
+    if label == "match":
+        cases = statement[2][1:]
+        results = [flow(case[3]) for case in cases]
+        stops = any(r[1] for r in results)
+        if covers_everything(cases):
+            return any(r[0] for r in results), stops
+        return True, stops
+    if label == "try":
+        body, handler, final, _ = statement[1:]
+        results = [flow(body)] + ([flow(handler[1])] if handler else [])
+        finishes = any(r[0] for r in results)
+        stops = any(r[1] for r in results)
+        if final:
+            final_finishes, final_stops = flow(final)
+            return finishes and final_finishes, stops or final_stops
+        return finishes, stops
+    return True, False
+
+
+def always_returns(block):
+    """Does every REACHABLE path through this block end in a 'return' (or 'raise')? A
+    'while true' with no 'break' never ends, so nothing after it needs a 'return'."""
+    return not flow(block)[0]
 
 
 def python_names(block, found):

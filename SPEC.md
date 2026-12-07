@@ -186,6 +186,13 @@ Output:
   every path (`promises to return ...`; this applies to loose functions that write a `->`
   type too). In an **annotated** function a bare `return` is a type error
   (`this function returns int, so return needs a value`); loose code is not checked here.
+- **Reachability.** "Every path" means every *reachable* path. Code after `return`, `raise`,
+  `break` or `continue` in the same block can never run and is ignored by this rule. A
+  `while True:` loop with no reachable `break` for that loop never ends normally, so nothing
+  after it needs a `return`; with a `break` it can end. A `break` inside a nested loop ends
+  only that inner loop. Any other `while` and every `for` can end (the condition can be false,
+  the list can be empty). An `if` ends normally when either branch does (or has no `else`);
+  a `match` that handles every case ends normally when one of its cases does.
 
 ### Typed containers (types with type arguments)
 
