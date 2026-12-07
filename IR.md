@@ -365,3 +365,31 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
 - `list.pop`, `list.push`, `list.set` must have `name=`. No other instruction may.
 - A `unit` function ends in a bare `ret`; a call to it has no result slot.
 - Defined-before-use is checked only in blocks reachable from the entry.
+
+### Notes from the implementation (3b): where lowering or the interpreter differs from the text above
+
+- **`round` of nan / inf** traps `convert` with the text `cannot round nan` (not `cannot turn ... into an
+  int`, which is `f2i`'s text). The interpreter's words win; the table in section 4 is only right for `f2i`.
+- **Mixed int / float comparison** (`a < b`, `a == b` with `a: int`, `b: float`) is **not lowered**.
+  Section 3 said "an explicit `i2f` first", but Python compares an int and a float *exactly*:
+  `9007199254740993 == 9007199254740992.0` is `False`, and `i2f` would make it `True`. For `+ - * / // %` the
+  `i2f` is right (Python converts the int the same way). Decision needed: an exact mixed-compare
+  instruction, or refuse these in `check --native`.
+- **`for ... in range(a, b, step)`** is lowered with a hidden counter and a hidden "current number" instead of
+  `i = a + k*step` (section 8): `k*step` can overflow on a valid range, and an unconditional `cur += step` would
+  overflow after the last number. The step is added only when another round follows:
+  `n = range.len a, b, step; cur = a; k = 0; head: if k < n: body (i = cur) ... next: k += 1; if k < n: cur += step`.
+- **One scope per function** (SPEC.md section 4). The interpreter has no block scope: `let x` again, also
+  inside an `if` or loop, replaces `x` for the rest of the function. Lowering reuses the visible slot when the
+  type and `let mut` agree, and does not lower a function that reads a name after the block that made it, or
+  that makes a name again with another `let mut`.
+- **Assigning to a name that is not `let mut`** (a parameter, a loop variable, a plain `let`) is a run-time error in
+  the interpreter (the checker accepts it). The IR has no trap kind for it, so such a function is not lowered.
+- **`abs`, `min`, `max`, `int(bool)`, `float(bool)`** are lowered with branches (no instruction). `abs` of a
+  float has three cases (`< 0.0` negates; `== 0.0` gives the constant `0.0`, because `abs(-0.0)` is `0.0`; else
+  copy). `min` and `max` replace the first value only by a strictly smaller (larger) one, like Python, which
+  decides ties, `nan` and `-0.0` the same way.
+- **Traps carry the position the interpreter uses**: an operator trap the operator's line and column; `neg`,
+  `abs`, `int`, `round`, `range` and a too-deep call the line and column of the call.
+- **The IR interpreter** raises `interpreter.RamenError` (so `ramen.py` prints the same text) and keeps the call
+  trail; the 100-deep limit counts `main` as the first call, like the top-level `main()` in the interpreter.

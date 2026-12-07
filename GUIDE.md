@@ -261,6 +261,24 @@ are already inside it. It only reads the program; it does not run or build anyth
 - `--json` prints a list of `{function, compilable, reasons: [{line, column, message}]}`.
   If the file has errors, they are shown like `check` shows them and the exit code is 1.
 
+## Seeing the IR
+
+The IR is a flat, typed form of your functions that a compiler works from (IR.md). For the
+simple part of RAMEN (numbers, bools, `if`, `while`, `for ... in range(...)`, calls) you can look
+at it and run it:
+
+```text
+ramen ir file.rmn            show the IR of every function that can be lowered
+ramen ir file.rmn --verify   also check that the IR is well formed
+ramen ir file.rmn --json     the same as JSON
+ramen run --ir file.rmn      run `main` through the IR interpreter
+```
+
+- Only `fn main() -> None:` and what it calls run with `--ir`; statements outside functions do
+  not. The output and the errors are the same as `ramen run`.
+- A function that uses strings, lists, Option, Result or `match` is not lowered yet; `ramen ir`
+  says `# not lowered: name: reason` for it.
+
 ## Errors
 
 `check --json` prints one JSON object:
