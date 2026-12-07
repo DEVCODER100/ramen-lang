@@ -1,0 +1,26 @@
+# The sieve of Eratosthenes with a list[bool].
+
+fn sieve(limit: int) -> list[int]:
+    let mut is_prime: list[bool] = []
+    for i in range(limit + 1):
+        is_prime.append(i >= 2)
+    let mut p = 2
+    while p * p <= limit:
+        if is_prime[p]:
+            let mut multiple = p * p
+            while multiple <= limit:
+                is_prime[multiple] = False
+                multiple += p
+        p += 1
+    let mut primes: list[int] = []
+    for n in range(limit + 1):
+        if is_prime[n]:
+            primes.append(n)
+    return primes
+
+fn main() -> None:
+    let primes = sieve(100)
+    print(primes)
+    print(len(sieve(10000)), sieve(1), sieve(2))
+
+main()

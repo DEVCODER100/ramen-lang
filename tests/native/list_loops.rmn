@@ -1,0 +1,32 @@
+# `for x in xs` goes over a copy of the list made when the loop starts, so appending to xs or
+# changing a later item inside the loop does not change the loop (like the interpreter).
+
+fn main() -> None:
+    let mut xs = [1, 2, 3]
+    for x in xs:
+        xs.append(x * 10)
+    print(xs)
+    let mut ys = [1, 2, 3]
+    for y in ys:
+        if y == 1:
+            ys[2] = 99
+        print(y)
+    print(ys)
+    let mut total = 0
+    let rows: list[list[int]] = [[1, 2], [3], []]
+    for row in rows:
+        for v in row:
+            if v == 2:
+                continue
+            total += v
+    print(total)
+    for w in ["a", "b", "c"]:
+        if w == "b":
+            break
+        print(w)
+    let mut zs: list[int] = []
+    for z in zs:
+        print("never")
+    print("done", len(zs))
+
+main()

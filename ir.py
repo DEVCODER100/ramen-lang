@@ -101,7 +101,8 @@ class Const:
 # ----- instructions -----
 
 TRAP_KINDS = ("overflow", "div_zero", "index", "pop_empty", "pop_index", "frozen",
-              "range_step", "range_big", "too_big", "convert", "too_deep", "internal")
+              "let_mut_frozen", "give_frozen", "range_step", "range_big", "too_big", "convert",
+              "too_deep", "internal")
 
 
 @dataclass(frozen=True)

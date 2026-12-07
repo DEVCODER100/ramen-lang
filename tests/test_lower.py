@@ -207,11 +207,30 @@ fn f(s: str, n: int) -> str:
         self.assertIn("str.get t, -1 @ line 4", text)
         self.assertIn("tostr n", text)
 
-    def test_lists_not_lowered(self):
-        self.skipped("""\
+    def test_lists(self):
+        """Part 3c step 2: let freezes, let mut checks the frozen flag, changes carry the name."""
+        text = self.text("""\
 fn f(xs: list[int]) -> int:
-    return xs[0]
-""", "f", "list[int]")
+    let a = [1, 2]
+    let mut b = xs
+    b.append(a[0])
+    b[0] = b.pop()
+    return len(b)
+""", "f")
+        self.assertIn("list.new", text)
+        self.assertIn('list.push t0, 1 name=""', text)
+        self.assertIn("a = freeze t0", text)
+        self.assertIn("list.is_frozen xs", text)
+        self.assertIn('trap let_mut_frozen "b" @ line 3 col 5', text)
+        self.assertIn('list.push b, t', text)
+        self.assertIn('name="b"', text)
+        self.assertIn("list.pop b name=\"b\" @ line 5", text)
+        self.assertIn("list.len b", text)
+
+    def test_for_over_a_list_copies_it_first(self):
+        text = self.text("fn f(xs: list[str]) -> None:\n    for x in xs:\n        print(x)\n", "f")
+        self.assertIn("for1_copy:", text)
+        self.assertIn("x = list.get t0, t2 @ line 2", text)
 
     def test_mixed_comparison_not_lowered(self):
         self.skipped("""\

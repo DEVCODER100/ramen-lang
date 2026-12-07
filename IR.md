@@ -177,9 +177,11 @@ must count the depth, which costs a counter on every call. See question 7b.
 | `overflow` | `integer overflow (ints are 64-bit: -9223372036854775808 to 9223372036854775807)` | checked `i64` arithmetic, `f2i`, `round`, a literal too big |
 | `div_zero` | `division by zero` | `/`, `//`, `%`, ints and floats |
 | `index` | `index {i} is out of range (length is {n})` | `list.get`, `list.set`, `str.get` |
-| `pop_empty` | `cannot pop from an empty list` | `list.pop` |
-| `pop_index` | `pop index {i} is out of range (length is {n})` | `list.pop` with an index |
-| `frozen` | `cannot change '{name}': the value is frozen` | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
+| `pop_empty` | `pop failed: cannot pop from an empty list` | `list.pop` |
+| `pop_index` | `pop failed: pop index {i} is out of range (length is {n})` | `list.pop` with an index |
+| `frozen` | `cannot change '{name}': the value is frozen` (`cannot change a value: ...` when name is `""`) | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
+| `let_mut_frozen` | `cannot make '{name}' with 'let mut': the value is frozen` | a `trap` after `list.is_frozen` (3c) |
+| `give_frozen` | `cannot give '{name}' a frozen value: it must stay changeable` | a `trap` after `list.is_frozen` (3c) |
 | `range_step` | `range step cannot be 0` | `range.len` |
 | `range_big` | `range is too big (limit 1000000)` | `range.len` |
 | `too_big` | `the result is too big (limit 10000000 items)` | `str.concat` (and later list `+`) |
@@ -194,15 +196,28 @@ and are never frozen. Strict types do **not** say which a list is: `fn grow(xs: 
 can be called with a frozen list or with a changeable one, and the answer is only known at run
 time. So a list value in the IR carries a **frozen flag**, and:
 
-- `let x = <list>` lowers to `list.freeze` (a deep copy that is marked frozen; a backend may
-  skip the copy when the source is a fresh literal, which is invisible to the program);
-- `let mut x = <list>` of an already changeable value needs no copy; `.copy()` is not in the
-  subset;
+- `let x = <value with a list in it>` lowers to `freeze` (a deep copy in which every list is
+  marked frozen; a backend may skip the copy when the source is a fresh literal, which is
+  invisible to the program). **Changed in 3c** (author's decision): it was `list.freeze`, typed
+  `list<T>` only, but `let` freezes **through** `Some`/`Ok`/`Err` too (`let o = Some(m)`, then
+  `m.append(2)` must not show in `o`), so the instruction is now `freeze` and takes any type
+  (on a value with no list in it, it is a plain copy; lowering only emits it when there is one).
+- `let mut x = <list>` keeps the same list (no copy), but the interpreter **refuses a frozen
+  one** (`cannot make 'x' with 'let mut'`), and so does `x = <list>` for a `let mut x`
+  (`cannot give 'x' a frozen value`). Whether a list is frozen is only known at run time (a
+  parameter can be either), so **3c added** (author's decision) `dst = list.is_frozen xs` (no
+  trap) and the trap kinds `let_mut_frozen` and `give_frozen`: lowering emits
+  `t = list.is_frozen v; branch t, frozenN_trap, frozenN_ok` and `frozenN_trap: trap
+  let_mut_frozen "x" @ line col`. A new list literal is never frozen, so it needs no test.
+  Only a value of type `list<T>` is checked: `Some(frozen list)` itself is not frozen.
 - `list.set`, `list.push` and `list.pop` check the flag and trap `frozen`, using the *name of
-  the variable the change went through* (an operand of the instruction, a string constant).
+  the variable the change went through* (an operand of the instruction, a string constant):
+  the first name of `xs[0][1]`, a parameter name, ... When there is no name
+  (`make().append(3)`), the name is `""` and the message says `cannot change a value` (3c,
+  author's decision; the verifier accepts `name=""`).
 
-Strings, numbers, `bool`, `Option` and `Result` need nothing (they cannot be changed, or in
-`Option[list[int]]` the inside list follows the same flag).
+Strings, numbers and `bool` need nothing (they cannot be changed). In `Option[list[int]]` the
+inside list follows the same flag.
 
 This is the biggest hidden rule in the subset. I propose to put it in the IR from the start
 (question 8), because adding a flag later changes every list instruction.
@@ -258,7 +273,8 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | `list.set xs, i, v name="xs"` | `list<T>, i64, T` | `index`, `frozen` |
 | `dst = list.pop xs [, i] name="xs"` | `list<T> [, i64] -> T` | `pop_empty`, `pop_index`, `frozen` |
 | `dst = list.len xs` | `list<T> -> i64` | |
-| `dst = list.freeze xs` | `list<T> -> list<T>` (deep copy, marked frozen) | |
+| `dst = freeze a` | `T -> T` (deep copy, every list inside marked frozen; was `list.freeze` until 3c) | |
+| `dst = list.is_frozen xs` | `list<T> -> bool` (added in 3c) | |
 | `dst = range.len a, b, step` | `i64 x3 -> i64`: how many numbers `range(a, b, step)` makes | `range_step`, `range_big` |
 
 A list literal `[a, b, c]` is `list.new` then three `list.push`. (A bulk instruction can be
@@ -324,9 +340,13 @@ tests can write IR by hand and check `parse(print(x)) == x`.
   keeps its own copies of `cur` and `step`, so a body that changes `a` or `step` does not disturb
   it. `range(b)` and `range(a, b)` are the step-1 cases. Tests: `tests/test_ir_traps.py` (step 0,
   1,000,001 numbers up, down and by 2, exactly 1,000,000 numbers) and 120 random loops.
-- **`for x in xs`** (a list): evaluate the list once, `n = list.len`, a counter `k` from 0 to
-  `n`, `x = list.get xs, k` at the top of each round (length read each round, so a body that
-  appends behaves exactly as the interpreter's loop; to be confirmed in 3c).
+- **`for x in xs`** (a list) (**changed in 3c**): the interpreter (and the VM) loop over a
+  **copy** of the list made when the loop starts (`interpreter.iterate` returns `list(items)`),
+  so a body that appends to `xs`, or changes an item it has not reached yet, does not change the
+  loop. The "length read each round" idea was wrong. Lowering makes the copy with existing
+  instructions (`list.new`, then `list.get` + `list.push` for each item: the items themselves are
+  shared, as in Python's `list(items)`), then a counter `k` from 0 to `n` with
+  `x = list.get copy, k`. A backend may skip the copy when the list is frozen.
 - **`and` / `or`**: short-circuit with a `branch`: `a and b` is "`r = copy a`; if `r` then `r = copy b`".
   Strict code only has bools here, so the result is a bool.
 - **`break` / `continue`**: `jump` to the loop's exit block / to its "next round" block (the

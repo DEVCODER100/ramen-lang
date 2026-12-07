@@ -1,0 +1,45 @@
+# Bubble sort (in place) and binary search on a list[int].
+
+fn bubble_sort(xs: list[int]) -> None:
+    let n = len(xs)
+    for i in range(n):
+        let mut swapped = False
+        for j in range(n - 1 - i):
+            if xs[j] > xs[j + 1]:
+                let tmp = xs[j]
+                xs[j] = xs[j + 1]
+                xs[j + 1] = tmp
+                swapped = True
+        if not swapped:
+            break
+
+fn binary_search(xs: list[int], wanted: int) -> int:
+    let mut low = 0
+    let mut high = len(xs) - 1
+    while low <= high:
+        let middle = (low + high) // 2
+        if xs[middle] == wanted:
+            return middle
+        if xs[middle] < wanted:
+            low = middle + 1
+        else:
+            high = middle - 1
+    return -1
+
+fn main() -> None:
+    let mut xs = [38, 27, 43, 3, 9, 82, 10, -5, 3, 0]
+    bubble_sort(xs)
+    print(xs)
+    print(binary_search(xs, 43), binary_search(xs, -5), binary_search(xs, 4))
+    let mut big: list[int] = []
+    for i in range(200):
+        big.append((i * 7919) % 211)
+    bubble_sort(big)
+    print(big[0], big[199], binary_search(big, 100))
+    let mut one = [1]
+    bubble_sort(one)
+    let mut none: list[int] = []
+    bubble_sort(none)
+    print(one, none, binary_search(none, 1))
+
+main()
