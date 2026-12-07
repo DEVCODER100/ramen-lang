@@ -603,11 +603,11 @@ class FunctionLowerer:
         """min / max like Python: take the first, then replace it only by a strictly smaller
         (larger) one. That decides ties and nan the same way."""
         kinds = {self.kind(argument) for argument in arguments}
-        if len(kinds) != 1 or kinds.pop() not in (I64, F64):
+        if len(kinds) != 1 or kinds.pop() not in (I64, F64, STR):
             raise NotLowered(f"{name}() of these values is not lowered yet", position)
         kind = self.kind(arguments[0])
         operands = [self.expr(argument) for argument in arguments]  # all of them, first
-        suffix = "i" if kind == I64 else "f"
+        suffix = {I64: "i", F64: "f", STR: "s"}[kind]
         test = f"{'lt' if name == 'min' else 'gt'}.{suffix}"
         result = self.temp(kind)
         self.emit("copy", result, (operands[0],))
