@@ -4,6 +4,7 @@ same programs every time. Any difference in output or error is a bug in one of t
 import random
 import unittest
 
+from tests import fuzzgen
 from tests.engines import run_all
 from tests.helpers import ProgramHelpers
 
@@ -118,6 +119,42 @@ class Fuzz(ProgramHelpers):
         self.assertGreaterEqual(len(kinds), 3, kinds)
         # min(int, float) has no known type, so the checker refuses a few programs: not a test
         self.assertLess(sum(n for k, n in kinds.items() if k.startswith("TypeError")), 30, kinds)
+
+    # ----- part 3c: strings, lists, Option, Result and match (programs from tests/fuzzgen.py) --
+
+    def run_generated(self, make, seed, count, prefix):
+        """Make `count` programs with a fixed seed; the three engines must agree on each. Returns
+        how many ended each way ("ok" or the start of the runtime error)."""
+        rng = random.Random(seed)
+        kinds = {}
+        for number in range(count):
+            source = make(rng)
+            path = self.write(f"{prefix}{number}.rmn", source)
+            results = run_all(path)
+            with self.subTest(prefix=prefix, number=number):
+                self.assertEqual(results["vm"], results["tree"], source)
+                self.assertEqual(results["ir"], results["tree"], source)
+            problem = results["tree"][1]
+            label = problem["type"] + ": " + problem["message"][:24] if problem else "ok"
+            kinds[label] = kinds.get(label, 0) + 1
+        # every program is well typed: no TypeError or checker error, only runtime errors
+        self.assertEqual([k for k in kinds if k != "ok" and not k.startswith("RuntimeError")],
+                         [], kinds)
+        return kinds
+
+    def test_random_string_programs_agree(self):
+        kinds = self.run_generated(fuzzgen.string_program, 3001, 400, "str")
+        self.assertGreater(kinds.get("ok", 0), 150, kinds)
+        self.assertGreaterEqual(len(kinds), 2, kinds)
+
+    def test_random_list_programs_agree(self):
+        kinds = self.run_generated(fuzzgen.list_program, 3002, 400, "list")
+        self.assertGreater(kinds.get("ok", 0), 120, kinds)
+        self.assertGreaterEqual(len(kinds), 5, kinds)  # index, pop, frozen, empty, range...
+
+    def test_random_option_programs_agree(self):
+        kinds = self.run_generated(fuzzgen.option_program, 3003, 300, "opt")
+        self.assertGreater(kinds.get("ok", 0), 120, kinds)
 
 
 if __name__ == "__main__":

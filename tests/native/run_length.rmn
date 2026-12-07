@@ -1,0 +1,43 @@
+# Run-length encoding of strings: "aaabcc" -> "3a1b2c", and back.
+
+fn encode(text: str) -> str:
+    if len(text) == 0:
+        return ""
+    let mut out = ""
+    let mut current = text[0]
+    let mut count = 1
+    for i in range(1, len(text)):
+        if text[i] == current:
+            count += 1
+        else:
+            out += str(count) + current
+            current = text[i]
+            count = 1
+    return out + str(count) + current
+
+fn digit_value(c: str) -> int:
+    let digits = "0123456789"
+    for i in range(10):
+        if digits[i] == c:
+            return i
+    return -1
+
+fn decode(code: str) -> str:
+    let mut out = ""
+    let mut count = 0
+    for i in range(len(code)):
+        let d = digit_value(code[i])
+        if d >= 0:
+            count = count * 10 + d
+        else:
+            for k in range(count):
+                out += code[i]
+            count = 0
+    return out
+
+fn main() -> None:
+    for text in ["aaabcc", "", "x", "zzzzzzzzzzzz", "abab"]:
+        let code = encode(text)
+        print(code, decode(code) == text)
+
+main()

@@ -1,0 +1,47 @@
+# Matrices as list[list[int]]: build, transpose, multiply, and print.
+
+fn identity(n: int) -> list[list[int]]:
+    let mut rows: list[list[int]] = []
+    for i in range(n):
+        let mut row: list[int] = []
+        for j in range(n):
+            if i == j:
+                row.append(1)
+            else:
+                row.append(0)
+        rows.append(row)
+    return rows
+
+fn transpose(m: list[list[int]]) -> list[list[int]]:
+    let mut out: list[list[int]] = []
+    for j in range(len(m[0])):
+        let mut row: list[int] = []
+        for i in range(len(m)):
+            row.append(m[i][j])
+        out.append(row)
+    return out
+
+fn multiply(a: list[list[int]], b: list[list[int]]) -> list[list[int]]:
+    let mut out: list[list[int]] = []
+    for i in range(len(a)):
+        let mut row: list[int] = []
+        for j in range(len(b[0])):
+            let mut total = 0
+            for k in range(len(b)):
+                total += a[i][k] * b[k][j]
+            row.append(total)
+        out.append(row)
+    return out
+
+fn main() -> None:
+    let m = [[1, 2, 3], [4, 5, 6]]
+    print(transpose(m))
+    print(multiply(m, transpose(m)))
+    print(multiply(identity(2), m) == m, identity(3))
+    let mut power = identity(2)
+    let step = [[1, 1], [1, 0]]
+    for i in range(10):
+        power = multiply(power, step)
+    print("fib(10) =", power[0][1])
+
+main()

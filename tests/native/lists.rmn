@@ -1,0 +1,33 @@
+# Lists: literals, nested lists, indexing (also negative), set, +=, append, pop, len, xs.len(),
+# ==, print, and lists passed to functions (by reference).
+
+fn squares(n: int) -> list[int]:
+    let mut out: list[int] = []
+    for i in range(n):
+        out.append(i * i)
+    return out
+
+fn fill(xs: list[int], value: int) -> None:
+    for i in range(len(xs)):
+        xs[i] = value
+
+fn main() -> None:
+    let mut xs = squares(5)
+    print(xs, len(xs), xs.len(), xs[0], xs[-1], xs[-5])
+    xs[1] = 100
+    xs[-1] += 1
+    xs.append(-3)
+    print(xs, xs.pop(), xs.pop(0), xs)
+    fill(xs, 7)
+    print(xs)
+    let mut grid: list[list[int]] = [[1, 2], [3, 4], []]
+    grid[2].append(5)
+    grid[0][1] = 20
+    print(grid, grid[1][-1], len(grid[2]))
+    let words = ["ramen", "it's", "a \"quote\""]
+    print(words, [1.5, -0.0, 10000000000000000.0, 0.1], [True, False], [[["deep"]]])
+    print(xs == [7, 7, 7, 7], [1, 2] != [1, 2], [[1], [2]] == [[1], [2]], [0.5] == [0.5])
+    let mut empty: list[str] = []
+    print(empty, len(empty), empty == [])
+
+main()

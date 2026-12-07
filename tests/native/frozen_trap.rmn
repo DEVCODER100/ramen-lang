@@ -1,0 +1,16 @@
+# `let` keeps a frozen copy. Changing it, even inside a function it is passed to, stops the
+# program, on every engine, with the name the change went through.
+
+fn add_one(xs: list[int]) -> None:
+    xs.append(1)
+
+fn main() -> None:
+    let mut changing = [0]
+    add_one(changing)
+    let snapshot = changing
+    add_one(changing)
+    print(changing, snapshot)
+    add_one(snapshot)
+    print("never")
+
+main()

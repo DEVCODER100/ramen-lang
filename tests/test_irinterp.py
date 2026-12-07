@@ -180,7 +180,7 @@ class OtherInstructions(unittest.TestCase):
                                               "(length is 0)"))
 
     def test_frozen_list(self):
-        _, error = run(body("xs = list.new", "ys = list.freeze xs",
+        _, error = run(body("xs = list.new", "ys = freeze xs",
                             'list.push ys, 1 name="ys" @ line 5',
                             locals_=[("xs", "list<i64>"), ("ys", "list<i64>")]))
         self.assertIn("cannot change 'ys': the value is frozen", str(error))

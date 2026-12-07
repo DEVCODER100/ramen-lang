@@ -23,9 +23,28 @@ def read(path):
 
 class NativePrograms(unittest.TestCase):
     def test_there_are_enough_programs(self):
-        self.assertGreaterEqual(len(PROGRAMS), 12)
+        self.assertGreaterEqual(len(PROGRAMS), 30)
         for path in PROGRAMS:
             self.assertTrue(os.path.exists(path[:-4] + ".out"), path)
+
+    def test_every_trap_kind_has_a_program(self):
+        """Each kind of runtime error the IR can raise is the expected error of at least one
+        program here (the trap tests check them one by one too). `internal` is a compiler bug,
+        never a program's error."""
+        from ir import TRAP_KINDS
+        starts = {"overflow": "integer overflow", "div_zero": "division by zero",
+                  "index": "index ", "pop_empty": "pop failed: cannot pop",
+                  "pop_index": "pop failed: pop index", "frozen": "cannot change",
+                  "let_mut_frozen": "cannot make", "give_frozen": "cannot give",
+                  "empty": "min needs at least one value", "range_step": "range step",
+                  "range_big": "range is too big", "too_big": "the result is too big",
+                  "convert": "cannot turn", "too_deep": "too many calls"}
+        self.assertEqual(set(starts) | {"internal"}, set(TRAP_KINDS))
+        messages = [read(path[:-4] + ".err").split("\n")[0] for path in PROGRAMS
+                    if os.path.exists(path[:-4] + ".err")]
+        for kind, start in starts.items():
+            with self.subTest(kind):
+                self.assertTrue(any(m.startswith(start) for m in messages), kind)
 
     def test_the_three_engines_agree_with_the_expected_output(self):
         for path in PROGRAMS:
@@ -60,7 +79,8 @@ class NativePrograms(unittest.TestCase):
                 self.assertEqual(irprint.parse(irprint.show(result.program)), result.program)
 
     def test_stdout_stderr_and_exit_code_of_the_command_line(self):
-        for name in ("fib", "factorial", "deep_recursion"):
+        for name in ("fib", "factorial", "deep_recursion", "strings", "frozen_trap",
+                     "stack_underflow", "result_parser"):
             with self.subTest(name):
                 path = os.path.join(FOLDER, name + ".rmn")
                 tree = command_line(path, "tree")
@@ -80,7 +100,8 @@ class NativePrograms(unittest.TestCase):
             self.assertIn("there is no `fn main() -> None:`", problem["message"])
             other = os.path.join(folder, "bad_main.rmn")
             with open(other, "w", encoding="utf-8") as file:
-                file.write('fn main() -> None:\n    print("hi")\n\nmain()\n')
+                file.write('fn main() -> None:\n    let d: dict[str, int] = {}\n    print(d)\n'
+                           '\nmain()\n')
             problem = ramen.run_file(other, "run", "ir")
             self.assertEqual(problem["type"], "IRError")
             self.assertIn("main", problem["message"])

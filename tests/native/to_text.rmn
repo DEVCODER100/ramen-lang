@@ -1,0 +1,20 @@
+# str(x) of every type in the subset gives the same text print shows: strings are quoted inside
+# lists, Some, Ok and Err, and floats look the same as when printed.
+
+fn label(xs: list[str]) -> str:
+    return "items: " + str(xs)
+
+fn main() -> None:
+    print(str(42) + str(-0.0) + str(True) + str("plain"))
+    print(label(["a", "it's", "b\"c"]))
+    let grid: list[list[float]] = [[0.1, 2.0], [], [10000000000000000.0]]
+    print(str(grid), len(str(grid)))
+    let o: Option[str] = Some("x")
+    let n: Option[int] = None
+    let r: Result[int, str] = Err("bad")
+    let k: Result[list[bool], str] = Ok([True, False])
+    print(str(o) + " " + str(n) + " " + str(r) + " " + str(k))
+    print(str([]), str(None), str(Some([Some(1)])))
+    print(str(o) == "Some('x')", str([1, 2]) == "[1, 2]")
+
+main()

@@ -3,8 +3,8 @@
 The core is: int, float, bool and unit; let, let mut, assignment; checked arithmetic;
 comparisons; and / or / not; if / elif / else; while; for over range(...); break and continue;
 calls (recursion too); return; print of numbers and bools; int() float() abs() min() max()
-round(). Everything else (str, list, Option, Result, match ...) is reported as "not lowered
-yet" with a reason. That is a `NotLowered` exception inside the walk, caught for each function:
+round(). Part 3c adds str (literals, +, len, indexing, str(x), comparisons, print), then
+lists, Option, Result and match. Anything else is reported as "not lowered yet" with a reason. That is a `NotLowered` exception inside the walk, caught for each function:
 lowering never crashes on a program that `ramen check --native` accepts.
 
 How a function is lowered:
@@ -18,10 +18,11 @@ import checker
 import irprint
 import irverify
 import nativecheck
-from ir import (BOOL, F64, I64, SIMPLE_TYPES, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch, Const,
-                Function, Instr, Jump, Local, Program, Ret, Trap)
+from ir import (BOOL, F64, I64, SIMPLE_TYPES, STR, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch,
+                Const, Function, Instr, Jump, Local, Program, Ret, Trap, list_of, option_of,
+                result_of)
 
-CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT}
+CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT, "str": STR}
 COMPARE = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge"}
 INT_OPS = {"+": "add.i", "-": "sub.i", "*": "mul.i", "//": "floordiv.i", "%": "mod.i",
            "/": "truediv.i"}
@@ -29,7 +30,7 @@ FLOAT_OPS = {"+": "add.f", "-": "sub.f", "*": "mul.f", "/": "div.f", "//": "floo
              "%": "mod.f"}
 
 
-NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None"}  # IR type -> source type
+NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None", STR: "str"}  # IR -> source
 
 
 # Words the IR text form uses itself. A source variable called `ret` or `true` must not become a
@@ -60,12 +61,55 @@ def where(position):
     return int(position), getattr(position, "column", None)
 
 
+CONTAINERS = {"list": (1, list_of), "Option": (1, option_of), "Result": (2, result_of)}
+
+
 def core_type(kind, what):
+    """The IR type of a source type such as "int" or "list[list[str]]"."""
     if kind in CORE_TYPES:
         return CORE_TYPES[kind]
+    name, inside = checker.split_type(kind) if kind else (None, ())
+    if name in CONTAINERS and len(inside) == CONTAINERS[name][0]:
+        parts = []
+        for part in inside:
+            if part in ("None", "any") or part is None:
+                break
+            parts.append(core_type(part, what))
+        else:
+            return CONTAINERS[name][1](*parts)
     shown = "an unknown type" if kind is None else f"the type {kind}"
-    raise NotLowered(f"{what} has {shown}, which is not lowered yet (only int, float, bool "
-                     "and None are in the core)")
+    raise NotLowered(f"{what} has {shown}, which is not lowered yet")
+
+
+def printable(kind):
+    """The IR type of a value that is only printed: unknown parts (`[]`, `None`, the other side
+    of `Ok(1)`) do not change what print shows, so they become i64. None if not possible."""
+    if kind in (None, "any", "list", "Option", "Result"):
+        return {"list": list_of(I64), "Option": option_of(I64),
+                "Result": result_of(I64, I64)}.get(kind, I64 if kind == "any" else None)
+    name, inside = checker.split_type(kind)
+    if kind in CORE_TYPES:
+        return CORE_TYPES[kind]
+    if name in CONTAINERS and len(inside) == CONTAINERS[name][0]:
+        parts = [printable(part) for part in inside]
+        return None if None in parts else CONTAINERS[name][1](*parts)
+    return None
+
+
+def holds_list(kind):
+    """Does a value of this IR type have a list in it (so `let` must freeze it)?"""
+    return kind.name == "list" or any(holds_list(part) for part in kind.args)
+
+
+def root_name(node):
+    """The variable a change goes through, like interpreter.root_name: `xs` for `xs[0][1]`,
+    "" when there is none (`make().append(1)`: the error then says "a value")."""
+    label = node[0]
+    if label.startswith("name ") and "." not in label:
+        return label.split()[1]
+    if label in ("attr", "index", "slice"):
+        return root_name(node[1])
+    return ""
 
 
 def signature(node):
@@ -102,6 +146,7 @@ class FunctionLowerer:
         self.blocks = []
         self.cur = None
         self.loops = []  # [(continue label, break label)]
+        self.here = node[3]  # the position of the statement being lowered
 
     # ----- slots and blocks -----
 
@@ -185,11 +230,11 @@ class FunctionLowerer:
         if not self.terminated:
             self.cur.terminator = terminator
 
-    def emit(self, op, dst=None, args=(), position=None, callee=None):
+    def emit(self, op, dst=None, args=(), position=None, callee=None, name=None):
         if self.terminated:  # an expression went on after a trap: its code is never reached
             self.start(f"dead{len(self.blocks)}")
         line, column = where(position)
-        self.cur.instrs.append(Instr(op, dst, tuple(args), callee=callee, line=line,
+        self.cur.instrs.append(Instr(op, dst, tuple(args), callee=callee, name=name, line=line,
                                      column=column))
 
     def value(self, op, args, kind, into=None, position=None):
@@ -211,21 +256,29 @@ class FunctionLowerer:
         from typedtree import show_expression
         return show_expression(node)
 
-    def expr(self, node, into=None):
+    def expr(self, node, into=None, expect=None):
         """Lower an expression; give back an operand. With `into` (a slot name) a single
-        instruction may write straight into that slot, so a caller must still `store` after."""
+        instruction may write straight into that slot, so a caller must still `store` after.
+        `expect` is the IR type the place wants: it gives `[]` (and None, Some, Ok, Err) a type
+        when the typed tree only knows "list" (in `xs == []`, `xs.append([])`, `ys = []`)."""
         label, *children = node
         if label.startswith("number "):
             return Const(int(label.split()[1]))
         if label.startswith("float "):
             return Const(float(label.split()[1]))
+        if label.startswith("string "):
+            return Const(children[0])
         if label.startswith("bignum"):  # does not fit in 64 bits: the interpreter raises overflow
             self.terminate(Trap("overflow", (), *where(children[0])))
             return Const(0)
         if label == "const":
             if isinstance(children[0], bool):
                 return Const(children[0])
-            raise NotLowered("the value None is only lowered in `return`")
+            kind = self.kind_or(node, expect)  # None: an empty Option
+            if kind.name != "option":
+                raise NotLowered("the value None is only lowered as an Option",
+                                 checker.position(node))
+            return self.value("none", (), kind, into)
         if label.startswith("name "):
             return Local(self.lookup(label.split()[1], node)[0])
         if label in INT_OPS:
@@ -243,7 +296,13 @@ class FunctionLowerer:
             return self.value("neg.i" if kind == I64 else "neg.f", (self.expr(children[0]),),
                               kind, into, children[1])
         if label.startswith("call "):
-            return self.call(node, label.split()[1], children, into)
+            return self.call(node, label.split()[1], children, into, expect=expect)
+        if label == "index":
+            return self.index(node, children, into)
+        if label == "list":
+            return self.list_literal(node, children, into, expect)
+        if label == "mcall":
+            return self.method(node, children, into)
         raise NotLowered(f"{self.describe(label)} is not lowered yet", checker.position(node))
 
     def describe(self, label):
@@ -264,6 +323,9 @@ class FunctionLowerer:
     def arithmetic(self, label, node, children, into):
         left, right, position = children
         kinds = (self.kind(left), self.kind(right))
+        if kinds == (STR, STR) and label == "+":
+            first, second = self.expr(left), self.expr(right)
+            return self.value("str.concat", (first, second), STR, into, position)
         if not all(kind in (I64, F64) for kind in kinds):
             raise NotLowered(f"`{label}` between {kinds[0]} and {kinds[1]} is not lowered yet",
                              position)
@@ -278,21 +340,32 @@ class FunctionLowerer:
 
     def comparison(self, label, node, children, into):
         left, right, position = children
-        kinds = (self.kind(left), self.kind(right))
+        kinds = self.pair_kinds(left, right)
         if kinds[0] != kinds[1]:
             # Python compares an int and a float exactly; i2f first would be wrong above 2**53
-            raise NotLowered(f"comparing {NAMES[kinds[0]]} with {NAMES[kinds[1]]} is not lowered yet "
-                             "(IR.md says i2f first, but that is wrong for ints above 2**53)",
-                             position)
-        if kinds[0] not in (I64, F64, BOOL):
-            raise NotLowered(f"comparing {kinds[0]} values is not lowered yet", position)
-        first, second = self.expr(left), self.expr(right)
-        if label in ("==", "!="):
+            raise NotLowered("mixed int/float comparison; convert with float(...) first "
+                             "(check --native refuses it too)", position)
+        if label not in ("==", "!=") and kinds[0] not in (I64, F64, STR):
+            raise NotLowered(f"ordering {kinds[0]} values is not lowered", position)
+        first, second = self.expr(left, expect=kinds[0]), self.expr(right, expect=kinds[1])
+        if label in ("==", "!="):  # deep and structural for lists, Option and Result
             return self.value("eq" if label == "==" else "ne", (first, second), BOOL, into)
-        if kinds[0] == BOOL:
-            raise NotLowered("ordering bools is not lowered", position)
-        suffix = "i" if kinds[0] == I64 else "f"
+        suffix = {I64: "i", F64: "f", STR: "s"}[kinds[0]]
         return self.value(f"{COMPARE[label]}.{suffix}", (first, second), BOOL, into)
+
+    def pair_kinds(self, left, right):
+        """The types of the two sides of `==`: an untyped `[]` (or None) takes the other's."""
+        try:
+            first = self.kind(left)
+        except NotLowered:
+            try:
+                second = self.kind(right)
+            except NotLowered:  # `Err("a") == Err("a")`: the unknown side never holds a value
+                second = printable(self.typed.type_of(right))
+                if second is None or printable(self.typed.type_of(left)) != second:
+                    raise
+            return self.kind_or(left, second), second
+        return first, self.kind_or(right, first)
 
     def logic(self, label, children):
         """`a and b`: r = a; if r: r = b.   `a or b`: r = a; if not r: r = b."""
@@ -328,14 +401,15 @@ class FunctionLowerer:
 
     # ----- calls and built-in functions -----
 
-    def call(self, node, name, children, into, statement=False):
+    def call(self, node, name, children, into, statement=False, expect=None):
         position, arguments = children[0], children[1:]
         if name in self.signatures:
             params, returns = self.signatures[name]
             if len(arguments) != len(params):
                 raise NotLowered(f"`{name}` is called with the wrong number of arguments",
                                  position)
-            operands = tuple(self.expr(argument) for argument in arguments)
+            operands = tuple(self.expr(argument, expect=kind)
+                             for argument, (_, kind) in zip(arguments, params))
             if returns == UNIT:
                 if not statement:
                     raise NotLowered(f"the value of `{name}(...)` (a function returning "
@@ -348,9 +422,36 @@ class FunctionLowerer:
             return Local(dst)
         if name in self.functions:
             raise NotLowered(f"calls `{name}`, which is not lowered yet", position)
+        if name in ("Some", "Ok", "Err") and len(arguments) == 1:
+            return self.constructor(node, name, arguments[0], into, expect)
         return self.builtin(node, name, arguments, position, into)
 
+    def constructor(self, node, name, argument, into, expect):
+        """Some(x), Ok(x), Err(e). The typed tree may know only one side (`Ok(1)` is
+        Result[int, any]); then the place it stands in (`expect`) gives the full type."""
+        kind = self.kind_or(node, expect)
+        wanted = "option" if name == "Some" else "result"
+        if kind.name != wanted:
+            raise NotLowered(f"{name}(...) is not lowered here", checker.position(node))
+        inside = kind.args[1] if name == "Err" else kind.args[0]
+        value = self.expr(argument, expect=inside)
+        return self.value(name.lower(), (value,), kind, into)
+
     def builtin(self, node, name, arguments, position, into):
+        if name == "len" and len(arguments) == 1:
+            kind = self.kind(arguments[0])
+            if kind == STR:
+                return self.value("str.len", (self.expr(arguments[0]),), I64, into)
+            if kind.name == "list":
+                return self.value("list.len", (self.expr(arguments[0]),), I64, into)
+            raise NotLowered(f"len() of {kind} is not lowered yet", position)
+        if name == "str" and len(arguments) == 1:
+            # like print: an unknown part (str([]), str(None)) does not change the text
+            kind = self.kind_or(arguments[0], printable(self.typed.type_of(arguments[0])))
+            if kind == STR:
+                return self.expr(arguments[0])
+            # str(x) is the text print shows (strings quoted inside lists, Some, Ok, Err)
+            return self.value("tostr", (self.expr(arguments[0], expect=kind),), STR, into)
         if name == "int" and len(arguments) == 1:
             return self.to_int(arguments[0], into, position)
         if name == "float" and len(arguments) == 1:
@@ -364,6 +465,10 @@ class FunctionLowerer:
             return self.absolute(arguments[0], position)
         if name in ("min", "max") and len(arguments) >= 2:
             return self.extreme(name, arguments, position)
+        if name in ("min", "max") and len(arguments) == 1:
+            return self.extreme_of_list(name, arguments[0], position)
+        if name == "range" and 1 <= len(arguments) <= 3:
+            return self.range_list(arguments, position, into)
         if name == "round" and len(arguments) == 1:
             kind = self.kind(arguments[0])
             if kind == I64:
@@ -374,6 +479,67 @@ class FunctionLowerer:
             raise NotLowered("round(x, digits) is not lowered yet (it gives a float, and the "
                              "IR has no instruction for it)", position)
         raise NotLowered(f"the built-in `{name}` is not lowered yet", position)
+
+    def index(self, node, children, into):
+        """`s[i]`: bounds-checked, a negative index counts from the end (str.get / list.get)."""
+        target, position = children[0], children[2]
+        kind = self.kind(target)
+        items, number = self.expr(target), self.expr(children[1])
+        if kind == STR:
+            return self.value("str.get", (items, number), STR, into, position)
+        if kind.name == "list":
+            return self.value("list.get", (items, number), kind.args[0], into, position)
+        raise NotLowered(f"indexing {kind} is not lowered yet", position)
+
+    def kind_or(self, node, expect):
+        """The IR type of `node`, or `expect` when the typed tree does not know it fully."""
+        try:
+            return self.kind(node)
+        except NotLowered:
+            if expect is None:
+                raise
+            return expect
+
+    def list_literal(self, node, items, into, expect=None):
+        """`[a, b]`: list.new, then one list.push for each item (a new list is never frozen,
+        so the push cannot trap; it still carries the statement's position, as the verifier
+        wants for every push)."""
+        kind = self.kind_or(node, expect)
+        operands = [self.expr(item, expect=kind.args[0]) for item in items]
+        result = self.value("list.new", (), kind, into)
+        for operand in operands:
+            self.emit("list.push", None, (result, operand), self.here, name="")
+        return result
+
+    def method(self, node, children, into, statement=False):
+        """xs.append(v), xs.pop(), xs.pop(i), xs.len() on a list."""
+        target, name, position, *arguments = children
+        kind = self.kind(target)
+        if kind.name != "list":
+            raise NotLowered(f"the method `{name}` of {kind} is not lowered", position)
+        items = self.expr(target)
+        item = kind.args[0]
+        operands = [self.expr(argument, expect=item if name == "append" else I64)
+                    for argument in arguments]
+        who = root_name(target)
+        if name == "append" and len(operands) == 1:
+            if not statement:
+                raise NotLowered("the value of append(...) is used", position)
+            self.emit("list.push", None, (items, operands[0]), position, name=who)
+            return Const(UNIT_VALUE)
+        if name == "pop" and len(operands) <= 1:
+            return self.value_named("list.pop", (items, *operands), kind.args[0], into,
+                                    position, who)
+        if name == "len" and not operands:
+            return self.value("list.len", (items,), I64, into)
+        raise NotLowered(f"the list method `{name}` with {len(operands)} argument(s) is not "
+                         "lowered", position)
+
+    def value_named(self, op, args, kind, into, position, name):
+        """Like `value`, for list.pop (which also says the name the change went through)."""
+        dst = into if into is not None and self.slots[into] == kind else self.temp(kind)
+        self.emit(op, dst, args, position, name=name)
+        return Local(dst)
 
     def bool_to_int(self, operand):
         """True -> 1, False -> 0, with a branch (the IR has no bool-to-int instruction)."""
@@ -437,15 +603,93 @@ class FunctionLowerer:
         self.start(end)
         return Local(result)
 
+    def range_operands(self, arguments):
+        """(start, stop, step) of range(b), range(a, b) or range(a, b, step)."""
+        operands = [self.expr(argument) for argument in arguments]
+        if len(operands) == 1:
+            return Const(0), operands[0], Const(1)
+        if len(operands) == 2:
+            return operands[0], operands[1], Const(1)
+        return tuple(operands)
+
+    def range_list(self, arguments, position, into):
+        """range(...) used as a value (not in a `for`): the list of its numbers. range.len
+        traps first (step 0, more than 1,000,000 numbers), at the call, like the interpreter;
+        the step is added only when another number follows (as in for_statement)."""
+        start, stop, step = self.range_operands(arguments)
+        count = self.value("range.len", (start, stop, step), I64, None, position)
+        result = self.value("list.new", (), list_of(I64), into)
+        current, index = self.temp(I64), self.temp(I64)
+        name, number = self.label("range")
+        head, body, step_block, end = (f"{name}{number}_{part}"
+                                       for part in ("head", "push", "step", "end"))
+        self.emit("copy", current, (start,))
+        self.emit("copy", index, (Const(0),))
+        self.terminate(Jump(head))
+        self.start(head)
+        more = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(more, body, end))
+        self.start(body)
+        self.emit("list.push", None, (result, Local(current)), position, name="")
+        self.emit("add.i", index, (Local(index), Const(1)), position)
+        again = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(again, step_block, end))
+        self.start(step_block)
+        self.emit("add.i", current, (Local(current), step), position)
+        self.terminate(Jump(head))
+        self.start(end)
+        return result
+
+    def extreme_of_list(self, name, argument, position):
+        """min(xs) / max(xs): an empty list traps `empty` ("min needs at least one value", at
+        the call), then the same rule as `extreme`: start with the first item and take a later
+        one only when it is strictly smaller (larger)."""
+        kind = self.kind(argument)
+        if kind.name != "list" or kind.args[0] not in (I64, F64, STR):
+            raise NotLowered(f"{name}() of {kind} is not lowered", position)
+        item = kind.args[0]
+        items = self.expr(argument)
+        base, number = self.label(name)
+        empty, start, head, body, take, nxt, end = (
+            f"{base}{number}_{part}" for part in ("empty", "start", "head", "body", "take",
+                                                  "next", "end"))
+        count = self.value("list.len", (items,), I64)
+        none = self.value("eq", (count, Const(0)), BOOL)
+        self.terminate(Branch(none, empty, start))
+        self.start(empty)
+        self.terminate(Trap("empty", (Const(name),), *where(position)))
+        self.start(start)
+        result, index = self.temp(item), self.temp(I64)
+        self.emit("list.get", result, (items, Const(0)), position)
+        self.emit("copy", index, (Const(1),))
+        self.terminate(Jump(head))
+        self.start(head)
+        more = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(more, body, end))
+        self.start(body)
+        suffix = {I64: "i", F64: "f", STR: "s"}[item]
+        value = self.value("list.get", (items, Local(index)), item, None, position)
+        better = self.value(f"{'lt' if name == 'min' else 'gt'}.{suffix}", (value, Local(result)),
+                            BOOL)
+        self.terminate(Branch(better, take, nxt))
+        self.start(take)
+        self.emit("copy", result, (value,))
+        self.terminate(Jump(nxt))
+        self.start(nxt)
+        self.emit("add.i", index, (Local(index), Const(1)), position)
+        self.terminate(Jump(head))
+        self.start(end)
+        return Local(result)
+
     def extreme(self, name, arguments, position):
         """min / max like Python: take the first, then replace it only by a strictly smaller
         (larger) one. That decides ties and nan the same way."""
         kinds = {self.kind(argument) for argument in arguments}
-        if len(kinds) != 1 or kinds.pop() not in (I64, F64):
+        if len(kinds) != 1 or kinds.pop() not in (I64, F64, STR):
             raise NotLowered(f"{name}() of these values is not lowered yet", position)
         kind = self.kind(arguments[0])
         operands = [self.expr(argument) for argument in arguments]  # all of them, first
-        suffix = "i" if kind == I64 else "f"
+        suffix = {I64: "i", F64: "f", STR: "s"}[kind]
         test = f"{'lt' if name == 'min' else 'gt'}.{suffix}"
         result = self.temp(kind)
         self.emit("copy", result, (operands[0],))
@@ -472,6 +716,7 @@ class FunctionLowerer:
 
     def statement(self, node):
         label, *children = node
+        self.here = checker.position(node) or self.here
         if label.startswith(("let ", "letmut ")):
             self.let(node, label.startswith("letmut "), label.split()[1], children)
         elif label.startswith("set "):
@@ -482,9 +727,14 @@ class FunctionLowerer:
             self.print_values(children[1:])
         elif label in ("do call", "do expr"):
             call = children[0]
-            if not call[0].startswith("call "):
-                raise NotLowered("method calls are not lowered yet", checker.position(call))
-            self.call(call, call[0].split()[1], call[1:], None, statement=True)
+            if call[0] == "mcall":
+                self.method(call, call[1:], None, statement=True)
+            elif call[0].startswith("call "):
+                self.call(call, call[0].split()[1], call[1:], None, statement=True)
+            else:
+                raise NotLowered("this statement is not lowered yet", checker.position(call))
+        elif label == "set_item":
+            self.set_item(children)
         elif label == "if":
             self.if_statement(children)
         elif label == "while":
@@ -497,6 +747,8 @@ class FunctionLowerer:
             self.terminate(Jump(self.loops[-1][0]))
         elif label == "pass":
             pass
+        elif label == "match":
+            self.match(children)
         elif label == "return":
             self.return_statement(children)
         else:
@@ -507,25 +759,61 @@ class FunctionLowerer:
         expression, line, declared = children
         kind = core_type(declared or self.typed.type_of(expression), f"the variable `{name}`")
         slot, new = self.variable_slot(name, kind, mutable, line)
-        self.store(slot, self.expr(expression, slot))
+        if not mutable and holds_list(kind):
+            # `let` keeps a frozen deep copy (SPEC.md section 6), also through Some/Ok/Err
+            self.emit("freeze", slot, (self.expr(expression, expect=kind),))
+        elif mutable and kind.name == "list" and expression[0] != "list":
+            # `let mut` needs a changeable list; only known at run time (a new [..] always is)
+            value = self.expr(expression, expect=kind)
+            self.not_frozen(value, "let_mut_frozen", name, line)
+            self.store(slot, value)
+        else:
+            self.store(slot, self.expr(expression, slot, expect=kind))
         if new:  # a new name is visible only after its value is made (`let x = x + 1`)
             self.declare(name, slot, kind, mutable)
 
     def assign(self, node, name, children):
         slot, kind, mutable = self.lookup(name, node)
         if not mutable:
-            raise NotLowered(f"assignment to `{name}`, which is not `let mut`: the interpreter "
-                             "stops with an error at run time, and the IR has no trap kind "
-                             "for that", children[1])
-        self.store(slot, self.expr(children[0], slot))
+            raise NotLowered(f"assignment to `{name}`, which is not `let mut` (check refuses "
+                             "it unless another path makes it with `let mut`)", children[1])
+        if kind.name == "list" and children[0][0] != "list":
+            value = self.expr(children[0])
+            self.not_frozen(value, "give_frozen", name, children[1])
+            self.store(slot, value)
+            return
+        self.store(slot, self.expr(children[0], slot, expect=kind))
+
+    def not_frozen(self, value, kind, name, position):
+        """Trap `kind` (let_mut_frozen / give_frozen) when the list `value` is frozen."""
+        frozen = self.value("list.is_frozen", (value,), BOOL)
+        base, number = self.label("frozen")
+        stop, fine = f"{base}{number}_trap", f"{base}{number}_ok"
+        self.terminate(Branch(frozen, stop, fine))
+        self.start(stop)
+        self.terminate(Trap(kind, (Const(name),), *where(position)))
+        self.start(fine)
+
+    def set_item(self, children):
+        """`xs[i] = v`: the list, the index, the value, in that order (like the interpreter),
+        then list.set (frozen, then bounds)."""
+        target, index, value, position = children
+        kind = self.kind(target)
+        if kind.name != "list":
+            raise NotLowered(f"changing an item of {kind} is not lowered", position)
+        items, number = self.expr(target), self.expr(index)
+        item = self.expr(value, expect=kind.args[0])
+        self.emit("list.set", None, (items, number, item), position, name=root_name(target))
 
     def print_values(self, parts):
         operands = []
         for part in parts:
-            kind = self.kind(part)
-            if kind not in (I64, F64, BOOL):
-                raise NotLowered(f"print of {kind} is not lowered yet", checker.position(part))
-            operands.append(self.expr(part))
+            # print([]), print(None), print(Ok(1)): the unknown part of the type does not change
+            # what is shown, so any type will do there (i64)
+            kind = self.kind_or(part, printable(self.typed.type_of(part)))
+            if kind == UNIT:
+                raise NotLowered("print of None is not lowered", checker.position(part))
+            operands.append(self.expr(part, expect=kind))
         self.emit("print", None, operands)
 
     def if_statement(self, children):
@@ -559,7 +847,8 @@ class FunctionLowerer:
     def for_statement(self, variable, children):
         items, body, line = children
         if items[0] != "call range":
-            raise NotLowered("`for` over a list or a string is not lowered yet", line)
+            self.for_list(variable, items, body, line)
+            return
         position, arguments = items[1], items[2:]
         if not 1 <= len(arguments) <= 3:
             raise NotLowered("range() needs one to three arguments", position)
@@ -605,12 +894,138 @@ class FunctionLowerer:
         self.terminate(Jump(inside))
         self.start(end)
 
+    def for_list(self, variable, items, body, line):
+        """`for x in xs`: the interpreter loops over a COPY of the list made when the loop
+        starts (interpreter.iterate), so a body that appends to xs or changes its items does
+        not change the loop. The copy is made with list.new + list.push (items shared, as in
+        the interpreter's list(items)), then a counter runs over the copy."""
+        kind = self.kind(items)
+        if kind.name != "list":
+            raise NotLowered(f"`for` over {kind} is not lowered", line)
+        item_kind = kind.args[0]
+        source = self.expr(items)
+        name, number = self.label("for")
+        copy_head, copy_body, head, inside, nxt, end = (
+            f"{name}{number}_{part}" for part in ("copy", "copyitem", "head", "body", "next",
+                                                  "end"))
+        snapshot, count, index = self.temp(kind), self.temp(I64), self.temp(I64)
+        self.emit("list.new", snapshot)
+        self.emit("list.len", count, (source,))
+        self.emit("copy", index, (Const(0),))
+        self.terminate(Jump(copy_head))
+        self.start(copy_head)
+        more = self.value("lt.i", (Local(index), Local(count)), BOOL)
+        self.terminate(Branch(more, copy_body, head))
+        self.start(copy_body)
+        item = self.value("list.get", (source, Local(index)), item_kind, None, line)
+        self.emit("list.push", None, (Local(snapshot), item), line, name="")
+        self.emit("add.i", index, (Local(index), Const(1)), line)
+        self.terminate(Jump(copy_head))
+        # the loop itself, over the copy
+        self.start(head)
+        self.emit("copy", index, (Const(0),))
+        self.terminate(Jump(f"{name}{number}_test"))
+        self.start(f"{name}{number}_test")
+        more = self.value("lt.i", (Local(index), Local(count)), BOOL)
+        self.terminate(Branch(more, inside, end))
+        self.start(inside)
+        slot, new = self.variable_slot(variable, item_kind, False, line)
+        self.emit("list.get", slot, (Local(snapshot), Local(index)), line)
+        self.scopes.append({})
+        if new:
+            self.declare(variable, slot, item_kind, False)
+        self.loops.append((nxt, end))
+        self.block(body)
+        self.loops.pop()
+        self.scopes.pop()
+        self.terminate(Jump(nxt))
+        self.start(nxt)
+        self.emit("add.i", index, (Local(index), Const(1)), line)
+        self.terminate(Jump(f"{name}{number}_test"))
+        self.start(end)
+
+    def match(self, children):
+        """`match`: the subject is computed once; then, for each case in order, a test that
+        goes to the case's body or to the next test. A name in a pattern is bound with `copy`
+        (or `unwrap`/`unwrap_err` inside Some/Ok/Err). The checker makes every match in
+        annotated code complete, so the last "next" block can never be reached."""
+        subject_node, cases, line = children
+        kind = self.kind(subject_node)
+        subject = self.temp(kind)
+        self.store(subject, self.expr(subject_node, subject))
+        name, number = self.label("match")
+        end = f"{name}{number}_end"
+        cases = cases[1:]
+        for index, (_, pattern, guard, body) in enumerate(cases, 1):
+            if guard is not None:
+                raise NotLowered("a `match` case with `if` is not lowered", line)
+            inside, after = f"{name}{number}_case{index}", f"{name}{number}_test{index + 1}"
+            # a name the pattern binds exists only if this case ran: like a `let` inside an
+            # `if`, reading it after the match is not lowered (see `lookup`)
+            self.scopes.append({})
+            self.pattern(pattern, Local(subject), kind, inside, after, line)
+            self.start(inside)
+            self.block(body)
+            self.scopes.pop()
+            self.terminate(Jump(end))
+            self.start(after)
+        self.terminate(Trap("internal"))  # never reached: the match is complete
+        self.start(end)
+
+    def pattern(self, pattern, value, kind, yes, no, line):
+        """Branch to `yes` when `value` (of IR type `kind`) fits the pattern, else to `no`.
+        Names in the pattern are given their value on the way to `yes`."""
+        tag = pattern[0]
+        if tag == "p_wild":
+            self.terminate(Jump(yes))
+        elif tag == "p_name":
+            slot, new = self.variable_slot(pattern[1], kind, False, line)
+            self.emit("copy", slot, (value,))
+            if new:
+                self.declare(pattern[1], slot, kind, False)
+            self.terminate(Jump(yes))
+        elif tag == "p_lit":
+            literal = pattern[1]
+            if not isinstance(literal, (bool, int, float, str)):  # case None
+                if kind.name != "option":
+                    self.terminate(Jump(no))  # None never equals a value of another type
+                    return
+                full = self.value("is_some", (value,), BOOL)
+                self.terminate(Branch(full, no, yes))
+                return
+            if Const(literal).type != kind:  # a literal of another type never matches
+                self.terminate(Jump(no))
+                return
+            same = self.value("eq", (value, Const(literal)), BOOL)
+            self.terminate(Branch(same, yes, no))
+        elif tag == "p_ctor" and pattern[1] in ("Some", "Ok", "Err") and len(pattern) == 4:
+            constructor, inner = pattern[1], pattern[3]
+            test = "is_some" if constructor == "Some" else "is_ok"
+            if kind.name != ("option" if constructor == "Some" else "result"):
+                self.terminate(Jump(no))
+                return
+            fits = self.value(test, (value,), BOOL)
+            base, count = self.label("unwrap")
+            middle = f"{base}{count}"
+            self.terminate(Branch(fits, no, middle) if constructor == "Err"
+                           else Branch(fits, middle, no))
+            self.start(middle)
+            side = kind.args[1] if constructor == "Err" else kind.args[0]
+            if inner[0] == "p_wild":
+                self.terminate(Jump(yes))
+                return
+            held = self.value("unwrap_err" if constructor == "Err" else "unwrap", (value,), side)
+            self.pattern(inner, held, side, yes, no, line)
+        else:
+            raise NotLowered(f"the pattern `{tag}` is not lowered", line)
+
     def return_statement(self, children):
         value = children[0]
-        if value[0] in ("noval",) or (value[0] == "const" and value[1] is None):
-            self.terminate(Ret())
+        if value[0] == "noval" or (self.returns == UNIT and value[0] == "const"
+                                   and not isinstance(value[1], bool)):
+            self.terminate(Ret())  # `return` or `return None` in a `-> None` function
             return
-        self.terminate(Ret(self.expr(value)))
+        self.terminate(Ret(self.expr(value, expect=self.returns)))
 
     # ----- the whole function -----
 

@@ -32,7 +32,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.3.0"  # keep the same as in pyproject.toml
+VERSION = "0.4.0"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
          "ramen repl|test|fmt|install|types|ir")
@@ -42,6 +42,7 @@ FIXES = [
     ("integer overflow", "Use smaller numbers: ints are 64-bit (up to 9223372036854775807)."),
     ("division by zero", "Check the number you divide by before dividing."),
     ("no case matches", "Add a 'case _:' at the end to catch everything else."),
+    ("must handle every value", "Add `case _:` as the last case of the match."),
     ("must handle", "Add the missing case, or end the match with 'case _:'."),
     ("assertion failed", "Fix the code, or fix the condition in the assert."),
     ("has no method", "Check the spelling, or look at what methods this type has."),
@@ -97,6 +98,9 @@ FIXES = [
     ("must return", "Return a value of that type, or change the type after '->'."),
     ("argument(s)", "Pass the number of arguments the function asks for."),
     ("did not return a value", "Add 'return' to the function, or call it on its own line."),
+    ("only a 'let mut' variable", "Write `let mut` where the variable is made. A parameter, a "
+                                  "loop variable or a case name cannot change: copy it into "
+                                  "a `let mut` first."),
     ("cannot change", "Declare the variable with 'let mut'."),
     ("variable", "Create it first with 'let', and check the spelling."),
     ("already exists", "Rename one of the two functions."),

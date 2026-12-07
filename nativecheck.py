@@ -25,6 +25,20 @@ SAME_PROGRAM_CALLS = ("len", "range", "str", "int", "float", "abs", "min", "max"
 LIST_METHODS = ("append", "pop", "len")
 OTHER_BUILTINS = ("input", "type", "sorted", "enumerate", "parse_int", "parse_float", "Error")
 LITERAL_PATTERN = "p_lit"
+MIXED_COMPARE = "mixed int/float comparison; convert with float(...) first"
+
+
+def mixed_numbers(left, right):
+    """Do two types compare an int with a float somewhere? `int` and `float`, or the same
+    container with such a pair inside (`list[int]` and `list[float]`). Python compares an int
+    and a float exactly, which a compiled program would not do with a simple conversion."""
+    if not left or not right:
+        return False
+    if {left, right} == {"int", "float"}:
+        return True
+    (name, inside), (other, inside2) = checker.split_type(left), checker.split_type(right)
+    return name == other and len(inside) == len(inside2) and any(
+        mixed_numbers(a, b) for a, b in zip(inside, inside2))
 
 
 class Reason:
@@ -256,12 +270,30 @@ class Walker:
         subject, cases, line = children
         self.where = line
         self.expression(subject)
+        kind = self.kind_of(subject)
         for _, pattern, guard, block in cases[1:]:
             self.pattern(pattern, line)
+            self.literal_against(pattern, kind, line)
             if guard is not None:
                 self.report.add("match-guard", line, "a `match` case with `if` is not supported yet")
                 self.expression(guard)
             self.block(block)
+
+    def literal_against(self, pattern, kind, line):
+        """`case 1:` on a float (or `case 1.0:` on an int) is a mixed int/float comparison too,
+        also inside `Some(...)`, `Ok(...)` and `Err(...)`."""
+        if not kind:
+            return
+        if pattern[0] == LITERAL_PATTERN:
+            value = pattern[1]
+            literal = None if isinstance(value, bool) else "int" if isinstance(value, int)                 else "float" if isinstance(value, float) else None
+            if literal and mixed_numbers(literal, kind):
+                self.report.add("mixed-compare", pattern[2], MIXED_COMPARE)
+        elif pattern[0] == "p_ctor" and len(pattern) == 4:
+            name, inside = checker.split_type(kind)
+            where = {"Some": 0, "Ok": 0, "Err": 1}.get(pattern[1])
+            if where is not None and name in ("Option", "Result") and len(inside) > where:
+                self.literal_against(pattern[3], inside[where], line)
 
     def pattern(self, pattern, line):
         tag = pattern[0]
@@ -302,6 +334,9 @@ class Walker:
         elif label in ("+", "*") and self.operator_on_containers(node, label, children):
             self.operands(children[:2])
         elif label in checker.BINARY or label in ("and", "or"):
+            if label in checker.COMPARE and mixed_numbers(self.kind_of(children[0]),
+                                                          self.kind_of(children[1])):
+                self.add("mixed-compare", node, MIXED_COMPARE)
             self.operands(children[:2])
         elif label in ("not", "neg"):
             self.expression(children[0])
@@ -395,6 +430,16 @@ class Walker:
         elif name in self.program.classes:
             self.add("object", node, f"creating an object (`{name}(...)`) needs classes and "
                                      "objects, which are not supported yet")
+        elif name == "round" and len(children) > 2:
+            self.add("round-digits", node, "round with digits is not supported yet")
+        elif name == "sum":
+            # the interpreter adds exactly and checks for overflow only at the end
+            # (sum([MAX, 1, -1]) is MAX), which a loop of checked additions cannot copy
+            self.add("sum", node, "sum is not supported yet")
+        elif (name in ("int", "float") and len(children) == 2
+              and self.kind_of(children[1]) == "str"):
+            self.add("str-convert", node, f"{name}() of a str is not supported yet (parse_int "
+                                          "and string conversions come later)")
         elif name in SAME_PROGRAM_CALLS:
             return
         elif name in OTHER_BUILTINS:

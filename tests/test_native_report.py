@@ -158,14 +158,48 @@ class ExpressionTests(NativeHelpers):
     return d + float(c) + float(xs[0]) + float(len(t)) + float(ys[1])
 """)
 
+    def test_mixed_int_float_comparison(self):
+        """Python compares an int and a float exactly; the subset asks for float(...) first."""
+        words = "mixed int/float comparison; convert with float(...) first"
+        for op in ("<", "<=", ">", ">=", "==", "!="):
+            self.blocked(f"fn f(a: int, b: float) -> bool:\n    return a {op} b\n", words,
+                         rule="mixed-compare")
+        self.blocked("fn f(x: list[int], y: list[float]) -> bool:\n    return x == y\n", words)
+        self.blocked("fn f(x: Option[float]) -> bool:\n    return x == Some(1)\n", words)
+        self.blocked("fn f(x: float) -> int:\n    match x:\n        case 1:\n            return 1\n"
+                     "        case _:\n            return 0\n", words)
+        self.blocked("fn f(x: Result[int, str]) -> int:\n    match x:\n        case Ok(2.0):\n"
+                     "            return 1\n        case _:\n            return 0\n", words)
+        self.ok("fn f(a: int, b: float) -> bool:\n    return float(a) < b and a + 1 == 2\n")
+        self.ok("fn f(x: float) -> int:\n    match x:\n        case 1.0:\n            return 1\n"
+                "        case _:\n            return 0\n")
+
+    def test_round_with_digits_is_not_in_the_subset(self):
+        self.blocked("fn f(x: float) -> float:\n    return round(x, 2)\n",
+                     "round with digits is not supported yet", rule="round-digits")
+        self.ok("fn f(x: float) -> int:\n    return round(x)\n")
+
     def test_the_builtins_of_the_subset(self):
         self.ok("""fn f(xs: list[int], x: float) -> None:
-    print(abs(-3), min(1, 2), max(1, 2), sum(xs), round(x), str(3), int(x), float(3))
+    print(abs(-3), min(1, 2), max(1, 2), round(x), str(3), int(x), float(3))
     print(len("abc"), xs.len())
     let o: Option[int] = Some(1)
     let r: Result[int, str] = Ok(1)
     let e: Result[int, str] = Err("bad")
 """)
+
+    def test_sum_is_not_in_the_subset(self):
+        """Step 3c: the interpreter's sum is exact and checks for overflow only at the end."""
+        self.blocked("fn f(xs: list[int]) -> int:\n    return sum(xs)\n",
+                     "sum is not supported yet", rule="sum")
+
+    def test_int_and_float_of_a_str_are_not_in_the_subset(self):
+        """Step 3c: str2i / str2f are reserved for a later stage (parse_int comes later)."""
+        self.blocked("fn f(s: str) -> int:\n    return int(s)\n",
+                     "int() of a str is not supported yet", rule="str-convert")
+        self.blocked("fn f(s: str) -> float:\n    return float(s)\n",
+                     "float() of a str is not supported yet", rule="str-convert")
+        self.ok("fn f(n: int, b: bool) -> float:\n    return float(n) + float(int(b))\n")
 
     def test_comprehension_fstring_slice_in(self):
         self.blocked("fn f(xs: list[int]) -> list[int]:\n    return [x for x in xs]\n",

@@ -1,0 +1,4 @@
+Ok(123) Ok(0) Err('not a digit: a at 2') Err('empty text')
+Ok(321) Err('not a digit: x at 0')
+exactly 4096
+Ok([1, 2]) True

@@ -1,0 +1,21 @@
+# range(...) used as a value gives a list (the interpreter makes one), with the same limits as
+# in a `for` loop.
+
+fn evens(limit: int) -> list[int]:
+    return range(0, limit, 2)
+
+fn main() -> None:
+    print(range(5), range(2, 5), range(10, 0, -3), range(3, 3), len(range(-4, 4)))
+    let r = range(4)
+    for i in r:
+        print(i * i)
+    print(evens(9), evens(0), r == [0, 1, 2, 3])
+    let mut changeable = range(3)
+    changeable.append(99)
+    print(changeable, min(range(7, 2, -1)))
+    print(range(9223372036854775806, 9223372036854775807))
+    print(range(-9223372036854775807 - 1, 9223372036854775807, 9223372036854775807))
+    let n = 0
+    print(range(1, 5, n))
+
+main()

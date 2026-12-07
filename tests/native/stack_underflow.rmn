@@ -1,0 +1,23 @@
+# A stack machine that pops one value too many: "pop failed: cannot pop from an empty list".
+
+fn run(program: list[str]) -> int:
+    let mut stack: list[int] = []
+    for word in program:
+        match word:
+            case "+":
+                stack.append(stack.pop() + stack.pop())
+            case "*":
+                stack.append(stack.pop() * stack.pop())
+            case "1":
+                stack.append(1)
+            case "2":
+                stack.append(2)
+            case _:
+                print("unknown", word)
+    return stack.pop()
+
+fn main() -> None:
+    print(run(["1", "2", "+", "2", "*"]))
+    print(run(["2", "+"]))
+
+main()

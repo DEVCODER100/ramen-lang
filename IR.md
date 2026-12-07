@@ -2,7 +2,8 @@
 
 Status: **ACCEPTED** (the author accepted every recommendation in section 9). Implemented in part
 3a: `ir.py` (data), `irverify.py` (verifier), `irprint.py` (text, JSON, parser). Lowering from the
-typed tree comes in 3b and 3c.
+typed tree (`lower.py`) and the IR interpreter (`irinterp.py`) came in 3b (the core) and 3c (str,
+lists, Option, Result, `match`): since v0.4.0 every compilable function is lowered.
 
 ## 0. What is an IR, and why have one?
 
@@ -177,9 +178,12 @@ must count the depth, which costs a counter on every call. See question 7b.
 | `overflow` | `integer overflow (ints are 64-bit: -9223372036854775808 to 9223372036854775807)` | checked `i64` arithmetic, `f2i`, `round`, a literal too big |
 | `div_zero` | `division by zero` | `/`, `//`, `%`, ints and floats |
 | `index` | `index {i} is out of range (length is {n})` | `list.get`, `list.set`, `str.get` |
-| `pop_empty` | `cannot pop from an empty list` | `list.pop` |
-| `pop_index` | `pop index {i} is out of range (length is {n})` | `list.pop` with an index |
-| `frozen` | `cannot change '{name}': the value is frozen` | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
+| `pop_empty` | `pop failed: cannot pop from an empty list` | `list.pop` |
+| `pop_index` | `pop failed: pop index {i} is out of range (length is {n})` | `list.pop` with an index |
+| `frozen` | `cannot change '{name}': the value is frozen` (`cannot change a value: ...` when name is `""`) | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
+| `let_mut_frozen` | `cannot make '{name}' with 'let mut': the value is frozen` | a `trap` after `list.is_frozen` (3c) |
+| `give_frozen` | `cannot give '{name}' a frozen value: it must stay changeable` | a `trap` after `list.is_frozen` (3c) |
+| `empty` | `{name} needs at least one value` | a `trap empty "min"` (or `"max"`) after testing `list.len == 0`, for `min(xs)` / `max(xs)` (added in 3c, author's decision) |
 | `range_step` | `range step cannot be 0` | `range.len` |
 | `range_big` | `range is too big (limit 1000000)` | `range.len` |
 | `too_big` | `the result is too big (limit 10000000 items)` | `str.concat` (and later list `+`) |
@@ -194,15 +198,28 @@ and are never frozen. Strict types do **not** say which a list is: `fn grow(xs: 
 can be called with a frozen list or with a changeable one, and the answer is only known at run
 time. So a list value in the IR carries a **frozen flag**, and:
 
-- `let x = <list>` lowers to `list.freeze` (a deep copy that is marked frozen; a backend may
-  skip the copy when the source is a fresh literal, which is invisible to the program);
-- `let mut x = <list>` of an already changeable value needs no copy; `.copy()` is not in the
-  subset;
+- `let x = <value with a list in it>` lowers to `freeze` (a deep copy in which every list is
+  marked frozen; a backend may skip the copy when the source is a fresh literal, which is
+  invisible to the program). **Changed in 3c** (author's decision): it was `list.freeze`, typed
+  `list<T>` only, but `let` freezes **through** `Some`/`Ok`/`Err` too (`let o = Some(m)`, then
+  `m.append(2)` must not show in `o`), so the instruction is now `freeze` and takes any type
+  (on a value with no list in it, it is a plain copy; lowering only emits it when there is one).
+- `let mut x = <list>` keeps the same list (no copy), but the interpreter **refuses a frozen
+  one** (`cannot make 'x' with 'let mut'`), and so does `x = <list>` for a `let mut x`
+  (`cannot give 'x' a frozen value`). Whether a list is frozen is only known at run time (a
+  parameter can be either), so **3c added** (author's decision) `dst = list.is_frozen xs` (no
+  trap) and the trap kinds `let_mut_frozen` and `give_frozen`: lowering emits
+  `t = list.is_frozen v; branch t, frozenN_trap, frozenN_ok` and `frozenN_trap: trap
+  let_mut_frozen "x" @ line col`. A new list literal is never frozen, so it needs no test.
+  Only a value of type `list<T>` is checked: `Some(frozen list)` itself is not frozen.
 - `list.set`, `list.push` and `list.pop` check the flag and trap `frozen`, using the *name of
-  the variable the change went through* (an operand of the instruction, a string constant).
+  the variable the change went through* (an operand of the instruction, a string constant):
+  the first name of `xs[0][1]`, a parameter name, ... When there is no name
+  (`make().append(3)`), the name is `""` and the message says `cannot change a value` (3c,
+  author's decision; the verifier accepts `name=""`).
 
-Strings, numbers, `bool`, `Option` and `Result` need nothing (they cannot be changed, or in
-`Option[list[int]]` the inside list follows the same flag).
+Strings, numbers and `bool` need nothing (they cannot be changed). In `Option[list[int]]` the
+inside list follows the same flag.
 
 This is the biggest hidden rule in the subset. I propose to put it in the IR from the start
 (question 8), because adding a flag later changes every list instruction.
@@ -246,7 +263,7 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | `dst = str.concat a, b` | `str, str -> str` | `too_big` |
 | `dst = str.len a` | `str -> i64` (characters) | |
 | `dst = str.get a, i` | `str, i64 -> str` (one character) | `index` |
-| `dst = tostr a` | `i64 / f64 / bool / str -> str` (`str(x)`, same text as `print` gives) | |
+| `dst = tostr a` | any type but unit `-> str` (`str(x)`, same text as `print` gives; strings quoted inside lists, `Some`, `Ok`, `Err`). **Widened in 3c** (author's decision): it took only `i64 / f64 / bool / str` | |
 
 **Lists** (`list<T>`)
 
@@ -258,7 +275,8 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | `list.set xs, i, v name="xs"` | `list<T>, i64, T` | `index`, `frozen` |
 | `dst = list.pop xs [, i] name="xs"` | `list<T> [, i64] -> T` | `pop_empty`, `pop_index`, `frozen` |
 | `dst = list.len xs` | `list<T> -> i64` | |
-| `dst = list.freeze xs` | `list<T> -> list<T>` (deep copy, marked frozen) | |
+| `dst = freeze a` | `T -> T` (deep copy, every list inside marked frozen; was `list.freeze` until 3c) | |
+| `dst = list.is_frozen xs` | `list<T> -> bool` (added in 3c) | |
 | `dst = range.len a, b, step` | `i64 x3 -> i64`: how many numbers `range(a, b, step)` makes | `range_step`, `range_big` |
 
 A list literal `[a, b, c]` is `list.new` then three `list.push`. (A bulk instruction can be
@@ -291,13 +309,16 @@ makes impossible; most traps happen inside the instructions above).
 
 That is **55 instructions + 4 terminators**. Things that are *not* instructions because they
 lower to the ones above: `abs`, `min`, `max` (compare + branch), `sum` (a loop), `len` (the
-per-type `.len`), `str(x)` of a list/Option/Result (`print`'s `show` rules would be needed: not
-in the subset v1 unless asked), `xs.len()`, `x += 1`.
+per-type `.len`), `xs.len()`, `x += 1`. (`str(x)` of a list/Option/Result is `tostr`
+since 3c.)
 
 **Small gap found while reading the subset:** `int(s)` and `float(s)` on a **string** (they can
-fail: `cannot turn 'abc' into an int`) need two more instructions, `str2i` and `str2f`
-(with the `convert` trap). I propose to add them in 3c, step 4, unless you would rather
-restrict `check --native` to numbers only.
+fail: `cannot turn 'abc' into an int`) would need two more instructions, `str2i` and `str2f`
+(with the `convert` trap). **Decided in 3c:** `str2i` and `str2f` are **reserved for a later
+stage** (with `parse_int` and the other string conversions). They are not instructions of the
+IR yet (not in `irverify.KNOWN`), and `check --native` refuses `int(s)` / `float(s)` on a string
+("int() of a str is not supported yet"). **Also decided in 3c:** `sum` is outside Native subset
+v1 (the interpreter adds exactly and checks for overflow only at the end).
 
 ## 7. Text and JSON forms (part 3a builds these)
 
@@ -311,15 +332,31 @@ tests can write IR by hand and check `parse(print(x)) == x`.
 - **`match`**: evaluate the subject once into a slot; for each case in order, a test block
   (`is_some`, `is_ok`, `eq` against the literal) that branches to the case body or to the next
   test; a name pattern binds with `copy` (or `unwrap`); `_` or a name always matches; all
-  bodies jump to one join block. A match with no matching case (only possible for literal
-  patterns without `_`) falls through, exactly like the interpreter.
-- **`for i in range(a, b, step)`**: compute `n = range.len a, b, step` once (this is what traps
-  on step 0 and on more than 1,000,000 numbers, like the interpreter), then a counter loop
-  `k = 0; while k < n: i = a + k*step; body; k += 1`. `range(b)` and `range(a, b)` are the
-  step-1 cases.
-- **`for x in xs`** (a list): evaluate the list once, `n = list.len`, a counter `k` from 0 to
-  `n`, `x = list.get xs, k` at the top of each round (length read each round, so a body that
-  appends behaves exactly as the interpreter's loop; to be confirmed in 3c).
+  bodies jump to one join block. **Corrected in 3c:** this used to say a match with no
+  matching case "falls through, exactly like the interpreter". That was wrong: the interpreter
+  stops with `no case matches the value 3`. The author's decision: in annotated code a match
+  must handle every value (SPEC.md section 14, rule 8: a catch-all for int, str and float;
+  True and False for bool; Some and None, Ok and Err as before), so lowering never sees a match
+  that can miss, and the IR needs no `no_match` trap. After the last test, lowering ends with
+  `trap internal` (never reached).
+- **`for i in range(a, b, step)`** (CHANGED in 3b, confirmed by the author in 3c): compute
+  `n = range.len a, b, step` once (this is what traps on step 0 and on more than 1,000,000
+  numbers, at the line and column of `range`, like the interpreter), then a loop with a hidden
+  counter `k` and a hidden **current number** `cur`:
+  `cur = a; k = 0; head: if k < n: body (i = cur) ... next: k += 1; if k < n: cur += step; jump body`.
+  The first design, `i = a + k*step`, was dropped because `k*step` can overflow on a valid range
+  such as `range(MIN, MAX, MAX)`, and a plain `cur += step` after every round overflows after the
+  last number; adding the step only when another round follows can never overflow. The loop
+  keeps its own copies of `cur` and `step`, so a body that changes `a` or `step` does not disturb
+  it. `range(b)` and `range(a, b)` are the step-1 cases. Tests: `tests/test_ir_traps.py` (step 0,
+  1,000,001 numbers up, down and by 2, exactly 1,000,000 numbers) and 120 random loops.
+- **`for x in xs`** (a list) (**changed in 3c**): the interpreter (and the VM) loop over a
+  **copy** of the list made when the loop starts (`interpreter.iterate` returns `list(items)`),
+  so a body that appends to `xs`, or changes an item it has not reached yet, does not change the
+  loop. The "length read each round" idea was wrong. Lowering makes the copy with existing
+  instructions (`list.new`, then `list.get` + `list.push` for each item: the items themselves are
+  shared, as in Python's `list(items)`), then a counter `k` from 0 to `n` with
+  `x = list.get copy, k`. A backend may skip the copy when the list is frozen.
 - **`and` / `or`**: short-circuit with a `branch`: `a and b` is "`r = copy a`; if `r` then `r = copy b`".
   Strict code only has bools here, so the result is a bool.
 - **`break` / `continue`**: `jump` to the loop's exit block / to its "next round" block (the
@@ -393,3 +430,19 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
   `abs`, `int`, `round`, `range` and a too-deep call the line and column of the call.
 - **The IR interpreter** raises `interpreter.RamenError` (so `ramen.py` prints the same text) and keeps the call
   trail; the 100-deep limit counts `main` as the first call, like the top-level `main()` in the interpreter.
+
+### Notes from the implementation (3c)
+
+- The two open decisions above are settled: a **mixed int / float comparison** is outside Native subset v1
+  (`check --native` says "mixed int/float comparison; convert with float(...) first"), and **assigning to a name
+  that is not `let mut`** is a check-time error in annotated functions (SPEC.md section 14), so lowering never
+  sees it.
+- **`for x in xs`** loops over a copy of the list made before the first round (`copy`), like the interpreter,
+  so `xs.append(...)` inside the loop does not make it longer.
+- **`match`** on a literal without `case _:` (or a name case) is a check-time error in annotated functions, so
+  every lowered `match` has a last case that always fits: there is no `no_match` trap.
+- **A `case` name** is only visible inside its case: reading it after the `match` is "read after the block".
+- **`==` and `!=`** compare structurally (lists, Option, Result inside each other), like `values.equal`.
+- **Untyped literals** (`[]`, `None`, `Ok(1)` with no other type in sight) take the type the context expects
+  (a `let` type, a parameter, a return type); when printed with no context, unknown parts count as `i64`
+  (they print the same).

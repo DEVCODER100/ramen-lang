@@ -1,0 +1,11 @@
+# Indexing a string past its start stops the program, on every engine, at the same place.
+
+fn letter(s: str, i: int) -> str:
+    return s[i]
+
+fn main() -> None:
+    print(letter("abc", -3))
+    print(letter("abc", 2))
+    print(letter("abc", -4))
+
+main()

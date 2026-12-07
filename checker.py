@@ -188,6 +188,9 @@ IN_FUNCTION = False  # True inside any function or method
 STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
+# in an annotated function: every name it makes with 'let mut' (a set), or its body, until
+# the first assignment needs the names (most functions never do: walking every body was slow)
+CHANGEABLE = set()
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
 UNKNOWN_OK = {}  # id -> node whose unknown type is fine (a typed let vouches for it)
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
@@ -696,7 +699,11 @@ def pattern_heads(pattern):
     if tag in ("p_wild", "p_name"):
         return {"_"}
     if tag == "p_lit":
-        return {"None"} if pattern[1] is NONE else set()
+        if pattern[1] is NONE:
+            return {"None"}
+        if isinstance(pattern[1], bool):  # True and False together cover every bool
+            return {str(pattern[1])}
+        return set()
     if tag == "p_ctor":
         irrefutable = all(pattern_heads(sub) == {"_"} for sub in pattern[3:])
         return {pattern[1]} if irrefutable else set()
@@ -711,7 +718,8 @@ def covers_everything(cases):
     for _, pattern, guard, _ in cases:
         if guard is None:
             heads |= pattern_heads(pattern)
-    return "_" in heads or {"Some", "None"} <= heads or {"Ok", "Err"} <= heads
+    return ("_" in heads or {"Some", "None"} <= heads or {"Ok", "Err"} <= heads
+            or {"True", "False"} <= heads)
 
 
 def check_pattern(pattern, subject, line, signatures):
@@ -809,8 +817,39 @@ def pattern_types(pattern, subject):
     return {}
 
 
+def changeable(name):
+    """Is `name` made with 'let mut' in the annotated function being checked?"""
+    global CHANGEABLE
+    if not isinstance(CHANGEABLE, set):
+        CHANGEABLE = letmut_names(CHANGEABLE)
+    return name in CHANGEABLE
+
+
+# the nodes a statement can be inside (an expression never holds a statement)
+STATEMENT_HOLDERS = {"body", "then", "elif", "else", "do", "if", "while", "for", "match",
+                     "cases", "case", "try", "except", "finally"}
+
+
+def letmut_names(body):
+    """Every name a function body makes with 'let mut' (anywhere in it: RAMEN has one scope
+    per function). Only the nodes that can hold statements are walked, not expressions."""
+    found = set()
+
+    def walk(node):
+        for child in node:
+            if isinstance(child, tuple) and child and isinstance(child[0], str):
+                first = child[0].split(" ", 1)[0]
+                if first == "letmut":
+                    found.add(child[0].split()[1])
+                elif first in STATEMENT_HOLDERS:
+                    walk(child)
+
+    walk(body)
+    return found
+
+
 def check_statement(statement, env, signatures, return_type):
-    global STRICT, IN_FUNCTION
+    global STRICT, IN_FUNCTION, CHANGEABLE
     label, *children = statement
 
     if label.startswith(("use ", "usepy ", "from ", "pyimport ")):
@@ -889,6 +928,7 @@ def check_statement(statement, env, signatures, return_type):
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
         saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
         saved_in, IN_FUNCTION = IN_FUNCTION, True
+        saved_changeable, CHANGEABLE = CHANGEABLE, body
         try:
             for parameter, written in parameters:
                 check_written(written, f"parameter {parameter!r}", line)
@@ -898,7 +938,7 @@ def check_statement(statement, env, signatures, return_type):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
-            STRICT, IN_FUNCTION = saved_strict, saved_in
+            STRICT, IN_FUNCTION, CHANGEABLE = saved_strict, saved_in, saved_changeable
             if TYPED:
                 TYPED.end_function(before)
 
@@ -985,6 +1025,14 @@ def check_statement(statement, env, signatures, return_type):
             need = "Some and None" if head(subject) == "Option" else "Ok and Err"
             fail(line, f"this match on a {head(subject)} must handle {need} "
                        "(or end with 'case _:')")
+        elif STRICT and ENFORCE and subject and not covers_everything(cases):
+            # annotated code: like Rust, a match must handle every value, so it can never
+            # stop with "no case matches" (loose code still can)
+            if subject == "bool":
+                fail(line, "this match on a bool must handle True and False "
+                           "(or end with 'case _:')")
+            fail(line, f"this match on {'an' if subject[0] in 'aeiou' else 'a'} {subject} must "
+                       "handle every value: end it with 'case _:' (or a name)")
         result = None
         for _, pattern, guard, block in cases:
             check_pattern(pattern, subject, line, signatures)
@@ -1014,6 +1062,10 @@ def check_statement(statement, env, signatures, return_type):
         line = children[1]
 
         if keyword == "set":
+            if STRICT and ENFORCE and not changeable(name):
+                # strict mode: found now, not when the line runs (loose code: a runtime error)
+                fail(line, f"cannot change {name!r} here: only a 'let mut' variable can be "
+                           "given a new value")
             wanted = env.get(name)
             check_assignable(children[0], wanted, got, line, env, signatures,
                              f"{name!r} is {wanted}, so it cannot be given {got}",
@@ -1060,9 +1112,10 @@ def check_class(name, children, env, signatures):
                 before = TYPED.begin_function(f"{name}.{method}", fn_line,
                                               [("self", name)] + parameters[1:], wanted,
                                               body, owner=name)
-            global STRICT, IN_FUNCTION
+            global STRICT, IN_FUNCTION, CHANGEABLE
             saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
             saved_in, IN_FUNCTION = IN_FUNCTION, True
+            saved_changeable, CHANGEABLE = CHANGEABLE, body
             try:
                 for parameter, written in parameters[1:]:
                     check_written(written, f"parameter {parameter!r}", fn_line)
@@ -1072,7 +1125,7 @@ def check_class(name, children, env, signatures):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
-                STRICT, IN_FUNCTION = saved_strict, saved_in
+                STRICT, IN_FUNCTION, CHANGEABLE = saved_strict, saved_in, saved_changeable
                 if TYPED:
                     TYPED.end_function(before)
         else:

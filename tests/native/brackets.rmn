@@ -1,0 +1,37 @@
+# A bracket checker with a list used as a stack, a match on characters and an Option result.
+
+fn partner(c: str) -> str:
+    match c:
+        case ")":
+            return "("
+        case "]":
+            return "["
+        case "}":
+            return "{"
+        case _:
+            return ""
+
+fn first_problem(text: str) -> Option[int]:
+    let mut stack: list[str] = []
+    for i in range(len(text)):
+        let c = text[i]
+        if c == "(" or c == "[" or c == "{":
+            stack.append(c)
+        elif partner(c) != "":
+            if len(stack) == 0:
+                return Some(i)
+            if stack.pop() != partner(c):
+                return Some(i)
+    if len(stack) > 0:
+        return Some(len(text))
+    return None
+
+fn main() -> None:
+    for text in ["(a[b]{c})", "(]", "((", "", "x)", "{[()()]}"]:
+        match first_problem(text):
+            case Some(at):
+                print(text, "problem at", at)
+            case None:
+                print(text, "is balanced")
+
+main()

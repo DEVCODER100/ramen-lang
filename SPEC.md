@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.3.0)
+# RAMEN language specification (v0.4.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -120,7 +120,8 @@ True False True
   Loops, `if`, `try` and `match` do **not** create a scope: a name made with `let` inside
   them is still visible after them in the same function.
 - `let x = v` makes a name that cannot change. `let mut x = v` makes one that can
-  (`x = v`, `x += v`). Changing a `let` name is a runtime error.
+  (`x = v`, `x += v`). Changing a `let` name is a runtime error in loose code, and a check
+  error in an annotated function (section 14, rule 7).
 - A second `let x` for a name that already exists **in the same scope** replaces it, even
   inside an `if` or a loop. It does not make a new inner variable. This is the current
   behaviour; do not rely on it for shadowing.
@@ -519,8 +520,14 @@ here is outside the subset; each such use gives a reason naming the construct, w
   variables, `+ - * / // %` on numbers, `+` on two strings, comparisons, `and`, `or`, `not`,
   unary minus, list literals, and reading `xs[i]` (a list) or `s[i]` (a string).
 - **Calls.** Another compilable function of the same file (recursion and mutual recursion are
-  fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, `round`,
-  `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`.
+  fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `round`,
+  `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`. `round` takes one
+  argument here: `round(x, digits)` is outside the subset ("round with digits is not supported
+  yet"). `int(x)` and `float(x)` take a number or a bool: on a `str` they are outside the
+  subset ("int() of a str is not supported yet"; `parse_int` and string conversions come
+  later). `sum` is outside the subset ("sum is not supported yet": the interpreter adds
+  exactly and checks for overflow only at the end, so `sum([MAX, 1, -1])` is `MAX`, which a
+  compiled loop of checked additions would not give).
 - **The function must be annotated** (every parameter and the return typed, section 14).
 - **A function that calls a function that is not compilable is not compilable**, and its
   reason names that function. The test is "everything it uses is in the subset", so a function
@@ -533,7 +540,9 @@ modules (`io`, `http`, `os`, `json`, `time`, `random` and others; `math` is repo
 "standard library, not yet supported" because it is a good candidate for later), list
 comprehensions, f-strings (for now), slices, `in` and `not in`, `for` over anything but
 `range(...)` or a list (a string, a dict, `enumerate`, `d.items()`), `+` and `*` on lists,
-`str` and `Option`/`Result` methods, the other built-ins (`input`, `type`, `sorted`,
+`str` and `Option`/`Result` methods, comparing an `int` with a `float` (`a < b`, `a == b`, also
+inside lists, Options and Results and as a `case 1:` on a float: "mixed int/float comparison;
+convert with float(...) first", because Python compares them exactly), the other built-ins (`input`, `type`, `sorted`,
 `enumerate`, `parse_int`, `parse_float`, `Error`), reading a file-level variable, calling a
 function from another file, calling a function that is itself not compilable, any unknown
 type, and a function that is not annotated.
@@ -563,18 +572,25 @@ into IR. The core is `int`, `float`, `bool` and `None`; `let`, `let mut`, assign
 checked arithmetic, floor division and remainder; comparisons; `and`/`or`/`not` (short
 circuit); `if`/`elif`/`else`; `while`; `for` over `range(...)`; `break`, `continue`;
 calls (also recursion and mutual recursion); `return`; `print` of numbers and bools; `int()`,
-`float()`, `abs()`, `min()`, `max()` and `round(x)`. A function that uses anything else
-(strings, lists, Option, Result, `match`) is **not lowered yet**, with a reason; so is a
-function that calls one that is not lowered. Part 3c lowers the rest.
+`float()`, `abs()`, `min()`, `max()` and `round(x)`.
 
-Also not lowered, on purpose, because the IR would not match the interpreter:
-- comparing an `int` with a `float` (`a < b`, `a == b`): Python compares them exactly, so
-  `i2f` first (what IR.md said) is wrong for ints above 2**53;
-- `round(x, digits)` (it gives a float; there is no IR instruction for it);
-- assigning to a name that is not `let mut` (the interpreter stops at run time; the IR has no
-  trap kind for it);
+**Lowering (part 3c: the rest of Native subset v1).** Also `str` (literals, `+`, `+=`, `len`,
+indexing, `str(x)` of any value, comparisons, `min`/`max` of two strings), `list[T]` (literals,
+indexing, `xs[i] = v`, `append`, `pop`, `len`, `for x in xs`, `==`, `min(xs)`/`max(xs)`,
+`range(...)` used as a value), `Option[T]` and `Result[T, E]` (`Some`, `None`, `Ok`, `Err`,
+`==`), `match` (literal, `Some`/`None`/`Ok`/`Err`, name and `_` cases, also nested), `print` of
+any value, and `pass`. The frozen flag works as in the interpreter: `let` freezes the value
+(also a list inside an Option or Result), and `let mut` or `=` of a frozen list stops with
+an error (IR.md section 5). Every function that `check --native` calls compilable in
+`examples/`, `programs/`, `tests/rmn/` and `tests/native/` is lowered
+(`tests/test_lowering_coverage.py`).
+
+Not lowered, on purpose, because the IR would not match the interpreter:
 - reading a name after the block that made it (RAMEN has one scope per function, section 4,
-  so the name exists only if that block ran), and making a name again with another `let mut`.
+  so the name exists only if that block ran; this includes a name made by a `case`), and
+  making a name again with another `let mut`.
+The things outside Native subset v1 (mixed int/float comparison, `round(x, digits)`, `sum`,
+`int()`/`float()` of a string, dicts, classes...) are refused earlier, by `check --native`.
 
 `ramen ir file.rmn [--json] [--verify]` prints the IR of every function that was lowered, and
 one `# not lowered: name: reason` line for every other function (on stderr with `--json`).
@@ -584,7 +600,8 @@ one `# not lowered: name: reason` line for every other function (on stderr with 
 reference executor for later backends. Only `fn main() -> None:` and what it calls run; top-level
 statements are ignored. If there is no compilable `main`, or it is not lowered, it says why.
 For every program it accepts, the output, the error text (message, line, column, function, call
-trail) and the exit code are those of `ramen run`; `tests/native/` and `tests/test_ir_traps.py`
+trail) and the exit code are those of `ramen run`; `tests/native/`, `tests/test_ir_traps*.py`
+and the random programs of `tests/test_ir_fuzz.py`
 check that on the tree walker, the VM and the IR interpreter.
 
 ## 13. Decisions
@@ -646,11 +663,28 @@ functions only; the errors are ordinary `TypeError`s with a line, a column and a
    check only.
 6. **Errors.** Every strict error has a line, a column, a message and a fix, and `check
    --json` lists them like any other error.
+7. **Only `let mut` names change.** Inside an annotated function, `x = v` and `x += v` are a
+   check error (`cannot change 'x' here: only a 'let mut' variable can be given a new value`,
+   fix "Write `let mut` ...") unless the function makes `x` with `let mut` somewhere. So a
+   parameter, a loop variable, a `case` name and a plain `let` cannot be given a new value.
+   Loose code is unchanged: there it is still the runtime error of section 4. (Since v0.4.0.)
+8. **A match handles every value.** Inside an annotated function, a `match` on an `int`, a
+   `str` or a `float` must end with a catch-all (`case _:` or a name, without `if`), and a match
+   on a `bool` must handle `True` and `False` (or have a catch-all); otherwise it is a check error
+   (`this match on an int must handle every value: end it with 'case _:' (or a name)`, fix "Add
+   `case _:` ..."). A match on an Option or a Result already had to handle both sides. So a
+   match in annotated code can never stop with `no case matches`. Loose code is unchanged.
+   A complete bool match also counts as "returns on every path". (Since v0.4.0.)
 
 Not changed in this part: functions as values, keyword and default arguments, native
 compilation (`--native` refuses `-> None` and everything else it did not support).
 
 ## 15. Known gaps
+
+- Giving a new value to a name that is not `let mut` is found by `check` only inside annotated
+  functions (section 14, rule 7). In loose code it is still a runtime error. Inside an annotated
+  function the check is per name, not per path: a function that makes `x` with `let mut` in one
+  branch and with `let` in another passes `check`, and the wrong path stops at run time.
 
 These are bugs or surprises that are written down so that nobody is confused by them. They
 are not part of the language contract and may change.

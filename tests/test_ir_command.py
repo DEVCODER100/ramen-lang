@@ -26,14 +26,14 @@ class IrCommandTests(ProgramHelpers):
         self.assertEqual(json.loads(result.stdout)["functions"][0]["name"], "main")
 
     def test_functions_not_lowered_are_listed_with_a_reason(self):
-        result = self.run_ir("fn f(s: str) -> int:\n    return 1\n\n"
+        result = self.run_ir("fn f(d: dict[str, int]) -> int:\n    return 1\n\n"
                              "fn main() -> None:\n    print(1)\n")
         self.assertIn("# not lowered: f:", result.stdout)
         self.assertIn("fn main()", result.stdout)
 
     def test_the_output_reads_back(self):
         import irprint
-        result = self.run_ir("fn f(s: str) -> int:\n    return 1\n\n" + MAIN)
+        result = self.run_ir("fn f(d: dict[str, int]) -> int:\n    return 1\n\n" + MAIN)
         program = irprint.parse(result.stdout)
         self.assertEqual([f.name for f in program.functions], ["main"])
 

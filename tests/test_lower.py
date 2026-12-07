@@ -192,45 +192,104 @@ fn odd(n: int) -> bool:
     return x
 """, "f", "made again with another type or with a different `let mut`")
 
-    def test_strings_not_lowered(self):
-        self.skipped("""\
-fn f() -> None:
-    print("hi")
-""", "f", "str")
+    def test_strings(self):
+        """Part 3c step 1: literals, +, len, indexing, str(x), comparisons, print."""
+        text = self.text("""\
+fn f(s: str, n: int) -> str:
+    let t = s + "!"
+    if t < "b" and len(t) > 1:
+        print(t, t[-1])
+    return str(n) + t[0]
+""", "f")
+        self.assertIn('t = str.concat s, "!" @ line 2 col 15', text)
+        self.assertIn("lt.s t, \"b\"", text)
+        self.assertIn("str.len t", text)
+        self.assertIn("str.get t, -1 @ line 4", text)
+        self.assertIn("tostr n", text)
 
-    def test_lists_not_lowered(self):
-        self.skipped("""\
+    def test_lists(self):
+        """Part 3c step 2: let freezes, let mut checks the frozen flag, changes carry the name."""
+        text = self.text("""\
 fn f(xs: list[int]) -> int:
-    return xs[0]
-""", "f", "list[int]")
+    let a = [1, 2]
+    let mut b = xs
+    b.append(a[0])
+    b[0] = b.pop()
+    return len(b)
+""", "f")
+        self.assertIn("list.new", text)
+        self.assertIn('list.push t0, 1 name=""', text)
+        self.assertIn("a = freeze t0", text)
+        self.assertIn("list.is_frozen xs", text)
+        self.assertIn('trap let_mut_frozen "b" @ line 3 col 5', text)
+        self.assertIn('list.push b, t', text)
+        self.assertIn('name="b"', text)
+        self.assertIn("list.pop b name=\"b\" @ line 5", text)
+        self.assertIn("list.len b", text)
+
+    def test_option_result_and_match(self):
+        """Part 3c step 3: constructors, and match as tests and branches."""
+        text = self.text("""\
+fn f(o: Option[int], r: Result[int, str]) -> int:
+    match r:
+        case Err(e):
+            print(e)
+        case Ok(_):
+            pass
+    match o:
+        case Some(3):
+            return 3
+        case Some(x):
+            return x
+        case None:
+            return 0
+""", "f")
+        for words in ("is_ok t0", "branch t1, match1_test2, unwrap1", "e = copy t2",
+                      "t2 = unwrap_err t0", "is_some", "unwrap t", "eq t", ", 3",
+                      "trap internal"):
+            self.assertIn(words, text)
+        text = self.text("fn g() -> Result[int, str]:\n    let x: Option[int] = None\n"
+                         "    print(x)\n    return Ok(1)\n", "g")
+        self.assertIn("x = none", text)
+        self.assertIn("ok 1", text)
+
+    def test_a_case_name_read_after_the_match_is_not_lowered(self):
+        self.skipped("fn f(o: Option[int]) -> int:\n    match o:\n        case Some(n):\n"
+                     "            print(n)\n        case None:\n            print(0)\n"
+                     "    return n\n", "f", "read after the block")
+
+    def test_for_over_a_list_copies_it_first(self):
+        text = self.text("fn f(xs: list[str]) -> None:\n    for x in xs:\n        print(x)\n", "f")
+        self.assertIn("for1_copy:", text)
+        self.assertIn("x = list.get t0, t2 @ line 2", text)
 
     def test_mixed_comparison_not_lowered(self):
         self.skipped("""\
 fn f(a: int, b: float) -> bool:
     return a < b
-""", "f", "comparing int with float")
+""", "f", "mixed int/float comparison")
 
     def test_round_with_digits_not_lowered(self):
         self.skipped("""\
 fn f(b: float) -> float:
     return round(b, 2)
-""", "f", "round(x, digits)")
+""", "f", "round with digits is not supported yet")
 
-    def test_assigning_to_a_plain_let_not_lowered(self):
-        self.skipped("""\
-fn f() -> int:
-    let x = 1
-    x = 2
-    return x
-""", "f", "not `let mut`")
+    def test_assigning_to_a_plain_let_is_a_check_error(self):
+        """Step 3c, decision 2: the checker refuses it, so there is nothing to lower."""
+        import checker
+        with self.assertRaises(checker.RamenTypeError):
+            lowered("fn f() -> int:\n    let x = 1\n    x = 2\n    return x\n")
 
     def test_caller_of_a_skipped_function_is_skipped(self):
         result = lowered("""\
-fn g(s: str) -> int:
-    return 1
+fn g(b: bool) -> int:
+    if b:
+        let x = 1
+    return x
 
 fn f() -> int:
-    return g("a")
+    return g(True)
 """)
         self.assertEqual(set(result.skipped), {"f", "g"})
         self.assertEqual(result.program.functions, [])
