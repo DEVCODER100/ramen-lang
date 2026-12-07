@@ -1,0 +1,17 @@
+# and / or / not only run the right side when they need to.
+fn say(n: int, answer: bool) -> bool:
+    print(n)
+    return answer
+
+fn main() -> None:
+    print(say(1, False) and say(2, True))
+    print(say(3, True) and say(4, True))
+    print(say(5, True) or say(6, True))
+    print(say(7, False) or say(8, False))
+    print(not say(9, False))
+    if say(10, True) and not say(11, False) or say(12, True):
+        print(100)
+    let flag = say(13, False) or say(14, True) and say(15, True)
+    print(flag)
+
+main()

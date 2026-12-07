@@ -1,0 +1,8 @@
+# Floor division and remainder on negative numbers (like Python): a == (a // b) * b + a % b.
+fn main() -> None:
+    for a in range(-7, 8, 7):
+        for b in range(-3, 4):
+            if b != 0:
+                print(a, b, a // b, a % b, (a // b) * b + a % b == a)
+
+main()

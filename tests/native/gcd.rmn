@@ -1,0 +1,19 @@
+# Greatest common divisor (Euclid), and least common multiple.
+fn gcd(a: int, b: int) -> int:
+    let mut x = a
+    let mut y = b
+    while y != 0:
+        let t = x % y
+        x = y
+        y = t
+    return x
+
+fn lcm(a: int, b: int) -> int:
+    return a // gcd(a, b) * b
+
+fn main() -> None:
+    print(gcd(48, 18), gcd(17, 5), gcd(0, 9), gcd(100, 75))
+    print(lcm(4, 6), lcm(21, 6))
+    print(gcd(-12, 18), gcd(12, -18))
+
+main()

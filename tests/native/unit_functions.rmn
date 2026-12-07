@@ -1,0 +1,21 @@
+# Functions that return None, an early return, and results that are thrown away.
+fn show_twice(n: int) -> None:
+    print(n)
+    print(n)
+
+fn early(n: int) -> None:
+    if n < 0:
+        return
+    print(n)
+
+fn square(n: int) -> int:
+    return n * n
+
+fn main() -> None:
+    show_twice(4)
+    early(-1)
+    early(5)
+    square(3)
+    print(square(square(3)))
+
+main()

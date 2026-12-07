@@ -84,6 +84,7 @@ class FunctionLowerer:
         self.temps = 0
         self.counters = {}
         self.scopes = [{name: (name, kind, False) for name, kind in self.params}]
+        self.declared = set(self.slots)  # every source name made so far, in any block
         self.blocks = []
         self.cur = None
         self.loops = []  # [(continue label, break label)]
@@ -112,13 +113,41 @@ class FunctionLowerer:
 
     def declare(self, name, slot, kind, mutable):
         self.scopes[-1][name] = (slot, kind, mutable)
+        self.declared.add(name)
 
-    def lookup(self, name, node):
+    def find(self, name):
+        """The slot a name means here: (slot, type, mutable), or None."""
         for scope in reversed(self.scopes):
             if name in scope:
                 return scope[name]
+        return None
+
+    def lookup(self, name, node):
+        found = self.find(name)
+        if found:
+            return found
+        if name in self.declared:
+            raise NotLowered(f"`{name}` is read after the block that made it: RAMEN has no "
+                             "block scope, so it exists only if that block ran (not lowered)",
+                             checker.position(node))
         raise NotLowered(f"`{name}` is not a local variable (file-level variables and "
                          "functions as values are not lowered)", checker.position(node))
+
+    def variable_slot(self, name, kind, mutable, line):
+        """The slot for `let name` / `for name`: (slot, is new). RAMEN has ONE scope for a whole
+        function (SPEC.md section 4): a second `let x` replaces the first, even inside an `if`
+        or a loop, and the change is still there after it. So when `x` is already visible, the
+        same slot is used (and the type and `let mut` must agree: otherwise what `x` is after
+        the block depends on the path taken, which is not lowered)."""
+        found = self.find(name)
+        if found is None:
+            return self.fresh(name, kind), True
+        slot, old_kind, old_mutable = found
+        if old_kind != kind or old_mutable != mutable:
+            raise NotLowered(f"`{name}` is made again with another type or with a different "
+                             "`let mut` (RAMEN has one scope per function, so this changes "
+                             "the variable for the rest of the function): not lowered", line)
+        return slot, False
 
     def label(self, base):
         """The labels of one structure share a number: if1_then, if1_else, if1_end."""
@@ -458,9 +487,10 @@ class FunctionLowerer:
     def let(self, node, mutable, name, children):
         expression, line, declared = children
         kind = core_type(declared or self.typed.type_of(expression), f"the variable `{name}`")
-        slot = self.fresh(name, kind)
+        slot, new = self.variable_slot(name, kind, mutable, line)
         self.store(slot, self.expr(expression, slot))
-        self.declare(name, slot, kind, mutable)
+        if new:  # a new name is visible only after its value is made (`let x = x + 1`)
+            self.declare(name, slot, kind, mutable)
 
     def assign(self, node, name, children):
         slot, kind, mutable = self.lookup(name, node)
@@ -537,9 +567,11 @@ class FunctionLowerer:
         more = self.value("lt.i", (Local(index), count), BOOL)
         self.terminate(Branch(more, inside, end))
         self.start(inside)
-        slot = self.fresh(variable, I64)
+        slot, new = self.variable_slot(variable, I64, False, line)
         self.emit("copy", slot, (Local(current),))
-        self.scopes.append({variable: (slot, I64, False)})
+        self.scopes.append({})
+        if new:
+            self.declare(variable, slot, I64, False)
         self.loops.append((nxt, end))
         self.block(body)
         self.loops.pop()

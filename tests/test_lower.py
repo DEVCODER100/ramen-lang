@@ -148,7 +148,33 @@ fn odd(n: int) -> bool:
         self.assertEqual(result.skipped, {})
         self.assertEqual(len(result.program.functions), 2)
 
+    def test_one_scope_per_function(self):
+        """SPEC.md section 4: a second `let x` replaces the first, also inside a block."""
+        function = lowered("""fn f() -> int:
+    let x = 1
+    for i in range(2):
+        let x = i * 100
+    return x
+""").program.function("f")
+        self.assertEqual([name for name, _ in function.locals if name.startswith("x")], ["x"])
+
     # ----- what is not lowered yet, with a reason -----
+
+    def test_reading_a_name_after_its_block_not_lowered(self):
+        self.skipped("""fn f() -> int:
+    for i in range(2):
+        let y = i
+    return y
+""", "f", "after the block that made it")
+
+    def test_remaking_a_name_with_a_different_let_mut_not_lowered(self):
+        self.skipped("""fn f() -> int:
+    let mut x = 1
+    if True:
+        let x = 2
+    x = 5
+    return x
+""", "f", "made again with another type or with a different `let mut`")
 
     def test_strings_not_lowered(self):
         self.skipped("""\

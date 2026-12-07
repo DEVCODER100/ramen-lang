@@ -1,0 +1,21 @@
+# Fibonacci, two ways: plain recursion and a loop.
+fn fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn fib_loop(n: int) -> int:
+    let mut a = 0
+    let mut b = 1
+    for i in range(n):
+        let next = a + b
+        a = b
+        b = next
+    return a
+
+fn main() -> None:
+    for n in range(0, 21, 4):
+        print(n, fib(n), fib_loop(n))
+    print(fib_loop(90))
+
+main()

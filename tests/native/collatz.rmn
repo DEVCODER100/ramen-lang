@@ -1,0 +1,18 @@
+# Collatz: how many steps until a number reaches 1?
+fn steps(start: int) -> int:
+    let mut n = start
+    let mut count = 0
+    while n != 1:
+        if n % 2 == 0:
+            n = n // 2
+        else:
+            n = 3 * n + 1
+        count += 1
+    return count
+
+fn main() -> None:
+    for n in range(1, 11):
+        print(n, steps(n))
+    print(steps(27))
+
+main()
