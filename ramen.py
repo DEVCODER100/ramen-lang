@@ -180,7 +180,10 @@ def run_file(path, command, mode="vm", args=None, dump=False):
 
     try:
         tree = parse(lex(code))
-        check(tree)
+        typed = TypedTree() if mode == "ir" else None  # the IR is made from the typed tree
+        check(tree, typed=typed)
+        if command == "run" and mode == "ir":
+            return run_ir(tree, typed, path)
         if command == "bytecode" or dump:
             show(compile_program(tree))
         elif command == "llvm" or (command == "run" and mode == "native"):
@@ -193,11 +196,39 @@ def run_file(path, command, mode="vm", args=None, dump=False):
         return fill_file(describe("TypeError", str(caught), caught), path)
     except RamenError as caught:
         return fill_file(describe("RuntimeError", str(caught), caught), path)
+    except lower_bug() as caught:
+        return describe("InternalError", str(caught))
     except ExitProgram as caught:
         return {"type": "Exit", "code": caught.code, "line": None, "column": None,
                 "message": "", "fix": "", "file": None, "trace": []}
     except RecursionError:
         return describe("RuntimeError", "the program is nested too deeply")
+    return None
+
+
+def lower_bug():
+    import lower
+    return lower.LoweringBug
+
+
+def run_ir(tree, typed, path):
+    """`ramen run --ir`: run `main` through the IR interpreter. Returns None or a problem.
+    Only `fn main() -> None:` and what it calls are run (top-level statements are not)."""
+    import irinterp
+    import lower
+    reports = nativecheck.analyse(tree, typed)
+    lowered = lower.lower_program(tree, typed, reports)
+    ok, why = reports.entry
+    if ok and "main" in lowered.skipped:
+        ok, why = False, "`main` is " + lowered.skipped["main"]
+    if not ok:
+        problem = describe("IRError", f"cannot run through the IR: {why}")
+        problem["fix"] = "Write `fn main() -> None:` using only what `ramen ir` can lower."
+        return problem
+    # where the top-level `main()` call is (for the call trail of an error, like `ramen run`)
+    call = next((s for s in tree[1:] if s[0] == "do call" and s[1][0] == "call main"), None)
+    position = call[1][1] if call else None
+    irinterp.run_program(lowered.program, os.path.abspath(path), *lower.where(position))
     return None
 
 
@@ -408,6 +439,8 @@ def main(argv=None):
 
     as_json = "--json" in flags
     mode = "vm"
+    if "--ir" in flags:
+        mode = "ir"
     if "--tree" in flags:
         mode = "tree"
     if "--native" in flags:
