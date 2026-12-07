@@ -1,0 +1,8 @@
+# A range of more than 1,000,000 numbers stops the program, also when it is a value.
+
+fn main() -> None:
+    print(len(range(1000)))
+    let n = 1000001
+    print(len(range(n)))
+
+main()

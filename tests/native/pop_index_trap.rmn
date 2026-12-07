@@ -1,0 +1,8 @@
+# Removing items by position until the position is past the end.
+
+fn main() -> None:
+    let mut queue = [10, 20, 30, 40]
+    print(queue.pop(1), queue.pop(-1), queue)
+    print(queue.pop(2))
+
+main()

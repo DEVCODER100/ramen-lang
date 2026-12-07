@@ -1,0 +1,6 @@
+(a[b]{c}) is balanced
+(] problem at 1
+(( problem at 2
+ is balanced
+x) problem at 1
+{[()()]} is balanced

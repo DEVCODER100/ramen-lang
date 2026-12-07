@@ -1,0 +1,12 @@
+# A string that doubles each time grows past the limit: "the result is too big".
+
+fn main() -> None:
+    let mut text = "ramen!"
+    let mut rounds = 0
+    while True:
+        text = text + text
+        rounds += 1
+        if rounds % 5 == 0:
+            print(rounds, len(text))
+
+main()

@@ -1,0 +1,15 @@
+# `let mut` needs a changeable list. A parameter can hold a frozen one (from a `let`), and that
+# is only known when the program runs: "cannot make 'work' with 'let mut'".
+
+fn sorted_copy_size(xs: list[int]) -> int:
+    let mut work = xs
+    work.append(0)
+    return len(work)
+
+fn main() -> None:
+    let mut fresh = [3, 1, 2]
+    print(sorted_copy_size(fresh), fresh)
+    let fixed = [5, 6]
+    print(sorted_copy_size(fixed))
+
+main()

@@ -1,0 +1,2 @@
+cannot make 'work' with 'let mut': the value is frozen
+line 5 column 5 in sorted_copy_size

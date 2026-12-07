@@ -1,0 +1,11 @@
+# int() of a float that is not a number: "cannot turn nan into an int".
+
+fn main() -> None:
+    let mut big = 1.0
+    for i in range(400):
+        big = big * 10.0
+    print(big, int(2.9), int(-2.9))
+    let nothing = big - big
+    print(nothing, int(nothing))
+
+main()

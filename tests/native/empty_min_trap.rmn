@@ -1,0 +1,11 @@
+# min of an empty list: "min needs at least one value".
+
+fn lowest(scores: list[int]) -> int:
+    return min(scores)
+
+fn main() -> None:
+    print(lowest([7, 3, 9]))
+    let mut none: list[int] = []
+    print(lowest(none))
+
+main()
