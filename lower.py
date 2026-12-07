@@ -467,6 +467,8 @@ class FunctionLowerer:
             return self.extreme(name, arguments, position)
         if name in ("min", "max") and len(arguments) == 1:
             return self.extreme_of_list(name, arguments[0], position)
+        if name == "range" and 1 <= len(arguments) <= 3:
+            return self.range_list(arguments, position, into)
         if name == "round" and len(arguments) == 1:
             kind = self.kind(arguments[0])
             if kind == I64:
@@ -600,6 +602,43 @@ class FunctionLowerer:
             self.terminate(Jump(end))
         self.start(end)
         return Local(result)
+
+    def range_operands(self, arguments):
+        """(start, stop, step) of range(b), range(a, b) or range(a, b, step)."""
+        operands = [self.expr(argument) for argument in arguments]
+        if len(operands) == 1:
+            return Const(0), operands[0], Const(1)
+        if len(operands) == 2:
+            return operands[0], operands[1], Const(1)
+        return tuple(operands)
+
+    def range_list(self, arguments, position, into):
+        """range(...) used as a value (not in a `for`): the list of its numbers. range.len
+        traps first (step 0, more than 1,000,000 numbers), at the call, like the interpreter;
+        the step is added only when another number follows (as in for_statement)."""
+        start, stop, step = self.range_operands(arguments)
+        count = self.value("range.len", (start, stop, step), I64, None, position)
+        result = self.value("list.new", (), list_of(I64), into)
+        current, index = self.temp(I64), self.temp(I64)
+        name, number = self.label("range")
+        head, body, step_block, end = (f"{name}{number}_{part}"
+                                       for part in ("head", "push", "step", "end"))
+        self.emit("copy", current, (start,))
+        self.emit("copy", index, (Const(0),))
+        self.terminate(Jump(head))
+        self.start(head)
+        more = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(more, body, end))
+        self.start(body)
+        self.emit("list.push", None, (result, Local(current)), position, name="")
+        self.emit("add.i", index, (Local(index), Const(1)), position)
+        again = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(again, step_block, end))
+        self.start(step_block)
+        self.emit("add.i", current, (Local(current), step), position)
+        self.terminate(Jump(head))
+        self.start(end)
+        return result
 
     def extreme_of_list(self, name, argument, position):
         """min(xs) / max(xs): an empty list traps `empty` ("min needs at least one value", at
