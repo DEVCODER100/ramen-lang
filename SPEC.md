@@ -538,8 +538,16 @@ comprehensions, f-strings (for now), slices, `in` and `not in`, `for` over anyth
 function from another file, calling a function that is itself not compilable, any unknown
 type, and a function that is not annotated.
 
+**Entry point.** A compiled program starts at `fn main() -> None:` (no parameters) that is
+itself compilable. Top-level statements are **interpreter-only for now**: a compiled program
+never runs them (and `ramen run` is unchanged: it still runs the whole file from the top, so
+a file that has a `main` and calls it at the bottom works on every engine). `ramen check
+--native` ends with one line: `entry point: main ✓`, or `entry point: ✗ <reason>` (no `main`,
+`main` takes parameters, it is not written `-> None`, or it is not compilable and why).
+
 Output: one line per function (`✓ name` or `✗ name: reason (line N); reason (line M)`), or with
-`--json` a list of `{function, compilable, reasons: [{line, column, message}]}`. The command
+`--json` a list of `{function, compilable, reasons: [{line, column, message}]}`. The text form ends with the entry-point line; the JSON list is unchanged (it has no
+entry-point field yet). The command
 exits 0 when it could analyse the file, and 1 when the file has a syntax or type error (the
 errors are shown as `check` shows them). Statements outside functions are not analysed.
 

@@ -483,6 +483,8 @@ def analyse(tree, typed):
                 if member[0].startswith("fn "):
                     reports.append(analyse_method(statement[0].split()[1], member))
     spread(reports)
+    reports = Reports(reports)
+    reports.entry = entry_point(tree, reports)
     return reports
 
 
@@ -507,6 +509,30 @@ def spread(reports):
                                                             "compilable"))
 
 
+# ----- the entry point -----
+
+class Reports(list):
+    """The list of FunctionReports of a file, plus `entry`: the result of entry_point."""
+    entry = None
+
+
+def entry_point(tree, reports):
+    """Can a compiled program start? It starts at `fn main() -> None:` (no parameters) that is
+    compilable. Returns (ok, why not or ""). Top-level statements are never compiled."""
+    node = next((s for s in tree[1:] if s[0] == "fn main"), None)
+    if node is None:
+        return False, "there is no `fn main() -> None:`"
+    if node[1][1:]:
+        return False, "`main` must take no parameters"
+    if node[4] != "None":
+        return False, "`main` must be written `-> None`"
+    report = next(r for r in reports if r.name == "main")
+    if not report.compilable:
+        return False, "`main` is not compilable: " + "; ".join(
+            f"{reason.message} (line {reason.line})" for reason in report.reasons)
+    return True, ""
+
+
 # ----- showing the result -----
 
 def as_data(reports):
@@ -517,7 +543,8 @@ def as_data(reports):
 
 
 def as_text(reports):
-    """One line per function: a tick, or a cross with the reasons and their lines."""
+    """One line per function: a tick, or a cross with the reasons and their lines, then a last
+    line saying whether a compiled program could start (`reports.entry`, from entry_point)."""
     lines = []
     for report in reports:
         if report.compilable:
@@ -528,4 +555,7 @@ def as_text(reports):
             lines.append(f"✗ {report.name}: {reasons}")
     good = sum(report.compilable for report in reports)
     lines.append(f"{good} of {len(reports)} functions can be compiled")
+    entry = getattr(reports, "entry", None)
+    if entry is not None:
+        lines.append("entry point: main ✓" if entry[0] else f"entry point: ✗ {entry[1]}")
     return "\n".join(lines)
