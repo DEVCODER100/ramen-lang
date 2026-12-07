@@ -214,7 +214,7 @@ fn f(a: int, b: float) -> bool:
         self.skipped("""\
 fn f(b: float) -> float:
     return round(b, 2)
-""", "f", "round(x, digits)")
+""", "f", "round with digits is not supported yet")
 
     def test_assigning_to_a_plain_let_is_a_check_error(self):
         """Step 3c, decision 2: the checker refuses it, so there is nothing to lower."""

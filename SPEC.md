@@ -521,7 +521,9 @@ here is outside the subset; each such use gives a reason naming the construct, w
   unary minus, list literals, and reading `xs[i]` (a list) or `s[i]` (a string).
 - **Calls.** Another compilable function of the same file (recursion and mutual recursion are
   fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, `round`,
-  `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`.
+  `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`. `round` takes one
+  argument here: `round(x, digits)` is outside the subset ("round with digits is not supported
+  yet").
 - **The function must be annotated** (every parameter and the return typed, section 14).
 - **A function that calls a function that is not compilable is not compilable**, and its
   reason names that function. The test is "everything it uses is in the subset", so a function
@@ -573,7 +575,6 @@ function that calls one that is not lowered. Part 3c lowers the rest.
 Also not lowered, on purpose, because the IR would not match the interpreter:
 - comparing an `int` with a `float` is outside Native subset v1 (see above): Python compares
   them exactly, so `i2f` first (what IR.md said) is wrong for ints above 2**53;
-- `round(x, digits)` (it gives a float; there is no IR instruction for it);
 - reading a name after the block that made it (RAMEN has one scope per function, section 4,
   so the name exists only if that block ran), and making a name again with another `let mut`.
 

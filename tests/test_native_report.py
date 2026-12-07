@@ -174,6 +174,11 @@ class ExpressionTests(NativeHelpers):
         self.ok("fn f(x: float) -> int:\n    match x:\n        case 1.0:\n            return 1\n"
                 "        case _:\n            return 0\n")
 
+    def test_round_with_digits_is_not_in_the_subset(self):
+        self.blocked("fn f(x: float) -> float:\n    return round(x, 2)\n",
+                     "round with digits is not supported yet", rule="round-digits")
+        self.ok("fn f(x: float) -> int:\n    return round(x)\n")
+
     def test_the_builtins_of_the_subset(self):
         self.ok("""fn f(xs: list[int], x: float) -> None:
     print(abs(-3), min(1, 2), max(1, 2), sum(xs), round(x), str(3), int(x), float(3))

@@ -430,6 +430,8 @@ class Walker:
         elif name in self.program.classes:
             self.add("object", node, f"creating an object (`{name}(...)`) needs classes and "
                                      "objects, which are not supported yet")
+        elif name == "round" and len(children) > 2:
+            self.add("round-digits", node, "round with digits is not supported yet")
         elif name in SAME_PROGRAM_CALLS:
             return
         elif name in OTHER_BUILTINS:
