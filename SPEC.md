@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.3.0)
+# RAMEN language specification (v0.4.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -572,15 +572,25 @@ into IR. The core is `int`, `float`, `bool` and `None`; `let`, `let mut`, assign
 checked arithmetic, floor division and remainder; comparisons; `and`/`or`/`not` (short
 circuit); `if`/`elif`/`else`; `while`; `for` over `range(...)`; `break`, `continue`;
 calls (also recursion and mutual recursion); `return`; `print` of numbers and bools; `int()`,
-`float()`, `abs()`, `min()`, `max()` and `round(x)`. A function that uses anything else
-(strings, lists, Option, Result, `match`) is **not lowered yet**, with a reason; so is a
-function that calls one that is not lowered. Part 3c lowers the rest.
+`float()`, `abs()`, `min()`, `max()` and `round(x)`.
 
-Also not lowered, on purpose, because the IR would not match the interpreter:
-- comparing an `int` with a `float` is outside Native subset v1 (see above): Python compares
-  them exactly, so `i2f` first (what IR.md said) is wrong for ints above 2**53;
+**Lowering (part 3c: the rest of Native subset v1).** Also `str` (literals, `+`, `+=`, `len`,
+indexing, `str(x)` of any value, comparisons, `min`/`max` of two strings), `list[T]` (literals,
+indexing, `xs[i] = v`, `append`, `pop`, `len`, `for x in xs`, `==`, `min(xs)`/`max(xs)`,
+`range(...)` used as a value), `Option[T]` and `Result[T, E]` (`Some`, `None`, `Ok`, `Err`,
+`==`), `match` (literal, `Some`/`None`/`Ok`/`Err`, name and `_` cases, also nested), `print` of
+any value, and `pass`. The frozen flag works as in the interpreter: `let` freezes the value
+(also a list inside an Option or Result), and `let mut` or `=` of a frozen list stops with
+an error (IR.md section 5). Every function that `check --native` calls compilable in
+`examples/`, `programs/`, `tests/rmn/` and `tests/native/` is lowered
+(`tests/test_lowering_coverage.py`).
+
+Not lowered, on purpose, because the IR would not match the interpreter:
 - reading a name after the block that made it (RAMEN has one scope per function, section 4,
-  so the name exists only if that block ran), and making a name again with another `let mut`.
+  so the name exists only if that block ran; this includes a name made by a `case`), and
+  making a name again with another `let mut`.
+The things outside Native subset v1 (mixed int/float comparison, `round(x, digits)`, `sum`,
+`int()`/`float()` of a string, dicts, classes...) are refused earlier, by `check --native`.
 
 `ramen ir file.rmn [--json] [--verify]` prints the IR of every function that was lowered, and
 one `# not lowered: name: reason` line for every other function (on stderr with `--json`).
@@ -590,7 +600,8 @@ one `# not lowered: name: reason` line for every other function (on stderr with 
 reference executor for later backends. Only `fn main() -> None:` and what it calls run; top-level
 statements are ignored. If there is no compilable `main`, or it is not lowered, it says why.
 For every program it accepts, the output, the error text (message, line, column, function, call
-trail) and the exit code are those of `ramen run`; `tests/native/` and `tests/test_ir_traps.py`
+trail) and the exit code are those of `ramen run`; `tests/native/`, `tests/test_ir_traps*.py`
+and the random programs of `tests/test_ir_fuzz.py`
 check that on the tree walker, the VM and the IR interpreter.
 
 ## 13. Decisions

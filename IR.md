@@ -2,7 +2,8 @@
 
 Status: **ACCEPTED** (the author accepted every recommendation in section 9). Implemented in part
 3a: `ir.py` (data), `irverify.py` (verifier), `irprint.py` (text, JSON, parser). Lowering from the
-typed tree comes in 3b and 3c.
+typed tree (`lower.py`) and the IR interpreter (`irinterp.py`) came in 3b (the core) and 3c (str,
+lists, Option, Result, `match`): since v0.4.0 every compilable function is lowered.
 
 ## 0. What is an IR, and why have one?
 
@@ -429,3 +430,19 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
   `abs`, `int`, `round`, `range` and a too-deep call the line and column of the call.
 - **The IR interpreter** raises `interpreter.RamenError` (so `ramen.py` prints the same text) and keeps the call
   trail; the 100-deep limit counts `main` as the first call, like the top-level `main()` in the interpreter.
+
+### Notes from the implementation (3c)
+
+- The two open decisions above are settled: a **mixed int / float comparison** is outside Native subset v1
+  (`check --native` says "mixed int/float comparison; convert with float(...) first"), and **assigning to a name
+  that is not `let mut`** is a check-time error in annotated functions (SPEC.md section 14), so lowering never
+  sees it.
+- **`for x in xs`** loops over a copy of the list made before the first round (`copy`), like the interpreter,
+  so `xs.append(...)` inside the loop does not make it longer.
+- **`match`** on a literal without `case _:` (or a name case) is a check-time error in annotated functions, so
+  every lowered `match` has a last case that always fits: there is no `no_match` trap.
+- **A `case` name** is only visible inside its case: reading it after the `match` is "read after the block".
+- **`==` and `!=`** compare structurally (lists, Option, Result inside each other), like `values.equal`.
+- **Untyped literals** (`[]`, `None`, `Ok(1)` with no other type in sight) take the type the context expects
+  (a `let` type, a parameter, a return type); when printed with no context, unknown parts count as `i64`
+  (they print the same).
