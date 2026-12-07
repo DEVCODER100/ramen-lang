@@ -59,6 +59,11 @@ TRAPS = {
                                "        case Ok(xs):\n            xs[0] = 5\n"
                                "        case Err(e):\n            print(e)",
                                "cannot change 'xs': the value is frozen", 5, 15),
+    # min / max of an empty list (the trap kind `empty`, added in 3c)
+    "min of an empty list": ("let mut e: list[int] = []\n    print(min(e))",
+                             "min needs at least one value", 3, 11),
+    "max of an empty list": ('let mut e: list[str] = []\n    print("x", max(e))',
+                             "max needs at least one value", 3, 16),
 }
 
 NO_NAME = """\

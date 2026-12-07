@@ -101,7 +101,7 @@ class Const:
 # ----- instructions -----
 
 TRAP_KINDS = ("overflow", "div_zero", "index", "pop_empty", "pop_index", "frozen",
-              "let_mut_frozen", "give_frozen", "range_step", "range_big", "too_big", "convert",
+              "let_mut_frozen", "give_frozen", "empty", "range_step", "range_big", "too_big", "convert",
               "too_deep", "internal")
 
 

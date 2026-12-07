@@ -1,4 +1,4 @@
-# min and max of numbers and of strings (strings compare by character code, like the interpreter;
+# min and max of numbers, of strings and of a list (strings compare by character code, like the interpreter;
 # a tie keeps the first value).
 
 fn shortest_first(a: str, b: str, c: str) -> str:
@@ -10,5 +10,10 @@ fn main() -> None:
     print(shortest_first("ramen", "Ramen", "ram"), max("abc", "abd"), min("same", "same"))
     let words = ["kiwi", "banana", "cherry"]
     print(min(words[0], words[1]), max(words[1], words[2]))
+    print(min(words), max(words), min([4, -9, 2, -9]), max([0.5, 2.0, 2.0]), min([7]))
+    let mut grow: list[int] = []
+    for i in range(5):
+        grow.append((i * 37) % 11)
+    print(grow, min(grow), max(grow))
 
 main()

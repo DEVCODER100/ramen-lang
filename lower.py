@@ -465,6 +465,8 @@ class FunctionLowerer:
             return self.absolute(arguments[0], position)
         if name in ("min", "max") and len(arguments) >= 2:
             return self.extreme(name, arguments, position)
+        if name in ("min", "max") and len(arguments) == 1:
+            return self.extreme_of_list(name, arguments[0], position)
         if name == "round" and len(arguments) == 1:
             kind = self.kind(arguments[0])
             if kind == I64:
@@ -596,6 +598,47 @@ class FunctionLowerer:
             self.start(fix)
             self.emit("copy", result, (zero,))
             self.terminate(Jump(end))
+        self.start(end)
+        return Local(result)
+
+    def extreme_of_list(self, name, argument, position):
+        """min(xs) / max(xs): an empty list traps `empty` ("min needs at least one value", at
+        the call), then the same rule as `extreme`: start with the first item and take a later
+        one only when it is strictly smaller (larger)."""
+        kind = self.kind(argument)
+        if kind.name != "list" or kind.args[0] not in (I64, F64, STR):
+            raise NotLowered(f"{name}() of {kind} is not lowered", position)
+        item = kind.args[0]
+        items = self.expr(argument)
+        base, number = self.label(name)
+        empty, start, head, body, take, nxt, end = (
+            f"{base}{number}_{part}" for part in ("empty", "start", "head", "body", "take",
+                                                  "next", "end"))
+        count = self.value("list.len", (items,), I64)
+        none = self.value("eq", (count, Const(0)), BOOL)
+        self.terminate(Branch(none, empty, start))
+        self.start(empty)
+        self.terminate(Trap("empty", (Const(name),), *where(position)))
+        self.start(start)
+        result, index = self.temp(item), self.temp(I64)
+        self.emit("list.get", result, (items, Const(0)), position)
+        self.emit("copy", index, (Const(1),))
+        self.terminate(Jump(head))
+        self.start(head)
+        more = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(more, body, end))
+        self.start(body)
+        suffix = {I64: "i", F64: "f", STR: "s"}[item]
+        value = self.value("list.get", (items, Local(index)), item, None, position)
+        better = self.value(f"{'lt' if name == 'min' else 'gt'}.{suffix}", (value, Local(result)),
+                            BOOL)
+        self.terminate(Branch(better, take, nxt))
+        self.start(take)
+        self.emit("copy", result, (value,))
+        self.terminate(Jump(nxt))
+        self.start(nxt)
+        self.emit("add.i", index, (Local(index), Const(1)), position)
+        self.terminate(Jump(head))
         self.start(end)
         return Local(result)
 

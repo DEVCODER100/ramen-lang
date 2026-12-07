@@ -99,6 +99,7 @@ MESSAGES = {
                                     "(use .copy() to get a changeable copy)"),
     "give_frozen": lambda name: (f"cannot give {name!r} a frozen value: it must stay changeable "
                                  "(use .copy() to get a changeable copy)"),
+    "empty": lambda name: f"{name} needs at least one value",
     "range_step": lambda: "range step cannot be 0",
     "range_big": lambda: f"range is too big (limit {MAX_RANGE})",
     "too_big": lambda: f"the result is too big (limit {MAX_LENGTH} items)",

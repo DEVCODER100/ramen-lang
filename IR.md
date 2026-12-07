@@ -182,6 +182,7 @@ must count the depth, which costs a counter on every call. See question 7b.
 | `frozen` | `cannot change '{name}': the value is frozen` (`cannot change a value: ...` when name is `""`) | `list.set`, `list.push`, `list.pop` on a frozen list (section 5) |
 | `let_mut_frozen` | `cannot make '{name}' with 'let mut': the value is frozen` | a `trap` after `list.is_frozen` (3c) |
 | `give_frozen` | `cannot give '{name}' a frozen value: it must stay changeable` | a `trap` after `list.is_frozen` (3c) |
+| `empty` | `{name} needs at least one value` | a `trap empty "min"` (or `"max"`) after testing `list.len == 0`, for `min(xs)` / `max(xs)` (added in 3c, author's decision) |
 | `range_step` | `range step cannot be 0` | `range.len` |
 | `range_big` | `range is too big (limit 1000000)` | `range.len` |
 | `too_big` | `the result is too big (limit 10000000 items)` | `str.concat` (and later list `+`) |
