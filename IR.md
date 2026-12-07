@@ -261,7 +261,7 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | `dst = str.concat a, b` | `str, str -> str` | `too_big` |
 | `dst = str.len a` | `str -> i64` (characters) | |
 | `dst = str.get a, i` | `str, i64 -> str` (one character) | `index` |
-| `dst = tostr a` | `i64 / f64 / bool / str -> str` (`str(x)`, same text as `print` gives) | |
+| `dst = tostr a` | any type but unit `-> str` (`str(x)`, same text as `print` gives; strings quoted inside lists, `Some`, `Ok`, `Err`). **Widened in 3c** (author's decision): it took only `i64 / f64 / bool / str` | |
 
 **Lists** (`list<T>`)
 
@@ -307,8 +307,8 @@ makes impossible; most traps happen inside the instructions above).
 
 That is **55 instructions + 4 terminators**. Things that are *not* instructions because they
 lower to the ones above: `abs`, `min`, `max` (compare + branch), `sum` (a loop), `len` (the
-per-type `.len`), `str(x)` of a list/Option/Result (`print`'s `show` rules would be needed: not
-in the subset v1 unless asked), `xs.len()`, `x += 1`.
+per-type `.len`), `xs.len()`, `x += 1`. (`str(x)` of a list/Option/Result is `tostr`
+since 3c.)
 
 **Small gap found while reading the subset:** `int(s)` and `float(s)` on a **string** (they can
 fail: `cannot turn 'abc' into an int`) would need two more instructions, `str2i` and `str2f`

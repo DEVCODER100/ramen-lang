@@ -1,0 +1,6 @@
+42-0.0Trueplain
+items: ['a', "it's", 'b"c']
+[[0.1, 2.0], [], [1e+16]] 25
+Some('x') None Err('bad') Ok([True, False])
+[] None Some([Some(1)])
+True True

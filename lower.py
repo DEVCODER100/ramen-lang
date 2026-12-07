@@ -446,12 +446,12 @@ class FunctionLowerer:
                 return self.value("list.len", (self.expr(arguments[0]),), I64, into)
             raise NotLowered(f"len() of {kind} is not lowered yet", position)
         if name == "str" and len(arguments) == 1:
-            kind = self.kind(arguments[0])
+            # like print: an unknown part (str([]), str(None)) does not change the text
+            kind = self.kind_or(arguments[0], printable(self.typed.type_of(arguments[0])))
             if kind == STR:
                 return self.expr(arguments[0])
-            if kind in (I64, F64, BOOL):
-                return self.value("tostr", (self.expr(arguments[0]),), STR, into)
-            raise NotLowered(f"str() of {kind} is not lowered yet", position)
+            # str(x) is the text print shows (strings quoted inside lists, Some, Ok, Err)
+            return self.value("tostr", (self.expr(arguments[0], expect=kind),), STR, into)
         if name == "int" and len(arguments) == 1:
             return self.to_int(arguments[0], into, position)
         if name == "float" and len(arguments) == 1:

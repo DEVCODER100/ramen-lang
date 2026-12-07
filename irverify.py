@@ -221,10 +221,10 @@ class Checker:
                 if types[0] != types[1]:
                     self.report(f"it compares {types[0]} with {types[1]}: the types must be equal")
                 self.result(instr, BOOL)
-        elif op == "tostr":
+        elif op == "tostr":  # any type but unit (widened in 3c: lists, options, results too)
             if need(1):
-                if types[0] not in (I64, F64, BOOL, STR):
-                    self.report(f"tostr takes an i64, f64, bool or str, not {types[0]}")
+                if types[0] == UNIT:
+                    self.report("tostr cannot take unit")
                 self.result(instr, STR)
         elif op == "list.new":
             if need(0):
