@@ -1,0 +1,232 @@
+"""Lowering the core of Native subset v1 to IR (lower.py)."""
+
+import glob
+import os
+import unittest
+
+import irprint
+import lower
+from irverify import verify
+from tests.helpers import ROOT
+
+FIB = """\
+fn fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn main() -> None:
+    print(fib(10))
+"""
+
+
+def lowered(source):
+    result = lower.lower_source(source, verify=True)
+    return result
+
+
+class LowerTests(unittest.TestCase):
+    def skipped(self, source, name, words):
+        result = lowered(source)
+        self.assertIn(name, result.skipped)
+        self.assertIn(words, result.skipped[name])
+        self.assertIsNone(result.program.function(name))
+
+    def text(self, source, name):
+        function = lowered(source).program.function(name)
+        self.assertIsNotNone(function)
+        return irprint.show_function(function)
+
+    # ----- what is lowered -----
+
+    def test_fib_shape(self):
+        result = lowered(FIB)
+        self.assertEqual(result.skipped, {})
+        text = irprint.show(result.program)
+        self.assertIn("t0 = lt.i n, 2", text)
+        self.assertIn("call fib(", text)
+        self.assertIn("@ line 4 col", text)  # a trapping instruction carries line and column
+        self.assertEqual(verify(result.program), [])
+
+    def test_text_round_trip(self):
+        program = lowered(FIB).program
+        self.assertEqual(irprint.parse(irprint.show(program)), program)
+
+    def test_positions_are_plain_ints(self):
+        """A Position is an int that also knows a column; the IR must hold plain numbers."""
+        program = lowered(FIB).program
+        for function in program.functions:
+            for block in function.blocks:
+                for instr in block.instrs:
+                    self.assertIn(type(instr.line), (int, type(None)))
+                    self.assertIn(type(instr.column), (int, type(None)))
+
+    def test_while_with_break(self):
+        text = self.text("""\
+fn f(n: int) -> int:
+    let mut i = 0
+    while True:
+        if i >= n:
+            break
+        i += 1
+    return i
+""", "f")
+        self.assertIn("jump while1_body", text)  # `while True` needs no test
+        self.assertIn("jump while1_end", text)  # break
+
+    def test_for_range_forms(self):
+        for header in ("range(5)", "range(1, 5)", "range(10, 0, -2)"):
+            text = self.text(f"""\
+fn f() -> int:
+    let mut s = 0
+    for i in {header}:
+        s += i
+    return s
+""", "f")
+            self.assertIn("range.len", text)
+
+    def test_unreachable_code_is_dropped(self):
+        text = self.text("""\
+fn f() -> int:
+    return 1
+    print(2)
+""", "f")
+        self.assertNotIn("print", text)
+
+    def test_variable_called_like_a_temporary(self):
+        program = lowered("""\
+fn f(t0: int) -> int:
+    let t1 = t0 + 1
+    let t2 = t1 * 2 + t0
+    return t2
+""").program
+        self.assertEqual(verify(program), [])
+
+    def test_same_name_with_two_types(self):
+        program = lowered("""\
+fn f(a: int) -> int:
+    if a > 0:
+        let x = 1
+        return x
+    else:
+        let x = 2.5
+        return int(x)
+""").program
+        self.assertEqual(verify(program), [])
+        function = program.function("f")
+        self.assertEqual(sorted(name for name, _ in function.locals if name.startswith("x")),
+                         ["x", "x_2"])
+
+    def test_let_shadowing_a_parameter(self):
+        program = lowered("""\
+fn f(n: int) -> int:
+    let n = n + 1
+    return n
+""").program
+        self.assertEqual(verify(program), [])
+
+    def test_builtins_lower(self):
+        program = lowered("""\
+fn f(a: int, b: float, c: bool) -> None:
+    print(abs(a), abs(b), min(a, 3, 5), max(b, 1.5), round(b), round(a))
+    print(int(b), int(c), float(a), float(c), int(a), float(b))
+""").program
+        self.assertEqual(verify(program), [])
+
+    def test_mutual_recursion(self):
+        result = lowered("""\
+fn even(n: int) -> bool:
+    if n == 0:
+        return True
+    return odd(n - 1)
+
+fn odd(n: int) -> bool:
+    if n == 0:
+        return False
+    return even(n - 1)
+""")
+        self.assertEqual(result.skipped, {})
+        self.assertEqual(len(result.program.functions), 2)
+
+    # ----- what is not lowered yet, with a reason -----
+
+    def test_strings_not_lowered(self):
+        self.skipped("""\
+fn f() -> None:
+    print("hi")
+""", "f", "str")
+
+    def test_lists_not_lowered(self):
+        self.skipped("""\
+fn f(xs: list[int]) -> int:
+    return xs[0]
+""", "f", "list[int]")
+
+    def test_mixed_comparison_not_lowered(self):
+        self.skipped("""\
+fn f(a: int, b: float) -> bool:
+    return a < b
+""", "f", "comparing int with float")
+
+    def test_round_with_digits_not_lowered(self):
+        self.skipped("""\
+fn f(b: float) -> float:
+    return round(b, 2)
+""", "f", "round(x, digits)")
+
+    def test_assigning_to_a_plain_let_not_lowered(self):
+        self.skipped("""\
+fn f() -> int:
+    let x = 1
+    x = 2
+    return x
+""", "f", "not `let mut`")
+
+    def test_caller_of_a_skipped_function_is_skipped(self):
+        result = lowered("""\
+fn g(s: str) -> int:
+    return 1
+
+fn f() -> int:
+    return g("a")
+""")
+        self.assertEqual(set(result.skipped), {"f", "g"})
+        self.assertEqual(result.program.functions, [])
+
+    def test_not_compilable_function_says_why(self):
+        result = lowered("""\
+fn f(d: dict[str, int]) -> int:
+    return 1
+""")
+        self.assertIn("not compilable", result.skipped["f"])
+
+    # ----- every function of every example -----
+
+    def test_every_compilable_function_lowers_or_says_why(self):
+        """Never a crash, and whatever is lowered passes the verifier."""
+        from ramen import check_file
+        files = []
+        for folder in ("examples", "programs", os.path.join("tests", "rmn"),
+                       os.path.join("tests", "native")):
+            files += glob.glob(os.path.join(ROOT, folder, "**", "*.rmn"), recursive=True)
+        self.assertTrue(files)
+        done = 0
+        for path in files:
+            if check_file(path):  # a program with a mistake in it (examples/broken)
+                continue
+            with open(path, encoding="utf-8-sig") as file:
+                code = file.read()
+            with self.subTest(path=os.path.relpath(path, ROOT)):
+                try:
+                    result = lowered(code)
+                except ImportError:
+                    continue
+                done += 1
+                self.assertEqual(verify(result.program), [])
+                for reason in result.skipped.values():
+                    self.assertTrue(reason)
+        self.assertGreater(done, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
