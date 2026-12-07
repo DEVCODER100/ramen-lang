@@ -181,12 +181,25 @@ class ExpressionTests(NativeHelpers):
 
     def test_the_builtins_of_the_subset(self):
         self.ok("""fn f(xs: list[int], x: float) -> None:
-    print(abs(-3), min(1, 2), max(1, 2), sum(xs), round(x), str(3), int(x), float(3))
+    print(abs(-3), min(1, 2), max(1, 2), round(x), str(3), int(x), float(3))
     print(len("abc"), xs.len())
     let o: Option[int] = Some(1)
     let r: Result[int, str] = Ok(1)
     let e: Result[int, str] = Err("bad")
 """)
+
+    def test_sum_is_not_in_the_subset(self):
+        """Step 3c: the interpreter's sum is exact and checks for overflow only at the end."""
+        self.blocked("fn f(xs: list[int]) -> int:\n    return sum(xs)\n",
+                     "sum is not supported yet", rule="sum")
+
+    def test_int_and_float_of_a_str_are_not_in_the_subset(self):
+        """Step 3c: str2i / str2f are reserved for a later stage (parse_int comes later)."""
+        self.blocked("fn f(s: str) -> int:\n    return int(s)\n",
+                     "int() of a str is not supported yet", rule="str-convert")
+        self.blocked("fn f(s: str) -> float:\n    return float(s)\n",
+                     "float() of a str is not supported yet", rule="str-convert")
+        self.ok("fn f(n: int, b: bool) -> float:\n    return float(n) + float(int(b))\n")
 
     def test_comprehension_fstring_slice_in(self):
         self.blocked("fn f(xs: list[int]) -> list[int]:\n    return [x for x in xs]\n",

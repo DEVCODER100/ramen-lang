@@ -432,6 +432,14 @@ class Walker:
                                      "objects, which are not supported yet")
         elif name == "round" and len(children) > 2:
             self.add("round-digits", node, "round with digits is not supported yet")
+        elif name == "sum":
+            # the interpreter adds exactly and checks for overflow only at the end
+            # (sum([MAX, 1, -1]) is MAX), which a loop of checked additions cannot copy
+            self.add("sum", node, "sum is not supported yet")
+        elif (name in ("int", "float") and len(children) == 2
+              and self.kind_of(children[1]) == "str"):
+            self.add("str-convert", node, f"{name}() of a str is not supported yet (parse_int "
+                                          "and string conversions come later)")
         elif name in SAME_PROGRAM_CALLS:
             return
         elif name in OTHER_BUILTINS:

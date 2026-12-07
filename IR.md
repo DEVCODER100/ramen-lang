@@ -311,9 +311,12 @@ per-type `.len`), `str(x)` of a list/Option/Result (`print`'s `show` rules would
 in the subset v1 unless asked), `xs.len()`, `x += 1`.
 
 **Small gap found while reading the subset:** `int(s)` and `float(s)` on a **string** (they can
-fail: `cannot turn 'abc' into an int`) need two more instructions, `str2i` and `str2f`
-(with the `convert` trap). I propose to add them in 3c, step 4, unless you would rather
-restrict `check --native` to numbers only.
+fail: `cannot turn 'abc' into an int`) would need two more instructions, `str2i` and `str2f`
+(with the `convert` trap). **Decided in 3c:** `str2i` and `str2f` are **reserved for a later
+stage** (with `parse_int` and the other string conversions). They are not instructions of the
+IR yet (not in `irverify.KNOWN`), and `check --native` refuses `int(s)` / `float(s)` on a string
+("int() of a str is not supported yet"). **Also decided in 3c:** `sum` is outside Native subset
+v1 (the interpreter adds exactly and checks for overflow only at the end).
 
 ## 7. Text and JSON forms (part 3a builds these)
 

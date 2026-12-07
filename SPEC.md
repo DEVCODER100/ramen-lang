@@ -520,10 +520,14 @@ here is outside the subset; each such use gives a reason naming the construct, w
   variables, `+ - * / // %` on numbers, `+` on two strings, comparisons, `and`, `or`, `not`,
   unary minus, list literals, and reading `xs[i]` (a list) or `s[i]` (a string).
 - **Calls.** Another compilable function of the same file (recursion and mutual recursion are
-  fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `sum`, `round`,
+  fine), `print`, `len`, `range`, `str`, `int`, `float`, `abs`, `min`, `max`, `round`,
   `Some`, `Ok`, `Err`, and the list methods `append`, `pop` and `len`. `round` takes one
   argument here: `round(x, digits)` is outside the subset ("round with digits is not supported
-  yet").
+  yet"). `int(x)` and `float(x)` take a number or a bool: on a `str` they are outside the
+  subset ("int() of a str is not supported yet"; `parse_int` and string conversions come
+  later). `sum` is outside the subset ("sum is not supported yet": the interpreter adds
+  exactly and checks for overflow only at the end, so `sum([MAX, 1, -1])` is `MAX`, which a
+  compiled loop of checked additions would not give).
 - **The function must be annotated** (every parameter and the return typed, section 14).
 - **A function that calls a function that is not compilable is not compilable**, and its
   reason names that function. The test is "everything it uses is in the subset", so a function
