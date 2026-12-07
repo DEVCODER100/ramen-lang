@@ -5,6 +5,7 @@
     ramen check file.rmn        find syntax and type errors without running
     ramen types file.rmn        show the type the checker found for every expression
     ramen check file.rmn --native  list which functions a future compiler could handle
+    ramen ir file.rmn [--json]  show the IR of the compilable functions (comes in part 3b)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
@@ -33,7 +34,7 @@ from typedtree import TypedTree
 VERSION = "0.3.0"  # keep the same as in pyproject.toml
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
-         "ramen repl|test|fmt|install|types")
+         "ramen repl|test|fmt|install|types|ir")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
@@ -343,7 +344,7 @@ def print_problem(path, problem):
 
 
 FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode")
-COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install")
+COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install", "ir")
 
 
 def split_flags(arguments):
@@ -413,6 +414,12 @@ def main(argv=None):
     if arguments[0] in COMMANDS:
         command = arguments.pop(0)
     program_args = arguments[1:]
+
+    if command == "ir":
+        # Step 3a only has the IR itself (ir.py, irverify.py, irprint.py). Lowering comes in 3b.
+        print("ramen ir: lowering comes in part 3b. The IR exists (IR.md, ir.py, irverify.py, "
+              "irprint.py) but nothing turns a program into IR yet.")
+        sys.exit(1)
 
     if command == "check" and "--native" in flags and len(arguments) == 1:
         reports, problems = native_file(arguments[0])

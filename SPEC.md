@@ -551,6 +551,13 @@ entry-point field yet). The command
 exits 0 when it could analyse the file, and 1 when the file has a syntax or type error (the
 errors are shown as `check` shows them). Statements outside functions are not analysed.
 
+### The IR
+
+A compiler works from a flat, fully typed intermediate form, the **IR**, and never from the
+source again. Its design, instruction list, trap messages and rules are in `IR.md`; the code is
+`ir.py` (data), `irverify.py` (well-formedness) and `irprint.py` (text form, JSON form, parser).
+It covers exactly Native subset v1. `ramen ir` is a skeleton until the lowering exists (Step 3b).
+
 ## 13. Decisions
 
 Small questions that were open, and what v0.2.0 decided. Each can be revisited in a later

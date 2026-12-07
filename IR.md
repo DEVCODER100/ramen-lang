@@ -1,6 +1,8 @@
 # RAMEN IR: design (Step 3, part 3a)
 
-Status: **PROPOSAL, waiting for the author's answers** (section 9). No IR code exists yet.
+Status: **ACCEPTED** (the author accepted every recommendation in section 9). Implemented in part
+3a: `ir.py` (data), `irverify.py` (verifier), `irprint.py` (text, JSON, parser). Lowering from the
+typed tree comes in 3b and 3c.
 
 ## 0. What is an IR, and why have one?
 
@@ -58,11 +60,11 @@ entry:
 base:
   ret n
 rec:
-  t1 = sub.i n, 1      @ line 4
-  t2 = call fib(t1)    @ line 4
-  t3 = sub.i n, 2      @ line 4
-  t4 = call fib(t3)    @ line 4
-  t5 = add.i t2, t4    @ line 4
+  t1 = sub.i n, 1 @ line 4
+  t2 = call fib(t1) @ line 4
+  t3 = sub.i n, 2 @ line 4
+  t4 = call fib(t3) @ line 4
+  t5 = add.i t2, t4 @ line 4
   ret t5
 ```
 
@@ -207,8 +209,8 @@ This is the biggest hidden rule in the subset. I propose to put it in the IR fro
 
 ## 6. The instruction list
 
-`dst = ...` means the instruction has a result stored in the slot `dst`. `@L` means it carries
-a source position because it can trap. Operands: slot or constant.
+`dst = ...` means the instruction has a result stored in the slot `dst`. `@ line N col M` means it carries
+a source position because it can trap; `name="x"` is the variable a list change went through. Operands: slot or constant.
 
 **Data**
 
@@ -251,10 +253,10 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | Instruction | Type rule | Traps |
 |---|---|---|
 | `dst = list.new` | `-> list<T>` (empty, changeable; `T` is the type of `dst`) | |
-| `list.push xs, v @name` | `list<T>, T` | `frozen` |
+| `list.push xs, v name="xs"` | `list<T>, T` | `frozen` |
 | `dst = list.get xs, i` | `list<T>, i64 -> T` | `index` |
-| `list.set xs, i, v @name` | `list<T>, i64, T` | `index`, `frozen` |
-| `dst = list.pop xs [, i] @name` | `list<T> [, i64] -> T` | `pop_empty`, `pop_index`, `frozen` |
+| `list.set xs, i, v name="xs"` | `list<T>, i64, T` | `index`, `frozen` |
+| `dst = list.pop xs [, i] name="xs"` | `list<T> [, i64] -> T` | `pop_empty`, `pop_index`, `frozen` |
 | `dst = list.len xs` | `list<T> -> i64` | |
 | `dst = list.freeze xs` | `list<T> -> list<T>` (deep copy, marked frozen) | |
 | `dst = range.len a, b, step` | `i64 x3 -> i64`: how many numbers `range(a, b, step)` makes | `range_step`, `range_big` |
@@ -326,7 +328,7 @@ tests can write IR by hand and check `parse(print(x)) == x`.
   compound assignment `x += v` is one `add`; a bare `return` or the end of a `-> None`
   function is `ret`.
 
-## 9. Questions for the author (my recommendation first)
+## 9. Decisions (the author accepted all recommendations)
 
 1. **Form.** Slots + basic blocks, no SSA now, SSA later as a pass. *Recommend yes.*
 2. **Types.** `i64 f64 bool str list<T> option<T> result<T,E> unit`. *Recommend yes.*
@@ -351,3 +353,15 @@ tests can write IR by hand and check `parse(print(x)) == x`.
 After your answers I build, one at a time with a commit and a full test run after each:
 `ir.py` (data structures), `irverify.py` (verifier), `irprint.py` (text/JSON form and parser),
 the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
+
+### Notes from the implementation (3a)
+
+- A constant's type is its Python type (`Const(1)` is `i64`, `Const(1.0)` is `f64`, `Const(True)`
+  is `bool`), so there is no separate typed-constant form. In text, floats always have a `.` or
+  an exponent; `+inf`, `-inf` and `+nan` are the non-finite floats; strings are JSON strings.
+- The verifier requires a source `line` on every instruction that can trap (the list is in
+  `irverify.TRAPPING`) and on every `trap` terminator except kind `internal`. `column` is optional
+  in the data structures (level B of section 4 needs it, so lowering will fill it in).
+- `list.pop`, `list.push`, `list.set` must have `name=`. No other instruction may.
+- A `unit` function ends in a bare `ret`; a call to it has no result slot.
+- Defined-before-use is checked only in blocks reachable from the entry.
