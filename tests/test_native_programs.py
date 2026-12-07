@@ -56,6 +56,8 @@ class NativePrograms(unittest.TestCase):
             with self.subTest(os.path.basename(path)):
                 result = lower.lower_source(read(path), verify=True)
                 self.assertEqual(result.skipped, {})
+                import irprint
+                self.assertEqual(irprint.parse(irprint.show(result.program)), result.program)
 
     def test_stdout_stderr_and_exit_code_of_the_command_line(self):
         for name in ("fib", "factorial", "deep_recursion"):

@@ -167,7 +167,7 @@ def pointer(path, problem):
     return f"    {text}\n    {' ' * (column - 1)}^"
 
 
-def run_file(path, command, mode="vm", args=None, dump=False):
+def run_file(path, command, mode="vm", args=None, dump=False, verify=False):
     """Run or only check a program. Return None, or a description of what went wrong."""
     try:
         with open(path, encoding="utf-8-sig") as file:
@@ -183,7 +183,7 @@ def run_file(path, command, mode="vm", args=None, dump=False):
         typed = TypedTree() if mode == "ir" else None  # the IR is made from the typed tree
         check(tree, typed=typed)
         if command == "run" and mode == "ir":
-            return run_ir(tree, typed, path)
+            return run_ir(tree, typed, path, verify)
         if command == "bytecode" or dump:
             show(compile_program(tree))
         elif command == "llvm" or (command == "run" and mode == "native"):
@@ -211,13 +211,13 @@ def lower_bug():
     return lower.LoweringBug
 
 
-def run_ir(tree, typed, path):
+def run_ir(tree, typed, path, verify=False):
     """`ramen run --ir`: run `main` through the IR interpreter. Returns None or a problem.
     Only `fn main() -> None:` and what it calls are run (top-level statements are not)."""
     import irinterp
     import lower
     reports = nativecheck.analyse(tree, typed)
-    lowered = lower.lower_program(tree, typed, reports)
+    lowered = lower.lower_program(tree, typed, reports, verify=verify)
     ok, why = reports.entry
     if ok and "main" in lowered.skipped:
         ok, why = False, "`main` is " + lowered.skipped["main"]
@@ -533,7 +533,7 @@ def main(argv=None):
     try:
         if arguments and (command == "run" or len(arguments) == 1):
             problem = run_file(arguments[0], command, mode, program_args,
-                               dump="--dump-bytecode" in flags)
+                               dump="--dump-bytecode" in flags, verify="--verify" in flags)
         else:
             problem = describe("UsageError", "wrong command")
             problem["fix"] = f"Type: {USAGE}"

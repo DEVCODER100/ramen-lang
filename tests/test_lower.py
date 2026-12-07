@@ -133,6 +133,22 @@ fn f(a: int, b: float, c: bool) -> None:
 """).program
         self.assertEqual(verify(program), [])
 
+    def test_names_that_are_words_of_the_ir_text(self):
+        """`ret`, `jump`, `true`, `unit`, `copy` ... are legal RAMEN names; the IR text must still
+        read back, so they get another slot name."""
+        program = lowered("""fn f(ret: int) -> int:
+    let jump = ret + 1
+    let true = jump * 2
+    let unit = true + 1
+    let copy = unit
+    let entry = copy + 1
+    return entry
+""").program
+        self.assertEqual(irprint.parse(irprint.show(program)), program)
+        names = [name for name, _ in program.function("f").params + program.function("f").locals]
+        self.assertNotIn("ret", names)
+        self.assertNotIn("true", names)
+
     def test_mutual_recursion(self):
         result = lowered("""\
 fn even(n: int) -> bool:
@@ -249,6 +265,7 @@ fn f(d: dict[str, int]) -> int:
                     continue
                 done += 1
                 self.assertEqual(verify(result.program), [])
+                self.assertEqual(irprint.parse(irprint.show(result.program)), result.program)
                 for reason in result.skipped.values():
                     self.assertTrue(reason)
         self.assertGreater(done, 10)

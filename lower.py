@@ -15,10 +15,11 @@ How a function is lowered:
 """
 
 import checker
+import irprint
 import irverify
 import nativecheck
-from ir import (BOOL, F64, I64, UNIT, UNIT_VALUE, Block, Branch, Const, Function, Instr, Jump,
-                Local, Program, Ret, Trap)
+from ir import (BOOL, F64, I64, SIMPLE_TYPES, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch, Const,
+                Function, Instr, Jump, Local, Program, Ret, Trap)
 
 CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT}
 COMPARE = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge"}
@@ -29,6 +30,13 @@ FLOAT_OPS = {"+": "add.f", "-": "sub.f", "*": "mul.f", "/": "div.f", "//": "floo
 
 
 NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None"}  # IR type -> source type
+
+
+# Words the IR text form uses itself. A source variable called `ret` or `true` must not become a
+# slot with that name, or the text of the IR would not read back (`irprint.parse`).
+RESERVED = (set(irverify.KNOWN) | set(irprint.TERMINATOR_WORDS) | set(SIMPLE_TYPES)
+            | set(TYPE_ARITY) | {"true", "false", "unit", "fn", "local", "line", "col", "name",
+                                 "entry"})
 
 
 class NotLowered(Exception):
@@ -77,26 +85,37 @@ class FunctionLowerer:
         self.typed = typed
         self.signatures = signatures
         self.name = node[0].split()[1]
-        self.params, self.returns = signatures[self.name]
-        self.slots = {name: kind for name, kind in self.params}  # every slot name -> type
+        params, self.returns = signatures[self.name]
+        self.slots = {}  # every slot name -> type
         self.locals = []  # [(name, type)], in the order made
         self.reserved = set(nativecheck.local_names(node))  # names a temporary must avoid
+        self.params = []  # [(slot name, type)]: a parameter may need another name than its own
+        self.scopes = [{}]
+        for name, kind in params:
+            slot = self.slot_name(name)
+            self.slots[slot] = kind
+            self.params.append((slot, kind))
+            self.scopes[0][name] = (slot, kind, False)
         self.temps = 0
         self.counters = {}
-        self.scopes = [{name: (name, kind, False) for name, kind in self.params}]
-        self.declared = set(self.slots)  # every source name made so far, in any block
+        self.declared = {name for name, _ in params}  # every source name made so far
         self.blocks = []
         self.cur = None
         self.loops = []  # [(continue label, break label)]
 
     # ----- slots and blocks -----
 
-    def fresh(self, base, kind):
-        """A new slot called `base` (or `base_2`...), not yet visible by its source name."""
+    def slot_name(self, base):
+        """`base`, or `base_2`... when that is taken or is a word of the IR text form."""
         name, number = base, 1
-        while name in self.slots:
+        while name in self.slots or name in RESERVED:
             number += 1
             name = f"{base}_{number}"
+        return name
+
+    def fresh(self, base, kind):
+        """A new slot called `base` (or `base_2`...), not yet visible by its source name."""
+        name = self.slot_name(base)
         self.slots[name] = kind
         self.locals.append((name, kind))
         return name
