@@ -533,7 +533,9 @@ modules (`io`, `http`, `os`, `json`, `time`, `random` and others; `math` is repo
 "standard library, not yet supported" because it is a good candidate for later), list
 comprehensions, f-strings (for now), slices, `in` and `not in`, `for` over anything but
 `range(...)` or a list (a string, a dict, `enumerate`, `d.items()`), `+` and `*` on lists,
-`str` and `Option`/`Result` methods, the other built-ins (`input`, `type`, `sorted`,
+`str` and `Option`/`Result` methods, comparing an `int` with a `float` (`a < b`, `a == b`, also
+inside lists, Options and Results and as a `case 1:` on a float: "mixed int/float comparison;
+convert with float(...) first", because Python compares them exactly), the other built-ins (`input`, `type`, `sorted`,
 `enumerate`, `parse_int`, `parse_float`, `Error`), reading a file-level variable, calling a
 function from another file, calling a function that is itself not compilable, any unknown
 type, and a function that is not annotated.
@@ -568,8 +570,8 @@ calls (also recursion and mutual recursion); `return`; `print` of numbers and bo
 function that calls one that is not lowered. Part 3c lowers the rest.
 
 Also not lowered, on purpose, because the IR would not match the interpreter:
-- comparing an `int` with a `float` (`a < b`, `a == b`): Python compares them exactly, so
-  `i2f` first (what IR.md said) is wrong for ints above 2**53;
+- comparing an `int` with a `float` is outside Native subset v1 (see above): Python compares
+  them exactly, so `i2f` first (what IR.md said) is wrong for ints above 2**53;
 - `round(x, digits)` (it gives a float; there is no IR instruction for it);
 - assigning to a name that is not `let mut` (the interpreter stops at run time; the IR has no
   trap kind for it);

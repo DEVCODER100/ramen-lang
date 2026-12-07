@@ -281,9 +281,8 @@ class FunctionLowerer:
         kinds = (self.kind(left), self.kind(right))
         if kinds[0] != kinds[1]:
             # Python compares an int and a float exactly; i2f first would be wrong above 2**53
-            raise NotLowered(f"comparing {NAMES[kinds[0]]} with {NAMES[kinds[1]]} is not lowered yet "
-                             "(IR.md says i2f first, but that is wrong for ints above 2**53)",
-                             position)
+            raise NotLowered("mixed int/float comparison; convert with float(...) first "
+                             "(check --native refuses it too)", position)
         if kinds[0] not in (I64, F64, BOOL):
             raise NotLowered(f"comparing {kinds[0]} values is not lowered yet", position)
         first, second = self.expr(left), self.expr(right)

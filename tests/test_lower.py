@@ -208,7 +208,7 @@ fn f(xs: list[int]) -> int:
         self.skipped("""\
 fn f(a: int, b: float) -> bool:
     return a < b
-""", "f", "comparing int with float")
+""", "f", "mixed int/float comparison")
 
     def test_round_with_digits_not_lowered(self):
         self.skipped("""\
