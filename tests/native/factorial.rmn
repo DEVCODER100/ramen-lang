@@ -1,0 +1,12 @@
+# Factorials grow until the 64-bit limit: 21! overflows, and the program stops there.
+fn factorial(n: int) -> int:
+    let mut result = 1
+    for i in range(1, n + 1):
+        result *= i
+    return result
+
+fn main() -> None:
+    for n in range(0, 25):
+        print(n, factorial(n))
+
+main()

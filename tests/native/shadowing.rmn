@@ -1,0 +1,23 @@
+# The same name in different blocks, and shadowing a parameter.
+fn f(n: int) -> float:
+    if n > 0:
+        let x = n * 2
+        return float(x)
+    else:
+        let x = 2.5
+        return x
+
+fn g(n: int) -> int:
+    let n = n + 1
+    let n = n * 10
+    return n
+
+fn main() -> None:
+    print(f(3), f(-1), g(1))
+    let x = 1
+    for i in range(2):
+        let x = i * 100
+        print(x)
+    print(x)
+
+main()

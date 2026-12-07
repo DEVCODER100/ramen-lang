@@ -1,0 +1,25 @@
+# break and continue in for and while loops, also inside nested loops.
+fn main() -> None:
+    for i in range(10):
+        if i % 2 == 0:
+            continue
+        if i > 7:
+            break
+        print(i)
+    let mut n = 0
+    while True:
+        n += 1
+        if n == 3:
+            continue
+        if n > 5:
+            break
+        print(n)
+    for i in range(3):
+        for j in range(3):
+            if j == 2:
+                break
+            if i == 1:
+                continue
+            print(i, j)
+
+main()

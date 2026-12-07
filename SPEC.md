@@ -556,7 +556,36 @@ errors are shown as `check` shows them). Statements outside functions are not an
 A compiler works from a flat, fully typed intermediate form, the **IR**, and never from the
 source again. Its design, instruction list, trap messages and rules are in `IR.md`; the code is
 `ir.py` (data), `irverify.py` (well-formedness) and `irprint.py` (text form, JSON form, parser).
-It covers exactly Native subset v1. `ramen ir` is a skeleton until the lowering exists (Step 3b).
+It covers exactly Native subset v1.
+
+**Lowering (part 3b: the core).** `lower.py` turns the typed tree of every compilable function
+into IR. The core is `int`, `float`, `bool` and `None`; `let`, `let mut`, assignment;
+checked arithmetic, floor division and remainder; comparisons; `and`/`or`/`not` (short
+circuit); `if`/`elif`/`else`; `while`; `for` over `range(...)`; `break`, `continue`;
+calls (also recursion and mutual recursion); `return`; `print` of numbers and bools; `int()`,
+`float()`, `abs()`, `min()`, `max()` and `round(x)`. A function that uses anything else
+(strings, lists, Option, Result, `match`) is **not lowered yet**, with a reason; so is a
+function that calls one that is not lowered. Part 3c lowers the rest.
+
+Also not lowered, on purpose, because the IR would not match the interpreter:
+- comparing an `int` with a `float` (`a < b`, `a == b`): Python compares them exactly, so
+  `i2f` first (what IR.md said) is wrong for ints above 2**53;
+- `round(x, digits)` (it gives a float; there is no IR instruction for it);
+- assigning to a name that is not `let mut` (the interpreter stops at run time; the IR has no
+  trap kind for it);
+- reading a name after the block that made it (RAMEN has one scope per function, section 4,
+  so the name exists only if that block ran), and making a name again with another `let mut`.
+
+`ramen ir file.rmn [--json] [--verify]` prints the IR of every function that was lowered, and
+one `# not lowered: name: reason` line for every other function (on stderr with `--json`).
+`--verify` runs the verifier on the result.
+
+`ramen run --ir file.rmn` runs `main` through the IR interpreter (`irinterp.py`), the
+reference executor for later backends. Only `fn main() -> None:` and what it calls run; top-level
+statements are ignored. If there is no compilable `main`, or it is not lowered, it says why.
+For every program it accepts, the output, the error text (message, line, column, function, call
+trail) and the exit code are those of `ramen run`; `tests/native/` and `tests/test_ir_traps.py`
+check that on the tree walker, the VM and the IR interpreter.
 
 ## 13. Decisions
 

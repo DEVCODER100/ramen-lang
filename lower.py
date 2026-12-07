@@ -1,0 +1,705 @@
+"""Lowering: the typed tree -> the IR (IR.md, part 3b: the CORE of Native subset v1).
+
+The core is: int, float, bool and unit; let, let mut, assignment; checked arithmetic;
+comparisons; and / or / not; if / elif / else; while; for over range(...); break and continue;
+calls (recursion too); return; print of numbers and bools; int() float() abs() min() max()
+round(). Everything else (str, list, Option, Result, match ...) is reported as "not lowered
+yet" with a reason. That is a `NotLowered` exception inside the walk, caught for each function:
+lowering never crashes on a program that `ramen check --native` accepts.
+
+How a function is lowered:
+  * one IR slot for each parameter, each `let` and each loop variable, plus temporaries (t0, t1...)
+  * an expression gives back an operand (a slot or a constant), emitting instructions as needed
+  * a statement that branches (if, while, for, and / or) starts new basic blocks
+  * code after a `return`, `break` or `continue` is dropped; blocks nothing can reach are pruned
+"""
+
+import checker
+import irprint
+import irverify
+import nativecheck
+from ir import (BOOL, F64, I64, SIMPLE_TYPES, TYPE_ARITY, UNIT, UNIT_VALUE, Block, Branch, Const,
+                Function, Instr, Jump, Local, Program, Ret, Trap)
+
+CORE_TYPES = {"int": I64, "float": F64, "bool": BOOL, "None": UNIT}
+COMPARE = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge"}
+INT_OPS = {"+": "add.i", "-": "sub.i", "*": "mul.i", "//": "floordiv.i", "%": "mod.i",
+           "/": "truediv.i"}
+FLOAT_OPS = {"+": "add.f", "-": "sub.f", "*": "mul.f", "/": "div.f", "//": "floordiv.f",
+             "%": "mod.f"}
+
+
+NAMES = {I64: "int", F64: "float", BOOL: "bool", UNIT: "None"}  # IR type -> source type
+
+
+# Words the IR text form uses itself. A source variable called `ret` or `true` must not become a
+# slot with that name, or the text of the IR would not read back (`irprint.parse`).
+RESERVED = (set(irverify.KNOWN) | set(irprint.TERMINATOR_WORDS) | set(SIMPLE_TYPES)
+            | set(TYPE_ARITY) | {"true", "false", "unit", "fn", "local", "line", "col", "name",
+                                 "entry"})
+
+
+class NotLowered(Exception):
+    """This function uses something that is not lowered yet (or not in the core)."""
+
+    def __init__(self, reason, line=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.line = int(line) if line else None
+
+
+class LoweringBug(Exception):
+    """The IR made by lowering did not pass the verifier: a bug in lower.py."""
+
+
+def where(position):
+    """(line, column) of a position the parser made. A Position is an int that also knows its
+    column. Never put a Position itself in the IR: str() of one says "3, column 7"."""
+    if position is None:
+        return None, None
+    return int(position), getattr(position, "column", None)
+
+
+def core_type(kind, what):
+    if kind in CORE_TYPES:
+        return CORE_TYPES[kind]
+    shown = "an unknown type" if kind is None else f"the type {kind}"
+    raise NotLowered(f"{what} has {shown}, which is not lowered yet (only int, float, bool "
+                     "and None are in the core)")
+
+
+def signature(node):
+    """(([(name, IR type)], return type), None) for a function node, or (None, the reason)
+    when a type is not in the core."""
+    try:
+        params = [(name, core_type(kind, f"parameter `{name}`")) for name, kind in node[1][1:]]
+        return (params, core_type(node[4], "the return type")), None
+    except NotLowered as problem:
+        return None, problem.reason
+
+
+class FunctionLowerer:
+    def __init__(self, node, typed, signatures, functions):
+        self.node = node
+        self.functions = functions  # every function name of the file
+        self.typed = typed
+        self.signatures = signatures
+        self.name = node[0].split()[1]
+        params, self.returns = signatures[self.name]
+        self.slots = {}  # every slot name -> type
+        self.locals = []  # [(name, type)], in the order made
+        self.reserved = set(nativecheck.local_names(node))  # names a temporary must avoid
+        self.params = []  # [(slot name, type)]: a parameter may need another name than its own
+        self.scopes = [{}]
+        for name, kind in params:
+            slot = self.slot_name(name)
+            self.slots[slot] = kind
+            self.params.append((slot, kind))
+            self.scopes[0][name] = (slot, kind, False)
+        self.temps = 0
+        self.counters = {}
+        self.declared = {name for name, _ in params}  # every source name made so far
+        self.blocks = []
+        self.cur = None
+        self.loops = []  # [(continue label, break label)]
+
+    # ----- slots and blocks -----
+
+    def slot_name(self, base):
+        """`base`, or `base_2`... when that is taken or is a word of the IR text form."""
+        name, number = base, 1
+        while name in self.slots or name in RESERVED:
+            number += 1
+            name = f"{base}_{number}"
+        return name
+
+    def fresh(self, base, kind):
+        """A new slot called `base` (or `base_2`...), not yet visible by its source name."""
+        name = self.slot_name(base)
+        self.slots[name] = kind
+        self.locals.append((name, kind))
+        return name
+
+    def temp(self, kind):
+        while True:
+            name = f"t{self.temps}"
+            self.temps += 1
+            if name not in self.slots and name not in self.reserved:
+                break
+        self.slots[name] = kind
+        self.locals.append((name, kind))
+        return name
+
+    def declare(self, name, slot, kind, mutable):
+        self.scopes[-1][name] = (slot, kind, mutable)
+        self.declared.add(name)
+
+    def find(self, name):
+        """The slot a name means here: (slot, type, mutable), or None."""
+        for scope in reversed(self.scopes):
+            if name in scope:
+                return scope[name]
+        return None
+
+    def lookup(self, name, node):
+        found = self.find(name)
+        if found:
+            return found
+        if name in self.declared:
+            raise NotLowered(f"`{name}` is read after the block that made it: RAMEN has no "
+                             "block scope, so it exists only if that block ran (not lowered)",
+                             checker.position(node))
+        raise NotLowered(f"`{name}` is not a local variable (file-level variables and "
+                         "functions as values are not lowered)", checker.position(node))
+
+    def variable_slot(self, name, kind, mutable, line):
+        """The slot for `let name` / `for name`: (slot, is new). RAMEN has ONE scope for a whole
+        function (SPEC.md section 4): a second `let x` replaces the first, even inside an `if`
+        or a loop, and the change is still there after it. So when `x` is already visible, the
+        same slot is used (and the type and `let mut` must agree: otherwise what `x` is after
+        the block depends on the path taken, which is not lowered)."""
+        found = self.find(name)
+        if found is None:
+            return self.fresh(name, kind), True
+        slot, old_kind, old_mutable = found
+        if old_kind != kind or old_mutable != mutable:
+            raise NotLowered(f"`{name}` is made again with another type or with a different "
+                             "`let mut` (RAMEN has one scope per function, so this changes "
+                             "the variable for the rest of the function): not lowered", line)
+        return slot, False
+
+    def label(self, base):
+        """The labels of one structure share a number: if1_then, if1_else, if1_end."""
+        self.counters[base] = self.counters.get(base, 0) + 1
+        return base, self.counters[base]
+
+    def start(self, label):
+        self.cur = Block(label)
+        self.blocks.append(self.cur)
+
+    @property
+    def terminated(self):
+        return self.cur.terminator is not None
+
+    def terminate(self, terminator):
+        if not self.terminated:
+            self.cur.terminator = terminator
+
+    def emit(self, op, dst=None, args=(), position=None, callee=None):
+        if self.terminated:  # an expression went on after a trap: its code is never reached
+            self.start(f"dead{len(self.blocks)}")
+        line, column = where(position)
+        self.cur.instrs.append(Instr(op, dst, tuple(args), callee=callee, line=line,
+                                     column=column))
+
+    def value(self, op, args, kind, into=None, position=None):
+        """Emit `dst = op args` and give back the operand `dst` (a temporary unless `into`)."""
+        dst = into if into is not None and self.slots[into] == kind else self.temp(kind)
+        self.emit(op, dst, args, position)
+        return Local(dst)
+
+    def store(self, slot, operand):
+        if operand != Local(slot):
+            self.emit("copy", slot, (operand,))
+
+    # ----- types and expressions -----
+
+    def kind(self, node):
+        return core_type(self.typed.type_of(node), f"`{self.show(node)}`")
+
+    def show(self, node):
+        from typedtree import show_expression
+        return show_expression(node)
+
+    def expr(self, node, into=None):
+        """Lower an expression; give back an operand. With `into` (a slot name) a single
+        instruction may write straight into that slot, so a caller must still `store` after."""
+        label, *children = node
+        if label.startswith("number "):
+            return Const(int(label.split()[1]))
+        if label.startswith("float "):
+            return Const(float(label.split()[1]))
+        if label.startswith("bignum"):  # does not fit in 64 bits: the interpreter raises overflow
+            self.terminate(Trap("overflow", (), *where(children[0])))
+            return Const(0)
+        if label == "const":
+            if isinstance(children[0], bool):
+                return Const(children[0])
+            raise NotLowered("the value None is only lowered in `return`")
+        if label.startswith("name "):
+            return Local(self.lookup(label.split()[1], node)[0])
+        if label in INT_OPS:
+            return self.arithmetic(label, node, children, into)
+        if label in COMPARE or label in ("==", "!="):
+            return self.comparison(label, node, children, into)
+        if label in ("and", "or"):
+            return self.logic(label, children)
+        if label == "not":
+            return self.value("not", (self.expr(children[0]),), BOOL, into)
+        if label == "neg":
+            kind = self.kind(children[0])
+            if kind not in (I64, F64):
+                raise NotLowered(f"`-` on {kind} is not lowered", children[1])
+            return self.value("neg.i" if kind == I64 else "neg.f", (self.expr(children[0]),),
+                              kind, into, children[1])
+        if label.startswith("call "):
+            return self.call(node, label.split()[1], children, into)
+        raise NotLowered(f"{self.describe(label)} is not lowered yet", checker.position(node))
+
+    def describe(self, label):
+        words = {"string": "strings", "list": "lists", "index": "indexing", "mcall": "methods",
+                 "slice": "slices", "attr": "fields", "fstr": "f-strings"}
+        head = label.split()[0]
+        return words.get(head, f"`{head}`")
+
+    def number(self, node, into_float):
+        """The operand of `node`, as a float when `into_float` and it is an int (i2f)."""
+        operand = self.expr(node)
+        if into_float and self.kind(node) == I64:
+            if isinstance(operand, Const):
+                return Const(float(operand.value))
+            return self.value("i2f", (operand,), F64)
+        return operand
+
+    def arithmetic(self, label, node, children, into):
+        left, right, position = children
+        kinds = (self.kind(left), self.kind(right))
+        if not all(kind in (I64, F64) for kind in kinds):
+            raise NotLowered(f"`{label}` between {kinds[0]} and {kinds[1]} is not lowered yet",
+                             position)
+        if kinds == (I64, I64):
+            first, second = self.expr(left), self.expr(right)
+            return self.value(INT_OPS[label], (first, second), F64 if label == "/" else I64,
+                              into, position)
+        # one side is a float: the int side becomes a float first (like Python does)
+        first = self.number(left, True)
+        second = self.number(right, True)
+        return self.value(FLOAT_OPS[label], (first, second), F64, into, position)
+
+    def comparison(self, label, node, children, into):
+        left, right, position = children
+        kinds = (self.kind(left), self.kind(right))
+        if kinds[0] != kinds[1]:
+            # Python compares an int and a float exactly; i2f first would be wrong above 2**53
+            raise NotLowered(f"comparing {NAMES[kinds[0]]} with {NAMES[kinds[1]]} is not lowered yet "
+                             "(IR.md says i2f first, but that is wrong for ints above 2**53)",
+                             position)
+        if kinds[0] not in (I64, F64, BOOL):
+            raise NotLowered(f"comparing {kinds[0]} values is not lowered yet", position)
+        first, second = self.expr(left), self.expr(right)
+        if label in ("==", "!="):
+            return self.value("eq" if label == "==" else "ne", (first, second), BOOL, into)
+        if kinds[0] == BOOL:
+            raise NotLowered("ordering bools is not lowered", position)
+        suffix = "i" if kinds[0] == I64 else "f"
+        return self.value(f"{COMPARE[label]}.{suffix}", (first, second), BOOL, into)
+
+    def logic(self, label, children):
+        """`a and b`: r = a; if r: r = b.   `a or b`: r = a; if not r: r = b."""
+        name, number = self.label(label)
+        result = self.temp(BOOL)
+        rhs, end = f"{name}{number}_rhs", f"{name}{number}_end"
+        self.store(result, self.expr(children[0], result))
+        self.terminate(Branch(Local(result), *( (rhs, end) if label == "and" else (end, rhs))))
+        self.start(rhs)
+        self.store(result, self.expr(children[1], result))
+        self.terminate(Jump(end))
+        self.start(end)
+        return Local(result)
+
+    def condition(self, node, yes, no):
+        """Branch to `yes` or `no` on a bool expression (and / or / not do not need a slot)."""
+        label, *children = node
+        if label in ("and", "or"):
+            name, number = self.label(label)
+            middle = f"{name}{number}_rhs"
+            if label == "and":
+                self.condition(children[0], middle, no)
+            else:
+                self.condition(children[0], yes, middle)
+            self.start(middle)
+            self.condition(children[1], yes, no)
+        elif label == "not":
+            self.condition(children[0], no, yes)
+        elif label == "const" and isinstance(children[0], bool):
+            self.terminate(Jump(yes if children[0] else no))
+        else:
+            self.terminate(Branch(self.expr(node), yes, no))
+
+    # ----- calls and built-in functions -----
+
+    def call(self, node, name, children, into, statement=False):
+        position, arguments = children[0], children[1:]
+        if name in self.signatures:
+            params, returns = self.signatures[name]
+            if len(arguments) != len(params):
+                raise NotLowered(f"`{name}` is called with the wrong number of arguments",
+                                 position)
+            operands = tuple(self.expr(argument) for argument in arguments)
+            if returns == UNIT:
+                if not statement:
+                    raise NotLowered(f"the value of `{name}(...)` (a function returning "
+                                     "None) is used", position)
+                self.emit("call", None, operands, position, callee=name)
+                return Const(UNIT_VALUE)
+            dst = into if into is not None and self.slots[into] == returns \
+                else self.temp(returns)
+            self.emit("call", dst, operands, position, callee=name)
+            return Local(dst)
+        if name in self.functions:
+            raise NotLowered(f"calls `{name}`, which is not lowered yet", position)
+        return self.builtin(node, name, arguments, position, into)
+
+    def builtin(self, node, name, arguments, position, into):
+        if name == "int" and len(arguments) == 1:
+            return self.to_int(arguments[0], into, position)
+        if name == "float" and len(arguments) == 1:
+            kind = self.kind(arguments[0])
+            if kind == F64:
+                return self.expr(arguments[0])
+            if kind not in (I64, BOOL):
+                raise NotLowered(f"float() of {kind} is not lowered yet", position)
+            return self.number_from(arguments[0], kind, into)
+        if name == "abs" and len(arguments) == 1:
+            return self.absolute(arguments[0], position)
+        if name in ("min", "max") and len(arguments) >= 2:
+            return self.extreme(name, arguments, position)
+        if name == "round" and len(arguments) == 1:
+            kind = self.kind(arguments[0])
+            if kind == I64:
+                return self.expr(arguments[0])
+            if kind == F64:
+                return self.value("round", (self.expr(arguments[0]),), I64, into, position)
+        if name == "round":
+            raise NotLowered("round(x, digits) is not lowered yet (it gives a float, and the "
+                             "IR has no instruction for it)", position)
+        raise NotLowered(f"the built-in `{name}` is not lowered yet", position)
+
+    def bool_to_int(self, operand):
+        """True -> 1, False -> 0, with a branch (the IR has no bool-to-int instruction)."""
+        if isinstance(operand, Const):
+            return Const(1 if operand.value else 0)
+        name, number = self.label("b2i")
+        result = self.temp(I64)
+        yes, end = f"{name}{number}_true", f"{name}{number}_end"
+        self.emit("copy", result, (Const(0),))
+        self.terminate(Branch(operand, yes, end))
+        self.start(yes)
+        self.emit("copy", result, (Const(1),))
+        self.terminate(Jump(end))
+        self.start(end)
+        return Local(result)
+
+    def number_from(self, argument, kind, into):
+        operand = self.expr(argument)
+        if kind == BOOL:
+            operand = self.bool_to_int(operand)
+        if isinstance(operand, Const):
+            return Const(float(operand.value))
+        return self.value("i2f", (operand,), F64, into)
+
+    def to_int(self, argument, into, position):
+        kind = self.kind(argument)
+        if kind == I64:
+            return self.expr(argument)
+        if kind == F64:
+            return self.value("f2i", (self.expr(argument),), I64, into, position)
+        if kind == BOOL:
+            return self.bool_to_int(self.expr(argument))
+        raise NotLowered(f"int() of {kind} is not lowered yet", position)
+
+    def absolute(self, argument, position):
+        kind = self.kind(argument)
+        if kind not in (I64, F64):
+            raise NotLowered(f"abs() of {kind} is not lowered yet", position)
+        number = self.expr(argument)
+        name, number_ = self.label("abs")
+        result = self.temp(kind)
+        negative, keep, end = (f"{name}{number_}_{part}" for part in ("neg", "keep", "end"))
+        zero = Const(0 if kind == I64 else 0.0)
+        suffix = "i" if kind == I64 else "f"
+        self.emit("copy", result, (number,))
+        less = self.value(f"lt.{suffix}", (number, zero), BOOL)
+        self.terminate(Branch(less, negative, keep if kind == F64 else end))
+        self.start(negative)
+        self.emit(f"neg.{suffix}", result, (number,), position)
+        self.terminate(Jump(end))
+        if kind == F64:
+            # abs(0.0) and abs(-0.0) are both 0.0 (Python), but neg.f of 0.0 is -0.0, and a
+            # plain copy of -0.0 stays -0.0: so a zero is replaced by the constant 0.0
+            self.start(keep)
+            is_zero = self.value("eq", (number, zero), BOOL)
+            fix = f"{name}{number_}_zero"
+            self.terminate(Branch(is_zero, fix, end))
+            self.start(fix)
+            self.emit("copy", result, (zero,))
+            self.terminate(Jump(end))
+        self.start(end)
+        return Local(result)
+
+    def extreme(self, name, arguments, position):
+        """min / max like Python: take the first, then replace it only by a strictly smaller
+        (larger) one. That decides ties and nan the same way."""
+        kinds = {self.kind(argument) for argument in arguments}
+        if len(kinds) != 1 or kinds.pop() not in (I64, F64):
+            raise NotLowered(f"{name}() of these values is not lowered yet", position)
+        kind = self.kind(arguments[0])
+        operands = [self.expr(argument) for argument in arguments]  # all of them, first
+        suffix = "i" if kind == I64 else "f"
+        test = f"{'lt' if name == 'min' else 'gt'}.{suffix}"
+        result = self.temp(kind)
+        self.emit("copy", result, (operands[0],))
+        base, number = self.label(name)
+        for index, operand in enumerate(operands[1:], 1):
+            better = self.value(test, (operand, Local(result)), BOOL)
+            take, after = f"{base}{number}_take{index}", f"{base}{number}_next{index}"
+            self.terminate(Branch(better, take, after))
+            self.start(take)
+            self.emit("copy", result, (operand,))
+            self.terminate(Jump(after))
+            self.start(after)
+        return Local(result)
+
+    # ----- statements -----
+
+    def block(self, node):
+        self.scopes.append({})
+        for statement in node[1:]:
+            if self.terminated:  # after return / break / continue: unreachable, dropped
+                break
+            self.statement(statement)
+        self.scopes.pop()
+
+    def statement(self, node):
+        label, *children = node
+        if label.startswith(("let ", "letmut ")):
+            self.let(node, label.startswith("letmut "), label.split()[1], children)
+        elif label.startswith("set "):
+            self.assign(node, label.split()[1], children)
+        elif label == "print":
+            self.print_values([children[0]])
+        elif label == "printn":
+            self.print_values(children[1:])
+        elif label in ("do call", "do expr"):
+            call = children[0]
+            if not call[0].startswith("call "):
+                raise NotLowered("method calls are not lowered yet", checker.position(call))
+            self.call(call, call[0].split()[1], call[1:], None, statement=True)
+        elif label == "if":
+            self.if_statement(children)
+        elif label == "while":
+            self.while_statement(children)
+        elif label.startswith("for "):
+            self.for_statement(label.split()[1], children)
+        elif label == "break":
+            self.terminate(Jump(self.loops[-1][1]))
+        elif label == "continue":
+            self.terminate(Jump(self.loops[-1][0]))
+        elif label == "pass":
+            pass
+        elif label == "return":
+            self.return_statement(children)
+        else:
+            raise NotLowered(f"the statement `{label.split()[0]}` is not lowered yet",
+                             checker.position(node))
+
+    def let(self, node, mutable, name, children):
+        expression, line, declared = children
+        kind = core_type(declared or self.typed.type_of(expression), f"the variable `{name}`")
+        slot, new = self.variable_slot(name, kind, mutable, line)
+        self.store(slot, self.expr(expression, slot))
+        if new:  # a new name is visible only after its value is made (`let x = x + 1`)
+            self.declare(name, slot, kind, mutable)
+
+    def assign(self, node, name, children):
+        slot, kind, mutable = self.lookup(name, node)
+        if not mutable:
+            raise NotLowered(f"assignment to `{name}`, which is not `let mut`: the interpreter "
+                             "stops with an error at run time, and the IR has no trap kind "
+                             "for that", children[1])
+        self.store(slot, self.expr(children[0], slot))
+
+    def print_values(self, parts):
+        operands = []
+        for part in parts:
+            kind = self.kind(part)
+            if kind not in (I64, F64, BOOL):
+                raise NotLowered(f"print of {kind} is not lowered yet", checker.position(part))
+            operands.append(self.expr(part))
+        self.emit("print", None, operands)
+
+    def if_statement(self, children):
+        condition, then_block, *else_block = children
+        name, number = self.label("if")
+        then, other, end = (f"{name}{number}_{part}" for part in ("then", "else", "end"))
+        self.condition(condition, then, other if else_block else end)
+        self.start(then)
+        self.block(then_block)
+        self.terminate(Jump(end))
+        if else_block:
+            self.start(other)
+            self.block(else_block[0])
+            self.terminate(Jump(end))
+        self.start(end)
+
+    def while_statement(self, children):
+        condition, body = children
+        name, number = self.label("while")
+        head, inside, end = (f"{name}{number}_{part}" for part in ("head", "body", "end"))
+        self.terminate(Jump(head))
+        self.start(head)
+        self.condition(condition, inside, end)
+        self.start(inside)
+        self.loops.append((head, end))
+        self.block(body)
+        self.loops.pop()
+        self.terminate(Jump(head))
+        self.start(end)
+
+    def for_statement(self, variable, children):
+        items, body, line = children
+        if items[0] != "call range":
+            raise NotLowered("`for` over a list or a string is not lowered yet", line)
+        position, arguments = items[1], items[2:]
+        if not 1 <= len(arguments) <= 3:
+            raise NotLowered("range() needs one to three arguments", position)
+        operands = [self.expr(argument) for argument in arguments]
+        if len(operands) == 1:
+            operands = [Const(0), operands[0], Const(1)]
+        elif len(operands) == 2:
+            operands.append(Const(1))
+        start, stop, step = operands
+        name, number = self.label("for")
+        head, inside, nxt, advance, end = (f"{name}{number}_{part}" for part in
+                                          ("head", "body", "next", "step", "end"))
+        count = self.value("range.len", (start, stop, step), I64, None, position)
+        # the loop keeps its own counter and its own copy of the current number, so a body
+        # that changes `a` or `step` (if they are `let mut`) cannot disturb the loop; and the
+        # step is added only when another round follows (so it can never overflow)
+        current, index = self.temp(I64), self.temp(I64)
+        if isinstance(step, Local):
+            step = self.value("copy", (step,), I64)
+        self.emit("copy", current, (start,))
+        self.emit("copy", index, (Const(0),))
+        self.terminate(Jump(head))
+        self.start(head)
+        more = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(more, inside, end))
+        self.start(inside)
+        slot, new = self.variable_slot(variable, I64, False, line)
+        self.emit("copy", slot, (Local(current),))
+        self.scopes.append({})
+        if new:
+            self.declare(variable, slot, I64, False)
+        self.loops.append((nxt, end))
+        self.block(body)
+        self.loops.pop()
+        self.scopes.pop()
+        self.terminate(Jump(nxt))
+        self.start(nxt)
+        self.emit("add.i", index, (Local(index), Const(1)), position)
+        again = self.value("lt.i", (Local(index), count), BOOL)
+        self.terminate(Branch(again, advance, end))
+        self.start(advance)
+        self.emit("add.i", current, (Local(current), step), position)
+        self.terminate(Jump(inside))
+        self.start(end)
+
+    def return_statement(self, children):
+        value = children[0]
+        if value[0] in ("noval",) or (value[0] == "const" and value[1] is None):
+            self.terminate(Ret())
+            return
+        self.terminate(Ret(self.expr(value)))
+
+    # ----- the whole function -----
+
+    def lower(self):
+        self.start("entry")
+        self.block(self.node[2])
+        if not self.terminated:
+            self.terminate(Ret() if self.returns == UNIT else Trap("internal"))
+        return Function(self.name, list(self.params), self.returns, self.locals,
+                        self.prune(self.blocks))
+
+    @staticmethod
+    def prune(blocks):
+        """Keep only the blocks that can be reached from the first one."""
+        by_label = {block.label: block for block in blocks}
+        seen, todo = set(), [blocks[0].label]
+        while todo:
+            label = todo.pop()
+            if label in seen:
+                continue
+            seen.add(label)
+            term = by_label[label].terminator
+            if isinstance(term, Jump):
+                todo.append(term.target)
+            elif isinstance(term, Branch):
+                todo += [term.then, term.otherwise]
+        return [block for block in blocks if block.label in seen]
+
+
+# ----- the whole program -----
+
+class Lowered:
+    """The result: `program` (the functions that were lowered), and `skipped`: name -> why not."""
+
+    def __init__(self, program, skipped):
+        self.program = program
+        self.skipped = skipped
+
+
+def lower_program(tree, typed, reports=None, verify=False):
+    """Lower every function that `check --native` calls compilable and that only uses the
+    core. A function that calls one that is not lowered is not lowered either (repeated until
+    nothing changes). With `verify`, the finished program must pass the verifier."""
+    if reports is None:
+        reports = nativecheck.analyse(tree, typed)
+    nodes = {s[0].split()[1]: s for s in tree[1:] if s[0].startswith("fn ")}
+    skipped = {}
+    candidates = {}
+    for report in reports:
+        if report.name not in nodes:  # a method
+            skipped[report.name] = "classes and objects are not lowered"
+        elif not report.compilable:
+            skipped[report.name] = "not compilable: " + report.reasons[0].message
+        else:
+            found, why = signature(nodes[report.name])
+            if found is None:
+                skipped[report.name] = f"not lowered yet: {why}"
+            else:
+                candidates[report.name] = found
+    lowered = {}
+    while True:
+        failed = {}
+        lowered = {}
+        for name in candidates:
+            try:
+                lowered[name] = FunctionLowerer(nodes[name], typed, candidates, set(nodes)).lower()
+            except NotLowered as problem:
+                failed[name] = problem
+        if not failed:
+            break
+        for name, problem in failed.items():
+            where_ = f" (line {problem.line})" if problem.line else ""
+            skipped[name] = f"not lowered yet: {problem.reason}{where_}"
+            del candidates[name]
+    program = Program([lowered[name] for name in nodes if name in lowered])
+    if verify:
+        errors = irverify.verify(program)
+        if errors:
+            raise LoweringBug("the IR made by lowering is not well formed:\n  "
+                              + "\n  ".join(str(error) for error in errors))
+    return Lowered(program, skipped)
+
+
+def lower_source(code, verify=False):
+    """Read, check and lower a program given as text (used by tests and `ramen ir`)."""
+    from lexer import lex
+    from parser import parse
+    from typedtree import TypedTree
+    tree = parse(lex(code))
+    typed = TypedTree()
+    checker.check(tree, typed=typed)
+    return lower_program(tree, typed, verify=verify)

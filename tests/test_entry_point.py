@@ -69,13 +69,3 @@ class EntryPointTests(ProgramHelpers):
         out = subprocess.run([sys.executable, "ramen.py", "check", path, "--native", "--json"],
                              capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout
         self.assertIsInstance(json.loads(out), list)
-
-
-class IrCommandSkeleton(ProgramHelpers):
-    def test_ramen_ir_says_lowering_comes_later(self):
-        path = self.write("main.rmn", 'fn main() -> None:\n    print(1)\n')
-        for extra in ([], ["--json"]):
-            result = subprocess.run([sys.executable, "ramen.py", "ir", path] + extra,
-                                    capture_output=True, text=True, cwd=ROOT, encoding="utf-8")
-            self.assertIn("lowering comes in part 3b", result.stdout)
-            self.assertEqual(result.returncode, 1)

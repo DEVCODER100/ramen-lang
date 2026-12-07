@@ -1,0 +1,11 @@
+# Calls can be nested at most 100 deep. 99 is fine (main is the first call); 100 is not.
+fn down(n: int) -> int:
+    if n == 0:
+        return 0
+    return 1 + down(n - 1)
+
+fn main() -> None:
+    print(down(98))
+    print(down(99))
+
+main()
