@@ -49,6 +49,16 @@ TRAPS = {
                            "cannot give 'ys' a frozen value: it must stay changeable", 4, 5),
     "frozen inside a changeable list": ("let a = [1]\n    let mut g = [a]\n    g[0].append(2)",
                                         "cannot change 'g': the value is frozen", 4, 9),
+    # Option and Result: `let` freezes the list inside them too (IR `freeze`, any type)
+    "frozen inside an Option": ("let mut m = [1]\n    let o = Some(m)\n    m.append(2)\n"
+                                "    print(o, m)\n    match o:\n        case Some(xs):\n"
+                                "            xs.append(3)\n        case None:\n"
+                                "            print(0)", "cannot change 'xs': the value is frozen",
+                                8, 15),
+    "frozen inside a Result": ("let r: Result[list[int], str] = Ok([1])\n    match r:\n"
+                               "        case Ok(xs):\n            xs[0] = 5\n"
+                               "        case Err(e):\n            print(e)",
+                               "cannot change 'xs': the value is frozen", 5, 15),
 }
 
 NO_NAME = """\

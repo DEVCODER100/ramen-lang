@@ -1,0 +1,6 @@
+Some(1) None Some(0)
+at the start at 2 not there
+Some('bcd') None
+found ramen 5
+True True True True
+[Some('x'), None, Some("it's")]

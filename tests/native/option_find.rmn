@@ -1,0 +1,40 @@
+# An Option-returning find function, and match on Option (Some(x), Some(literal), None, _).
+
+fn find(xs: list[int], wanted: int) -> Option[int]:
+    for i in range(len(xs)):
+        if xs[i] == wanted:
+            return Some(i)
+    return None
+
+fn first_long(words: list[str], size: int) -> Option[str]:
+    for w in words:
+        if len(w) >= size:
+            return Some(w)
+    return None
+
+fn describe(found: Option[int]) -> str:
+    match found:
+        case Some(0):
+            return "at the start"
+        case Some(i):
+            return "at " + str(i)
+        case None:
+            return "not there"
+
+fn main() -> None:
+    let xs = [5, 3, 9, 3]
+    print(find(xs, 3), find(xs, 4), find(xs, 5))
+    print(describe(find(xs, 5)), describe(find(xs, 9)), describe(find(xs, 7)))
+    print(first_long(["a", "bcd", "efgh"], 3), first_long(["a"], 2))
+    let maybe = first_long(["ramen", "it's"], 4)
+    match maybe:
+        case Some(w):
+            print("found", w, len(w))
+        case _:
+            print("none")
+    print(find([], 1) == None, Some(2) == Some(2), Some(2) != Some(3), find(xs, 9) == Some(2))
+    let mut options: list[Option[str]] = [Some("x"), None]
+    options.append(Some("it's"))
+    print(options)
+
+main()

@@ -1,0 +1,61 @@
+# match on int, str, bool and float literals, with a catch-all (strict code must have one),
+# and names in patterns.
+
+fn day(n: int) -> str:
+    match n:
+        case 1:
+            return "Monday"
+        case 2:
+            return "Tuesday"
+        case -1:
+            return "minus one"
+        case other:
+            return "day " + str(other)
+
+fn vowel(c: str) -> bool:
+    match c:
+        case "a":
+            return True
+        case "e":
+            return True
+        case "i":
+            return True
+        case "o":
+            return True
+        case "u":
+            return True
+        case _:
+            return False
+
+fn yes_no(b: bool) -> str:
+    match b:
+        case True:
+            return "yes"
+        case False:
+            return "no"
+
+fn half(x: float) -> str:
+    match x:
+        case 0.5:
+            return "a half"
+        case -0.0:
+            return "zero"
+        case _:
+            return "other"
+
+fn main() -> None:
+    print(day(1), day(2), day(-1), day(7))
+    let mut count = 0
+    let word = "education"
+    for i in range(len(word)):
+        if vowel(word[i]):
+            count += 1
+    print(count, yes_no(count > 3), yes_no(False))
+    print(half(0.5), half(0.0), half(1.0))
+    match count * 2:
+        case 10:
+            print("ten")
+        case n:
+            print("n is", n)
+
+main()

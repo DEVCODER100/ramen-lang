@@ -1,0 +1,45 @@
+# A small Result-based parser of digits: "123" -> Ok(123), "12a" -> Err(...).
+
+fn digit(c: str) -> Option[int]:
+    let digits = "0123456789"
+    for i in range(10):
+        if digits[i] == c:
+            return Some(i)
+    return None
+
+fn parse_number(text: str) -> Result[int, str]:
+    if len(text) == 0:
+        return Err("empty text")
+    let mut value = 0
+    for i in range(len(text)):
+        match digit(text[i]):
+            case Some(d):
+                value = value * 10 + d
+            case None:
+                return Err("not a digit: " + text[i] + " at " + str(i))
+    return Ok(value)
+
+fn add_all(texts: list[str]) -> Result[int, str]:
+    let mut total = 0
+    for t in texts:
+        match parse_number(t):
+            case Ok(n):
+                total += n
+            case Err(e):
+                return Err(e)
+    return Ok(total)
+
+fn main() -> None:
+    print(parse_number("123"), parse_number("0"), parse_number("12a"), parse_number(""))
+    print(add_all(["1", "20", "300"]), add_all(["1", "x"]))
+    match parse_number("4096"):
+        case Ok(4096):
+            print("exactly 4096")
+        case Ok(n):
+            print("other", n)
+        case Err(_):
+            print("bad")
+    let r: Result[list[int], str] = Ok([1, 2])
+    print(r, Err("it's") == Err("it's"))
+
+main()

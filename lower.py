@@ -61,7 +61,7 @@ def where(position):
     return int(position), getattr(position, "column", None)
 
 
-CONTAINERS = {"list": (1, list_of)}  # the containers lowered so far: name -> (arity, maker)
+CONTAINERS = {"list": (1, list_of), "Option": (1, option_of), "Result": (2, result_of)}
 
 
 def core_type(kind, what):
@@ -79,6 +79,21 @@ def core_type(kind, what):
             return CONTAINERS[name][1](*parts)
     shown = "an unknown type" if kind is None else f"the type {kind}"
     raise NotLowered(f"{what} has {shown}, which is not lowered yet")
+
+
+def printable(kind):
+    """The IR type of a value that is only printed: unknown parts (`[]`, `None`, the other side
+    of `Ok(1)`) do not change what print shows, so they become i64. None if not possible."""
+    if kind in (None, "any", "list", "Option", "Result"):
+        return {"list": list_of(I64), "Option": option_of(I64),
+                "Result": result_of(I64, I64)}.get(kind, I64 if kind == "any" else None)
+    name, inside = checker.split_type(kind)
+    if kind in CORE_TYPES:
+        return CORE_TYPES[kind]
+    if name in CONTAINERS and len(inside) == CONTAINERS[name][0]:
+        parts = [printable(part) for part in inside]
+        return None if None in parts else CONTAINERS[name][1](*parts)
+    return None
 
 
 def holds_list(kind):
@@ -259,7 +274,11 @@ class FunctionLowerer:
         if label == "const":
             if isinstance(children[0], bool):
                 return Const(children[0])
-            raise NotLowered("the value None is only lowered in `return`")
+            kind = self.kind_or(node, expect)  # None: an empty Option
+            if kind.name != "option":
+                raise NotLowered("the value None is only lowered as an Option",
+                                 checker.position(node))
+            return self.value("none", (), kind, into)
         if label.startswith("name "):
             return Local(self.lookup(label.split()[1], node)[0])
         if label in INT_OPS:
@@ -277,7 +296,7 @@ class FunctionLowerer:
             return self.value("neg.i" if kind == I64 else "neg.f", (self.expr(children[0]),),
                               kind, into, children[1])
         if label.startswith("call "):
-            return self.call(node, label.split()[1], children, into)
+            return self.call(node, label.split()[1], children, into, expect=expect)
         if label == "index":
             return self.index(node, children, into)
         if label == "list":
@@ -339,7 +358,12 @@ class FunctionLowerer:
         try:
             first = self.kind(left)
         except NotLowered:
-            second = self.kind(right)
+            try:
+                second = self.kind(right)
+            except NotLowered:  # `Err("a") == Err("a")`: the unknown side never holds a value
+                second = printable(self.typed.type_of(right))
+                if second is None or printable(self.typed.type_of(left)) != second:
+                    raise
             return self.kind_or(left, second), second
         return first, self.kind_or(right, first)
 
@@ -377,7 +401,7 @@ class FunctionLowerer:
 
     # ----- calls and built-in functions -----
 
-    def call(self, node, name, children, into, statement=False):
+    def call(self, node, name, children, into, statement=False, expect=None):
         position, arguments = children[0], children[1:]
         if name in self.signatures:
             params, returns = self.signatures[name]
@@ -398,7 +422,20 @@ class FunctionLowerer:
             return Local(dst)
         if name in self.functions:
             raise NotLowered(f"calls `{name}`, which is not lowered yet", position)
+        if name in ("Some", "Ok", "Err") and len(arguments) == 1:
+            return self.constructor(node, name, arguments[0], into, expect)
         return self.builtin(node, name, arguments, position, into)
+
+    def constructor(self, node, name, argument, into, expect):
+        """Some(x), Ok(x), Err(e). The typed tree may know only one side (`Ok(1)` is
+        Result[int, any]); then the place it stands in (`expect`) gives the full type."""
+        kind = self.kind_or(node, expect)
+        wanted = "option" if name == "Some" else "result"
+        if kind.name != wanted:
+            raise NotLowered(f"{name}(...) is not lowered here", checker.position(node))
+        inside = kind.args[1] if name == "Err" else kind.args[0]
+        value = self.expr(argument, expect=inside)
+        return self.value(name.lower(), (value,), kind, into)
 
     def builtin(self, node, name, arguments, position, into):
         if name == "len" and len(arguments) == 1:
@@ -628,6 +665,8 @@ class FunctionLowerer:
             self.terminate(Jump(self.loops[-1][0]))
         elif label == "pass":
             pass
+        elif label == "match":
+            self.match(children)
         elif label == "return":
             self.return_statement(children)
         else:
@@ -640,14 +679,14 @@ class FunctionLowerer:
         slot, new = self.variable_slot(name, kind, mutable, line)
         if not mutable and holds_list(kind):
             # `let` keeps a frozen deep copy (SPEC.md section 6), also through Some/Ok/Err
-            self.emit("freeze", slot, (self.expr(expression),))
+            self.emit("freeze", slot, (self.expr(expression, expect=kind),))
         elif mutable and kind.name == "list" and expression[0] != "list":
             # `let mut` needs a changeable list; only known at run time (a new [..] always is)
-            value = self.expr(expression)
+            value = self.expr(expression, expect=kind)
             self.not_frozen(value, "let_mut_frozen", name, line)
             self.store(slot, value)
         else:
-            self.store(slot, self.expr(expression, slot))
+            self.store(slot, self.expr(expression, slot, expect=kind))
         if new:  # a new name is visible only after its value is made (`let x = x + 1`)
             self.declare(name, slot, kind, mutable)
 
@@ -687,9 +726,9 @@ class FunctionLowerer:
     def print_values(self, parts):
         operands = []
         for part in parts:
-            # print([]) shows "[]" whatever the items would be: any item type will do
-            guess = list_of(I64) if part == ("list",) else None
-            kind = self.kind_or(part, guess)
+            # print([]), print(None), print(Ok(1)): the unknown part of the type does not change
+            # what is shown, so any type will do there (i64)
+            kind = self.kind_or(part, printable(self.typed.type_of(part)))
             if kind == UNIT:
                 raise NotLowered("print of None is not lowered", checker.position(part))
             operands.append(self.expr(part, expect=kind))
@@ -823,10 +862,86 @@ class FunctionLowerer:
         self.terminate(Jump(f"{name}{number}_test"))
         self.start(end)
 
+    def match(self, children):
+        """`match`: the subject is computed once; then, for each case in order, a test that
+        goes to the case's body or to the next test. A name in a pattern is bound with `copy`
+        (or `unwrap`/`unwrap_err` inside Some/Ok/Err). The checker makes every match in
+        annotated code complete, so the last "next" block can never be reached."""
+        subject_node, cases, line = children
+        kind = self.kind(subject_node)
+        subject = self.temp(kind)
+        self.store(subject, self.expr(subject_node, subject))
+        name, number = self.label("match")
+        end = f"{name}{number}_end"
+        cases = cases[1:]
+        for index, (_, pattern, guard, body) in enumerate(cases, 1):
+            if guard is not None:
+                raise NotLowered("a `match` case with `if` is not lowered", line)
+            inside, after = f"{name}{number}_case{index}", f"{name}{number}_test{index + 1}"
+            # a name the pattern binds exists only if this case ran: like a `let` inside an
+            # `if`, reading it after the match is not lowered (see `lookup`)
+            self.scopes.append({})
+            self.pattern(pattern, Local(subject), kind, inside, after, line)
+            self.start(inside)
+            self.block(body)
+            self.scopes.pop()
+            self.terminate(Jump(end))
+            self.start(after)
+        self.terminate(Trap("internal"))  # never reached: the match is complete
+        self.start(end)
+
+    def pattern(self, pattern, value, kind, yes, no, line):
+        """Branch to `yes` when `value` (of IR type `kind`) fits the pattern, else to `no`.
+        Names in the pattern are given their value on the way to `yes`."""
+        tag = pattern[0]
+        if tag == "p_wild":
+            self.terminate(Jump(yes))
+        elif tag == "p_name":
+            slot, new = self.variable_slot(pattern[1], kind, False, line)
+            self.emit("copy", slot, (value,))
+            if new:
+                self.declare(pattern[1], slot, kind, False)
+            self.terminate(Jump(yes))
+        elif tag == "p_lit":
+            literal = pattern[1]
+            if not isinstance(literal, (bool, int, float, str)):  # case None
+                if kind.name != "option":
+                    self.terminate(Jump(no))  # None never equals a value of another type
+                    return
+                full = self.value("is_some", (value,), BOOL)
+                self.terminate(Branch(full, no, yes))
+                return
+            if Const(literal).type != kind:  # a literal of another type never matches
+                self.terminate(Jump(no))
+                return
+            same = self.value("eq", (value, Const(literal)), BOOL)
+            self.terminate(Branch(same, yes, no))
+        elif tag == "p_ctor" and pattern[1] in ("Some", "Ok", "Err") and len(pattern) == 4:
+            constructor, inner = pattern[1], pattern[3]
+            test = "is_some" if constructor == "Some" else "is_ok"
+            if kind.name != ("option" if constructor == "Some" else "result"):
+                self.terminate(Jump(no))
+                return
+            fits = self.value(test, (value,), BOOL)
+            base, count = self.label("unwrap")
+            middle = f"{base}{count}"
+            self.terminate(Branch(fits, no, middle) if constructor == "Err"
+                           else Branch(fits, middle, no))
+            self.start(middle)
+            side = kind.args[1] if constructor == "Err" else kind.args[0]
+            if inner[0] == "p_wild":
+                self.terminate(Jump(yes))
+                return
+            held = self.value("unwrap_err" if constructor == "Err" else "unwrap", (value,), side)
+            self.pattern(inner, held, side, yes, no, line)
+        else:
+            raise NotLowered(f"the pattern `{tag}` is not lowered", line)
+
     def return_statement(self, children):
         value = children[0]
-        if value[0] in ("noval",) or (value[0] == "const" and value[1] is None):
-            self.terminate(Ret())
+        if value[0] == "noval" or (self.returns == UNIT and value[0] == "const"
+                                   and not isinstance(value[1], bool)):
+            self.terminate(Ret())  # `return` or `return None` in a `-> None` function
             return
         self.terminate(Ret(self.expr(value, expect=self.returns)))
 

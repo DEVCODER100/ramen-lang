@@ -227,6 +227,37 @@ fn f(xs: list[int]) -> int:
         self.assertIn("list.pop b name=\"b\" @ line 5", text)
         self.assertIn("list.len b", text)
 
+    def test_option_result_and_match(self):
+        """Part 3c step 3: constructors, and match as tests and branches."""
+        text = self.text("""\
+fn f(o: Option[int], r: Result[int, str]) -> int:
+    match r:
+        case Err(e):
+            print(e)
+        case Ok(_):
+            pass
+    match o:
+        case Some(3):
+            return 3
+        case Some(x):
+            return x
+        case None:
+            return 0
+""", "f")
+        for words in ("is_ok t0", "branch t1, match1_test2, unwrap1", "e = copy t2",
+                      "t2 = unwrap_err t0", "is_some", "unwrap t", "eq t", ", 3",
+                      "trap internal"):
+            self.assertIn(words, text)
+        text = self.text("fn g() -> Result[int, str]:\n    let x: Option[int] = None\n"
+                         "    print(x)\n    return Ok(1)\n", "g")
+        self.assertIn("x = none", text)
+        self.assertIn("ok 1", text)
+
+    def test_a_case_name_read_after_the_match_is_not_lowered(self):
+        self.skipped("fn f(o: Option[int]) -> int:\n    match o:\n        case Some(n):\n"
+                     "            print(n)\n        case None:\n            print(0)\n"
+                     "    return n\n", "f", "read after the block")
+
     def test_for_over_a_list_copies_it_first(self):
         text = self.text("fn f(xs: list[str]) -> None:\n    for x in xs:\n        print(x)\n", "f")
         self.assertIn("for1_copy:", text)
