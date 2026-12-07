@@ -313,10 +313,17 @@ tests can write IR by hand and check `parse(print(x)) == x`.
   test; a name pattern binds with `copy` (or `unwrap`); `_` or a name always matches; all
   bodies jump to one join block. A match with no matching case (only possible for literal
   patterns without `_`) falls through, exactly like the interpreter.
-- **`for i in range(a, b, step)`**: compute `n = range.len a, b, step` once (this is what traps
-  on step 0 and on more than 1,000,000 numbers, like the interpreter), then a counter loop
-  `k = 0; while k < n: i = a + k*step; body; k += 1`. `range(b)` and `range(a, b)` are the
-  step-1 cases.
+- **`for i in range(a, b, step)`** (CHANGED in 3b, confirmed by the author in 3c): compute
+  `n = range.len a, b, step` once (this is what traps on step 0 and on more than 1,000,000
+  numbers, at the line and column of `range`, like the interpreter), then a loop with a hidden
+  counter `k` and a hidden **current number** `cur`:
+  `cur = a; k = 0; head: if k < n: body (i = cur) ... next: k += 1; if k < n: cur += step; jump body`.
+  The first design, `i = a + k*step`, was dropped because `k*step` can overflow on a valid range
+  such as `range(MIN, MAX, MAX)`, and a plain `cur += step` after every round overflows after the
+  last number; adding the step only when another round follows can never overflow. The loop
+  keeps its own copies of `cur` and `step`, so a body that changes `a` or `step` does not disturb
+  it. `range(b)` and `range(a, b)` are the step-1 cases. Tests: `tests/test_ir_traps.py` (step 0,
+  1,000,001 numbers up, down and by 2, exactly 1,000,000 numbers) and 120 random loops.
 - **`for x in xs`** (a list): evaluate the list once, `n = list.len`, a counter `k` from 0 to
   `n`, `x = list.get xs, k` at the top of each round (length read each round, so a body that
   appends behaves exactly as the interpreter's loop; to be confirmed in 3c).

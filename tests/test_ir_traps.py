@@ -40,6 +40,14 @@ TRAPS = {
                      "range step cannot be 0", 3, 14),
     "range too big": ("for i in range(2000000):\n        print(i)",
                       "range is too big (limit 1000000)", 2, 14),
+    # the limit is exact: 1,000,001 numbers trap, through a `for` loop, on every engine
+    "range one over the limit": ("for i in range(1000001):\n        print(i)",
+                                 "range is too big (limit 1000000)", 2, 14),
+    "range over the limit by step 2": ("let a = 0\n    for i in range(a, 2000001, 2):\n"
+                                       "        print(i)", "range is too big (limit 1000000)",
+                                       3, 14),
+    "range over the limit going down": ("for i in range(1000000, -1, -1):\n        print(i)",
+                                        "range is too big (limit 1000000)", 2, 14),
 }
 
 TOO_DEEP = """\
@@ -76,6 +84,19 @@ class TrapTests(ProgramHelpers):
         for name, (body, words, line, column) in TRAPS.items():
             with self.subTest(name):
                 self.check(program(body), words, line, column)
+
+    def test_a_range_of_exactly_the_limit_runs(self):
+        """1,000,000 numbers is allowed (a `break` keeps the test fast): no error anywhere."""
+        for head in ("range(1000000)", "range(0, 2000000, 2)", "range(999999, -1, -1)"):
+            with self.subTest(head):
+                path = self.write("main.rmn", program(
+                    f"for i in {head}:\n        print(i)\n        break"))
+                results = run_all(path)
+                self.assertEqual(results["vm"], results["tree"])
+                self.assertEqual(results["ir"], results["tree"])
+                self.assertIsNone(results["ir"][1])
+                self.assertEqual(results["ir"][0], head.split("(")[1].split(",")[0].rstrip(")")
+                                 + "\n" if "," in head else "0\n")
 
     def test_call_depth(self):
         path = self.check(TOO_DEEP, "too many calls inside each other (does 'f' ever stop?)",
