@@ -97,6 +97,9 @@ FIXES = [
     ("must return", "Return a value of that type, or change the type after '->'."),
     ("argument(s)", "Pass the number of arguments the function asks for."),
     ("did not return a value", "Add 'return' to the function, or call it on its own line."),
+    ("only a 'let mut' variable", "Write `let mut` where the variable is made. A parameter, a "
+                                  "loop variable or a case name cannot change: copy it into "
+                                  "a `let mut` first."),
     ("cannot change", "Declare the variable with 'let mut'."),
     ("variable", "Create it first with 'let', and check the spelling."),
     ("already exists", "Rename one of the two functions."),

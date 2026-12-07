@@ -120,7 +120,8 @@ True False True
   Loops, `if`, `try` and `match` do **not** create a scope: a name made with `let` inside
   them is still visible after them in the same function.
 - `let x = v` makes a name that cannot change. `let mut x = v` makes one that can
-  (`x = v`, `x += v`). Changing a `let` name is a runtime error.
+  (`x = v`, `x += v`). Changing a `let` name is a runtime error in loose code, and a check
+  error in an annotated function (section 14, rule 7).
 - A second `let x` for a name that already exists **in the same scope** replaces it, even
   inside an `if` or a loop. It does not make a new inner variable. This is the current
   behaviour; do not rely on it for shadowing.
@@ -573,8 +574,6 @@ Also not lowered, on purpose, because the IR would not match the interpreter:
 - comparing an `int` with a `float` is outside Native subset v1 (see above): Python compares
   them exactly, so `i2f` first (what IR.md said) is wrong for ints above 2**53;
 - `round(x, digits)` (it gives a float; there is no IR instruction for it);
-- assigning to a name that is not `let mut` (the interpreter stops at run time; the IR has no
-  trap kind for it);
 - reading a name after the block that made it (RAMEN has one scope per function, section 4,
   so the name exists only if that block ran), and making a name again with another `let mut`.
 
@@ -648,11 +647,21 @@ functions only; the errors are ordinary `TypeError`s with a line, a column and a
    check only.
 6. **Errors.** Every strict error has a line, a column, a message and a fix, and `check
    --json` lists them like any other error.
+7. **Only `let mut` names change.** Inside an annotated function, `x = v` and `x += v` are a
+   check error (`cannot change 'x' here: only a 'let mut' variable can be given a new value`,
+   fix "Write `let mut` ...") unless the function makes `x` with `let mut` somewhere. So a
+   parameter, a loop variable, a `case` name and a plain `let` cannot be given a new value.
+   Loose code is unchanged: there it is still the runtime error of section 4. (Since v0.4.0.)
 
 Not changed in this part: functions as values, keyword and default arguments, native
 compilation (`--native` refuses `-> None` and everything else it did not support).
 
 ## 15. Known gaps
+
+- Giving a new value to a name that is not `let mut` is found by `check` only inside annotated
+  functions (section 14, rule 7). In loose code it is still a runtime error. Inside an annotated
+  function the check is per name, not per path: a function that makes `x` with `let mut` in one
+  branch and with `let` in another passes `check`, and the wrong path stops at run time.
 
 These are bugs or surprises that are written down so that nobody is confused by them. They
 are not part of the language contract and may change.

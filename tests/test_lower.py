@@ -216,13 +216,11 @@ fn f(b: float) -> float:
     return round(b, 2)
 """, "f", "round(x, digits)")
 
-    def test_assigning_to_a_plain_let_not_lowered(self):
-        self.skipped("""\
-fn f() -> int:
-    let x = 1
-    x = 2
-    return x
-""", "f", "not `let mut`")
+    def test_assigning_to_a_plain_let_is_a_check_error(self):
+        """Step 3c, decision 2: the checker refuses it, so there is nothing to lower."""
+        import checker
+        with self.assertRaises(checker.RamenTypeError):
+            lowered("fn f() -> int:\n    let x = 1\n    x = 2\n    return x\n")
 
     def test_caller_of_a_skipped_function_is_skipped(self):
         result = lowered("""\

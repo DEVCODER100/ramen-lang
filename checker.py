@@ -188,6 +188,7 @@ IN_FUNCTION = False  # True inside any function or method
 STRICT_GETS = {}  # id -> d.get(k) call in annotated code: the engines run it as try_get
 DEEP_LETS = {}  # id -> let statement: its value must be checked inside the container at run time
 STRICT = False  # True while the body of an annotated function is being checked
+CHANGEABLE = set()  # in an annotated function: every name it makes with 'let mut'
 FIELD_SINK = None  # a dict while infer_fields() reads an init method: field -> [types]
 UNKNOWN_OK = {}  # id -> node whose unknown type is fine (a typed let vouches for it)
 NOTHING_OK = {}  # id -> call node, for calls written on their own line (kept alive so ids stay unique)
@@ -809,8 +810,24 @@ def pattern_types(pattern, subject):
     return {}
 
 
+def letmut_names(body):
+    """Every name a function body makes with 'let mut' (anywhere in it: RAMEN has one scope
+    per function)."""
+    found = set()
+
+    def walk(node):
+        if isinstance(node, (tuple, list)):
+            if node and isinstance(node[0], str) and node[0].startswith("letmut "):
+                found.add(node[0].split()[1])
+            for child in node:
+                walk(child)
+
+    walk(body)
+    return found
+
+
 def check_statement(statement, env, signatures, return_type):
-    global STRICT, IN_FUNCTION
+    global STRICT, IN_FUNCTION, CHANGEABLE
     label, *children = statement
 
     if label.startswith(("use ", "usepy ", "from ", "pyimport ")):
@@ -889,6 +906,7 @@ def check_statement(statement, env, signatures, return_type):
         before = TYPED.begin_function(name, line, parameters, wanted, body) if TYPED else None
         saved_strict, STRICT = STRICT, is_annotated(parameters, wanted)
         saved_in, IN_FUNCTION = IN_FUNCTION, True
+        saved_changeable, CHANGEABLE = CHANGEABLE, letmut_names(body)
         try:
             for parameter, written in parameters:
                 check_written(written, f"parameter {parameter!r}", line)
@@ -898,7 +916,7 @@ def check_statement(statement, env, signatures, return_type):
                 fail(line, f"{name!r} promises to return {wanted}, "
                            "but can end without 'return'")
         finally:
-            STRICT, IN_FUNCTION = saved_strict, saved_in
+            STRICT, IN_FUNCTION, CHANGEABLE = saved_strict, saved_in, saved_changeable
             if TYPED:
                 TYPED.end_function(before)
 
@@ -1014,6 +1032,10 @@ def check_statement(statement, env, signatures, return_type):
         line = children[1]
 
         if keyword == "set":
+            if STRICT and ENFORCE and name not in CHANGEABLE:
+                # strict mode: found now, not when the line runs (loose code: a runtime error)
+                fail(line, f"cannot change {name!r} here: only a 'let mut' variable can be "
+                           "given a new value")
             wanted = env.get(name)
             check_assignable(children[0], wanted, got, line, env, signatures,
                              f"{name!r} is {wanted}, so it cannot be given {got}",
@@ -1060,9 +1082,10 @@ def check_class(name, children, env, signatures):
                 before = TYPED.begin_function(f"{name}.{method}", fn_line,
                                               [("self", name)] + parameters[1:], wanted,
                                               body, owner=name)
-            global STRICT, IN_FUNCTION
+            global STRICT, IN_FUNCTION, CHANGEABLE
             saved_strict, STRICT = STRICT, is_annotated(parameters[1:], wanted)
             saved_in, IN_FUNCTION = IN_FUNCTION, True
+            saved_changeable, CHANGEABLE = CHANGEABLE, letmut_names(body)
             try:
                 for parameter, written in parameters[1:]:
                     check_written(written, f"parameter {parameter!r}", fn_line)
@@ -1072,7 +1095,7 @@ def check_class(name, children, env, signatures):
                     fail(fn_line, f"{method!r} promises to return {wanted}, "
                                   "but can end without 'return'")
             finally:
-                STRICT, IN_FUNCTION = saved_strict, saved_in
+                STRICT, IN_FUNCTION, CHANGEABLE = saved_strict, saved_in, saved_changeable
                 if TYPED:
                     TYPED.end_function(before)
         else:
