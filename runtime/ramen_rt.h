@@ -99,6 +99,38 @@ static inline int rt_int_text(int64_t value, char *out) {
     return length;
 }
 
+/* Is there a p-digit decimal that reads back to exactly x? If so, put its digits and
+ * exponent (x is digits * 10^low_exponent) in *digits and *low_exponent. Take the correctly
+ * rounded p digits; if they do not read back, one of the two neighbours (last digit +1 or -1)
+ * still may (near a power of two the gaps between doubles differ), and at most one can. */
+static inline bool rt_digits_of(double x, int p, uint64_t *digits, int *low_exponent) {
+    char buffer[40];
+    snprintf(buffer, sizeof buffer, "%.*e", p - 1, x);
+    uint64_t d = 0;
+    const char *c = buffer;
+    if (*c == '-')
+        c++;
+    for (; *c != 'e'; c++)
+        if (*c != '.')
+            d = d * 10 + (uint64_t)(*c - '0');
+    int e = atoi(c + 1) - (p - 1);
+    if (strtod(buffer, NULL) == x) {
+        *digits = d, *low_exponent = e;
+        return true;
+    }
+    for (int step = -1; step <= 1; step += 2) {
+        uint64_t n = step < 0 ? d - 1 : d + 1;
+        if (n == 0)
+            continue;
+        snprintf(buffer, sizeof buffer, "%s%llue%d", x < 0 ? "-" : "", (unsigned long long)n, e);
+        if (strtod(buffer, NULL) == x) {
+            *digits = n, *low_exponent = e;
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Python's repr of a float: the shortest text that reads back to the same number, laid out
  * with Python's rules (CBACKEND.md section 3). Returns the length; `out` needs 32 bytes. */
 static inline int rt_float_text(double x, char *out) {
@@ -109,35 +141,23 @@ static inline int rt_float_text(double x, char *out) {
     if (x == 0.0)
         return (int)strlen(strcpy(out, signbit(x) ? "-0.0" : "0.0"));
 
-    /* Step 1: the shortest digits. For p = 1..17 take the correctly rounded p digits; if they
-     * do not read back, one of the two neighbours (last digit +1 or -1) still may (near a
-     * power of two the gaps differ), and at most one of them can. */
-    char buffer[40];
+    /* Step 1: the shortest digits. "Some p-digit decimal reads back" only goes from false to
+     * true as p grows (a working p-digit text with a 0 added still works), and p = 17 always
+     * works, so the smallest p is found by halving the range 1..17: about 5 tries, not 17
+     * (snprintf and strtod are slow for big exponents). */
     uint64_t digits = 0;
     int low_exponent = 0;  /* the number is digits * 10^low_exponent */
-    bool found = false;
-    for (int p = 1; p <= 17 && !found; p++) {
-        snprintf(buffer, sizeof buffer, "%.*e", p - 1, x);
-        uint64_t d = 0;
-        const char *c = buffer;
-        if (*c == '-')
-            c++;
-        for (; *c != 'e'; c++)
-            if (*c != '.')
-                d = d * 10 + (uint64_t)(*c - '0');
-        int e = atoi(c + 1) - (p - 1);
-        if (strtod(buffer, NULL) == x) {
-            digits = d, low_exponent = e, found = true;
-            break;
-        }
-        for (int step = -1; step <= 1 && !found; step += 2) {
-            uint64_t n = step < 0 ? d - 1 : d + 1;
-            if (n == 0)
-                continue;
-            snprintf(buffer, sizeof buffer, "%s%llue%d", x < 0 ? "-" : "",
-                     (unsigned long long)n, e);
-            if (strtod(buffer, NULL) == x)
-                digits = n, low_exponent = e, found = true;
+    int low = 1, high = 17;
+    rt_digits_of(x, 17, &digits, &low_exponent);
+    while (low < high) {
+        int middle = (low + high) / 2;
+        uint64_t d;
+        int e;
+        if (rt_digits_of(x, middle, &d, &e)) {
+            high = middle;
+            digits = d, low_exponent = e;
+        } else {
+            low = middle + 1;
         }
     }
 
