@@ -63,6 +63,22 @@ def batch_source(parts):
 
 
 class CFuzzTests(unittest.TestCase):
+    def test_the_driver_gives_the_bytes_of_the_command_line(self):
+        """tests/wsl_driver.py must give exactly what `python3 ramen.py run --ir` gives."""
+        problem = ctools.wsl_problem()
+        if problem:
+            self.skipTest(problem)
+        paths = [f"tests/native/{name}.rmn" for name in ("div_zero", "fib", "call_site_second",
+                                                         "float_specials", "deep_recursion")]
+        out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+                                           json.dumps([{"ir": p} for p in paths]).encode())
+        self.assertEqual((err, code), (b"", 0))
+        for path, result in zip(paths, json.loads(out)):
+            with self.subTest(path):
+                real = ctools.run_in_wsl(["python3", "ramen.py", "run", "--ir", path], ROOT)
+                self.assertEqual(result["ir"], [real[0].decode("latin-1"),
+                                                real[1].decode("latin-1"), real[2]])
+
     def test_random_numeric_programs_agree_with_the_ir_interpreter(self):
         if ctools.find_zig() is None:
             self.skipTest("zig is not installed (winget install -e --id zig.zig)")
