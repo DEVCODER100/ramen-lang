@@ -286,6 +286,35 @@ ramen run --ir file.rmn      run `main` through the IR interpreter
   that made it (also a `case` name after the `match`): make the name before the block; or one
   that makes the same name twice with `let mut`.
 
+## Building a real program (`ramen build`)
+
+`ramen build` turns a program into C, compiles it with `zig cc`, and gives you a program that
+runs without Python. For now it only handles the numeric core: `int`, `float`, `bool`,
+`-> None` functions, `if`/`while`/`for ... in range`, calls (also recursion), `print` of
+numbers and bools, and `int() float() abs() min() max() round(x)`. Strings and lists come in a
+later stage. Design: `CBACKEND.md`.
+
+```text
+ramen build file.rmn                  make file.exe (a Windows program)
+ramen build file.rmn -o out.exe       choose the name
+ramen build file.rmn --emit-c         also keep file.c, the C code ramen made
+ramen build file.rmn --run            build it, then run it
+ramen build file.rmn --target linux   make a Linux program instead (run it in WSL)
+```
+
+- You need zig: `winget install -e --id zig.zig`. ramen looks for it in `RAMEN_ZIG` (a full
+  path to zig.exe), then on the PATH, then in the folder winget installs to.
+- The program prints exactly what `ramen run --ir` prints, also when it stops with an error:
+  the same call trail, message, line, column, `^` and `Fix:`, and exit code 1.
+- If your PC has **Smart App Control** on, Windows will not start a program you just compiled
+  ("an Application Control policy has blocked this file"). Use `--target linux` and run it in
+  WSL (`wsl --install -d Ubuntu` once); `--run` does that for you.
+- A program that uses something else says what and where: `the C backend does not support
+  strings yet (in greet, near line 7)`. Only `main` and the functions it calls are compiled.
+- For speed tests only: `--bench-no-overflow` (int maths wraps around instead of stopping),
+  `--bench-no-positions` (an error shows only its message, line and column). ramen prints a
+  warning when you use them.
+
 ## Errors
 
 `check --json` prints one JSON object:

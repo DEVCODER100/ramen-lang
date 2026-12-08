@@ -1,0 +1,9 @@
+# >= on strings (by character code, like Python). Not in the C backend's numeric core.
+fn later(a: str, b: str) -> bool:
+    return a >= b
+
+fn main() -> None:
+    print(later("pear", "apple"), later("apple", "pear"), later("same", "same"))
+    print(later("Zebra", "apple"), later("", ""), later("ab", "a"))
+
+main()

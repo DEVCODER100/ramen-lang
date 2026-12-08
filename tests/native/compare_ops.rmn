@@ -1,0 +1,22 @@
+# Comparisons and negation that no other program used: >= and <= on floats, unary minus on ints.
+fn clamp(x: float, low: float, high: float) -> float:
+    if x <= low:
+        return low
+    if x >= high:
+        return high
+    return x
+
+fn flip(n: int) -> int:
+    return -n
+
+fn main() -> None:
+    print(clamp(-2.5, 0.0, 10.0), clamp(4.25, 0.0, 10.0), clamp(99.0, 0.0, 10.0))
+    print(1.0 >= 1.0, 1.0 <= 1.0, 0.1 + 0.2 >= 0.3, 0.1 + 0.2 <= 0.3)
+    print(-0.0 >= 0.0, -0.0 <= 0.0)
+    print(flip(7), flip(-7), flip(0), flip(9223372036854775807))
+    let mut total = 0
+    for i in range(5):
+        total = total + flip(i)
+    print(total)
+
+main()
