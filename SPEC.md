@@ -604,6 +604,30 @@ trail) and the exit code are those of `ramen run`; `tests/native/`, `tests/test_
 and the random programs of `tests/test_ir_fuzz.py`
 check that on the tree walker, the VM and the IR interpreter.
 
+### The C backend (Step 4, part 4a: the numeric core)
+
+`ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux]` compiles `main`
+and every function it calls: IR (`cbackend.py`) -> one C file + `runtime/ramen_rt.h` ->
+`zig cc` -> a program. The design is in `CBACKEND.md`.
+
+- **What it compiles:** the numeric core of the IR only (`int`, `float`, `bool`, `None`, the
+  instructions of IR.md for them, `call` and `print`). Anything else is refused before any C
+  is written: "the C backend does not support strings yet (in f, near line N)", exit code 1.
+- **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
+  stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and
+  exit code 1. The file name is shown relative to the folder the program runs in, like
+  `ramen.py` does. Checked by `tests/test_c_differential.py` (every core program of
+  `tests/native/`) and `tests/test_c_fuzz.py` (563 random programs).
+- **Rules kept exactly:** checked int arithmetic (no undefined behaviour in C), floor division
+  and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
+  like CPython, `int()` and `round()` of nan, inf and too big floats, the 1,000,000 range limit,
+  the 100-deep call limit, and float text exactly like Python's `repr`.
+- **Targets:** a Windows `.exe` by default; `--target linux` makes a static Linux program
+  (`x86_64-linux-musl`) that runs in WSL. Windows Smart App Control (when on) refuses to start
+  programs that are not signed, so on such a PC the tests run the Linux build.
+- **Benchmark-only flags** (`--bench-no-overflow`, `--bench-no-positions`, `--bench-no-frozen`)
+  turn checks off for speed measurements and print a warning; they are never on by default.
+
 ## 13. Decisions
 
 Small questions that were open, and what v0.2.0 decided. Each can be revisited in a later

@@ -446,3 +446,18 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
 - **Untyped literals** (`[]`, `None`, `Ok(1)` with no other type in sight) take the type the context expects
   (a `let` type, a parameter, a return type); when printed with no context, unknown parts count as `i64`
   (they print the same).
+
+### Notes from the C backend (4a)
+
+- **The IR did not change in 4a.** The C backend (`cbackend.py`, design in `CBACKEND.md`)
+  translates the numeric core as it is: every slot is a C local, every block a label, every
+  terminator a `goto`, `return` or a call of the runtime's trap function.
+- **A `call` is a call site.** Its `line` and `column` (already in the IR since 3b) are what the
+  call trail and a `too_deep` error show, so the caller records them, not the callee.
+- **`truediv.i` really needs to be its own instruction:** the C runtime does a plain double
+  division only when both ints fit in 53 bits, and an exact 128-bit long division otherwise
+  (`9007199254740993 / 3` is `3002399751580331.0`, while `float(a) / 3.0` gives `...330.5`).
+- **`range.len`** must count in unsigned 64-bit arithmetic: `range(MIN, MAX)` has 2^64 - 1
+  numbers. (The three Python engines crash on that range today: RESEARCH_LOG entry H1.)
+- The trap kinds and texts of section 4 are copied into the C file from `irinterp.MESSAGES`
+  at build time, so there is one source of truth for the words.

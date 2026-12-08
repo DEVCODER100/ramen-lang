@@ -48,6 +48,7 @@ files have general names such as `parser`).
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
 | `ramen ir file.rmn [--json] [--verify]` | Show the IR (flat, typed form) of every function that can be lowered, and why the others cannot |
 | `ramen run --ir file.rmn` | Run `main` through the IR interpreter (the same output and errors as `ramen run`) |
+| `ramen build file.rmn [-o out.exe] [--emit-c] [--run] [--target linux]` | Compile to a real program with C and `zig cc` (int, float and bool only, for now). Needs zig |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |
@@ -217,6 +218,7 @@ python benchmark.py --quick
 | `nativecheck.py` | `ramen check --native`: which functions are in the native subset |
 | `ir.py`, `irverify.py`, `irprint.py` | The IR: data, verifier, text/JSON form and parser (design in `IR.md`) |
 | `lower.py`, `irinterp.py` | Typed tree to IR (`ramen ir`), and the IR interpreter (`ramen run --ir`) |
+| `cbackend.py`, `ctools.py`, `runtime/ramen_rt.h` | `ramen build`: IR to C, running `zig cc` (and WSL), and the C runtime (design in `CBACKEND.md`) |
 | `pymodules.py` | The old `import py` allow list |
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
