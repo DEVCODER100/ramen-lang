@@ -102,5 +102,114 @@ class CompileTests(unittest.TestCase):
                         self.assertEqual(messages, "")
 
 
+def ramen(arguments, cwd=ROOT, env=None):
+    """The real command line: (stdout, stderr, exit code)."""
+    import subprocess
+    import sys
+    done = subprocess.run([sys.executable, os.path.join(ROOT, "ramen.py"), *arguments],
+                          capture_output=True, text=True, encoding="utf-8", cwd=cwd, env=env)
+    return done.stdout, done.stderr, done.returncode
+
+
+OVERFLOW = "fn main() -> None:\n    let mut x = 9223372036854775807\n    x += 1\n    print(x)\n\nmain()\n"
+
+
+class BuildCommandTests(unittest.TestCase):
+    """`ramen build` (CBACKEND.md section 5)."""
+
+    def setUp(self):
+        if ctools.find_zig() is None:
+            self.skipTest("zig is not installed (winget install -e --id zig.zig)")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def write(self, name, text):
+        path = os.path.join(self.folder, name)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
+        return path
+
+    def need_wsl(self):
+        problem = ctools.wsl_problem()
+        if problem:
+            self.skipTest(problem)
+
+    def test_default_name_and_emit_c(self):
+        fib = os.path.join(ROOT, "tests", "native", "fib.rmn")
+        out, err, code = ramen(["build", fib, "--emit-c"], cwd=self.folder)
+        self.assertEqual((out, err, code), ("built fib.exe\n", "", 0))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "fib.exe")))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "fib.c")))
+        out, err, code = ramen(["build", fib, "--target", "linux"], cwd=self.folder)
+        self.assertEqual((out, code), ("built fib\n", 0))
+
+    def test_run_a_linux_build(self):
+        self.need_wsl()
+        out, err, code = ramen(["build", os.path.join("tests", "native", "div_zero.rmn"),
+                                "--target", "linux", "-o", os.path.join(self.folder, "dz"),
+                                "--run"])
+        self.assertEqual(out, "3\n-4\n")
+        self.assertIn("RuntimeError: division by zero\n", err)
+        self.assertEqual(code, 1)
+
+    def test_not_in_the_core(self):
+        out, err, code = ramen(["build", os.path.join("tests", "native", "strings.rmn"),
+                                "-o", os.path.join(self.folder, "s.exe")])
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("BuildError: the C backend does not support strings yet"
+                                       " (in "), err)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "s.exe")))
+
+    def test_check_errors_and_usage(self):
+        bad = self.write("bad.rmn", "fn main() -> None:\n    print(1 + True)\n\nmain()\n")
+        out, err, code = ramen(["build", bad])
+        self.assertEqual(code, 1)
+        self.assertIn("TypeError", err)
+        out, err, code = ramen(["build", bad, "--target", "mac"])
+        self.assertEqual((code, err.split("\n")[0]), (1, "UsageError: unknown target 'mac'"))
+
+    def test_zig_missing(self):
+        env = dict(os.environ, RAMEN_ZIG=os.path.join(self.folder, "no_zig.exe"))
+        out, err, code = ramen(["build", os.path.join("tests", "native", "fib.rmn"),
+                                "-o", os.path.join(self.folder, "f.exe")], env=env)
+        self.assertEqual(code, 1)
+        self.assertIn("BuildError: zig is not installed", err)
+        self.assertIn("winget install -e --id zig.zig", err)
+
+    def test_c_compiler_failure_keeps_the_c_file(self):
+        from unittest import mock
+
+        import ramen as command
+        output = os.path.join(self.folder, "broken.exe")
+        with mock.patch.object(cbackend, "c_from_file", return_value="this is not C\n"):
+            problem = command.build_file(os.path.join(ROOT, "tests", "native", "fib.rmn"),
+                                         output, "windows", set())
+        self.assertEqual(problem["type"], "InternalError")
+        self.assertIn("bug in the C backend, not in your program", problem["message"])
+        self.assertIn("error:", problem["message"])  # the C compiler's own words
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "broken.c")))
+        self.assertFalse(os.path.exists(output))
+
+    def test_benchmark_flags(self):
+        self.need_wsl()
+        path = self.write("over.rmn", OVERFLOW)
+        exe = os.path.join(self.folder, "over")
+        out, err, code = ramen(["build", path, "--target", "linux", "-o", exe, "--run"])
+        self.assertIn("RuntimeError: integer overflow", err)
+        self.assertEqual(code, 1)
+        out, err, code = ramen(["build", path, "--target", "linux", "-o", exe, "--run",
+                                "--bench-no-overflow"])
+        self.assertEqual((out, code), ("-9223372036854775808\n", 0))  # wrapped around
+        self.assertIn("benchmark build: overflow checks are off", err)
+        out, err, code = ramen(["build", path, "--target", "linux", "-o", exe, "--run",
+                                "--bench-no-positions"])
+        self.assertEqual(code, 1)
+        self.assertIn("RuntimeError: integer overflow", err)
+        self.assertIn("  --> line 3, column 7\n", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("Fix:", err)
+
+
 if __name__ == "__main__":
     unittest.main()

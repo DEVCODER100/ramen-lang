@@ -7,6 +7,8 @@
     ramen check file.rmn --native  list which functions a future compiler could handle
     ramen ir file.rmn [--json] [--verify]  show the IR of the functions that can be lowered
     ramen run --ir file.rmn     run `main` through the IR interpreter (a check of the IR)
+    ramen build file.rmn [-o out.exe] [--emit-c] [--run] [--target linux]
+                                compile to a real program with zig (int, float, bool only)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
@@ -33,6 +35,12 @@ from stdlib import ExitProgram
 from typedtree import TypedTree
 
 VERSION = "0.4.0"  # keep the same as in pyproject.toml
+
+# `ramen build` flags for speed measurements only (CBACKEND.md section 5g): flag -> C macro
+BENCH = {"--bench-no-overflow": ("RAMEN_NO_OVERFLOW_CHECKS", "overflow checks are off"),
+         "--bench-no-positions": ("RAMEN_NO_POSITIONS", "errors show no call trail"),
+         "--bench-no-frozen": ("RAMEN_NO_FROZEN_CHECKS", "frozen-list checks are off")}
+BENCH_FLAGS = tuple(BENCH)
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
          "ramen repl|test|fmt|install|types|ir")
@@ -370,6 +378,112 @@ def run_native(tree, code, command):
     return None
 
 
+def build_problem(kind, message, fix):
+    problem = describe(kind, message)
+    problem["fix"] = fix
+    return problem
+
+
+def parse_build(arguments):
+    """`file.rmn [-o out] [--target windows|linux]` -> (path, output, target), or a problem."""
+    path, output, target = None, None, "windows"
+    rest = list(arguments)
+    while rest:
+        word = rest.pop(0)
+        if word in ("-o", "--target"):
+            if not rest:
+                return build_problem("UsageError", f"{word} needs a value",
+                                     f"Type: ramen build file.rmn {word} ...")
+            value = rest.pop(0)
+            if word == "-o":
+                output = value
+            elif value in ("windows", "linux"):
+                target = value
+            else:
+                return build_problem("UsageError", f"unknown target {value!r}",
+                                     "Use --target windows or --target linux.")
+        elif path is None:
+            path = word
+        else:
+            return build_problem("UsageError", f"too many files: {word!r}",
+                                 "Build one file at a time.")
+    if path is None:
+        return build_problem("UsageError", "which file?", "Type: ramen build file.rmn")
+    if output is None:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        output = stem + (".exe" if target == "windows" else "")
+    return path, output, target
+
+
+def build_file(path, output, target, flags):
+    """`ramen build`: the .rmn file -> C -> zig cc -> a program at `output`. Returns None or a
+    problem. With --emit-c (or when zig refuses our C) the C file is kept next to it."""
+    import shutil
+    import tempfile
+
+    import cbackend
+    import ctools
+    try:
+        c_text = cbackend.c_from_file(path, target)
+    except cbackend.NotBuildable as refusal:
+        return fill_file(refusal.problem, path)
+    except cbackend.Unsupported as refusal:
+        return build_problem("BuildError", str(refusal),
+                             "Use only int, float and bool in `main` and the functions it "
+                             "calls (strings and lists come in a later stage).")
+    c_kept = os.path.splitext(output)[0] + ".c" if output.endswith(".exe") else output + ".c"
+    defines = []
+    for flag, (macro, words) in BENCH.items():
+        if flag in flags:
+            defines.append(f"-D{macro}")
+            print(f"ramen build: benchmark build: {words}, results may differ from "
+                  f"ramen run", file=sys.stderr)
+    with tempfile.TemporaryDirectory() as folder:
+        c_path = os.path.join(folder, "program.c")
+        with open(c_path, "w", encoding="utf-8", newline="\n") as file:
+            file.write(c_text)
+        ctools.copy_runtime(folder)
+        exe = os.path.join(folder, "program" + (".exe" if target == "windows" else ""))
+        try:
+            ok, messages = ctools.compile_c(c_path, exe, defines, target)
+        except ctools.ZigMissing as missing:
+            return build_problem("BuildError", "zig is not installed", str(missing))
+        if not ok:
+            shutil.copyfile(c_path, c_kept)
+            return build_problem(
+                "InternalError", "the C compiler refused the C code that ramen made. This is "
+                f"a bug in the C backend, not in your program. The C file is kept: {c_kept}\n"
+                + messages, "Please report it, with the .rmn file and the C file.")
+        if "--emit-c" in flags:
+            shutil.copyfile(c_path, c_kept)
+        shutil.move(exe, output)
+    return None
+
+
+def run_built(output, target):
+    """`ramen build --run`: start the program; its exit code becomes ramen's."""
+    import subprocess
+
+    import ctools
+    sys.stdout.flush()
+    if target == "linux":
+        problem = ctools.wsl_problem()
+        if problem:
+            print(f"ramen build --run: cannot start a Linux program: {problem}", file=sys.stderr)
+            return 1
+        return subprocess.run(ctools.wsl_command([ctools.wsl_path(output)], os.getcwd()))\
+            .returncode
+    try:
+        return subprocess.run([os.path.abspath(output)]).returncode
+    except OSError as error:
+        if getattr(error, "winerror", None) == 4551:
+            print("ramen build --run: Windows refused to start the program (Smart App "
+                  "Control blocks programs that are not signed). Use --target linux to run "
+                  "it in WSL instead.", file=sys.stderr)
+            return 1
+        raise
+
+
 def print_problem(path, problem):
     """Show an error: the call trail, then where it happened, then a fix."""
     if problem.get("trace"):
@@ -394,8 +508,10 @@ def print_problem(path, problem):
     print(f"Fix: {problem['fix']}", file=sys.stderr)
 
 
-FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode", "--ir", "--verify")
-COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install", "ir")
+FLAGS = ("--json", "--vm", "--tree", "--native", "--dump-bytecode", "--ir", "--verify",
+         "--emit-c", "--run") + BENCH_FLAGS
+COMMANDS = ("run", "check", "types", "bytecode", "llvm", "repl", "test", "fmt", "install", "ir",
+            "build")
 
 
 def split_flags(arguments):
@@ -467,6 +583,18 @@ def main(argv=None):
     if arguments[0] in COMMANDS:
         command = arguments.pop(0)
     program_args = arguments[1:]
+
+    if command == "build":
+        parsed = parse_build(arguments)
+        problem = parsed if isinstance(parsed, dict) else build_file(*parsed, flags)
+        if problem:
+            print_problem(parsed[0] if not isinstance(parsed, dict) else "", problem)
+            sys.exit(1)
+        path, output, target = parsed
+        if "--run" in flags:
+            sys.exit(run_built(output, target))
+        print(f"built {output}")
+        sys.exit(0)
 
     if command == "ir" and len(arguments) == 1:
         import irprint
