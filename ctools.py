@@ -22,7 +22,9 @@ INSTALL_HINT = ("Install zig: type `winget install -e --id zig.zig` in a termina
 FLAGS = ["-std=c11", "-O2", "-mcpu=baseline", "-ffp-contract=off", "-fno-fast-math",
          "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
          "-Werror=implicit-function-declaration",
-         "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable"]
+         "-Wno-unused-label", "-Wno-unused-variable", "-Wno-unused-but-set-variable",
+         # `b != b` in a RAMEN program is legal (and a nan test for floats): C must not warn
+         "-Wno-tautological-compare"]
 
 # For the tests: any undefined behaviour stops the program at once (no runtime library needed).
 SANITIZE = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
