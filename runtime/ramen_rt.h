@@ -400,6 +400,8 @@ static inline double rt_truediv_i(int64_t a, int64_t b, int site) {
     uint64_t ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b;
     if (ua <= limit && ub <= limit)
         return (double)a / (double)b;
+    if (ua == 0)  /* the long division below needs a > 0; 0 / b keeps the sign of b */
+        return b < 0 ? -0.0 : 0.0;
     int shift_in = 127 - rt_bit_length(ua);
     unsigned __int128 numerator = (unsigned __int128)ua << shift_in;
     unsigned __int128 q = numerator / ub;

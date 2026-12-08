@@ -34,6 +34,10 @@ static double from_bits(const char *text) {
 }
 
 static void print_bits(double x) {
+    if (isnan(x)) {  /* every nan prints as "nan"; its bits are not part of RAMEN */
+        puts("nan");
+        return;
+    }
     uint64_t bits;
     memcpy(&bits, &x, sizeof bits);
     printf("%016" PRIx64 "\n", bits);
