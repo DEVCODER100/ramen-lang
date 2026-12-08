@@ -1,0 +1,15 @@
+# The smallest int, -9223372036854775808, at the edges of // and %. The last line overflows.
+fn main() -> None:
+    let low = -9223372036854775807 - 1
+    print(low)
+    print(low // 1, low % 1, low % -1)
+    print(low // 2, low % 2, low // -2, low % -2)
+    print(low // 3, low % 3, low // -3, low % -3)
+    print(low // 9223372036854775807, low % 9223372036854775807)
+    print(9223372036854775807 // low, 9223372036854775807 % low)
+    print(low + 9223372036854775807, low // low, low % low)
+    print(low / 2, low / -1, float(low))
+    print(-(low + 1))
+    print(-low)
+
+main()

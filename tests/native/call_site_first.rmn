@@ -1,0 +1,14 @@
+# One function called from two lines; the FIRST call fails, one level into the recursion.
+# The call trail must name line 11 (not line 12), then line 8.
+fn step(n: int) -> int:
+    if n < 0:
+        return 0
+    if n == 0:
+        return 10 // n
+    return step(n - 1) + 1
+
+fn main() -> None:
+    print(step(1))
+    print(step(-1))
+
+main()
