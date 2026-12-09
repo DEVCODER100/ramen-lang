@@ -254,6 +254,8 @@ class FunctionWriter:
         for name, kind in function.locals:
             if kind != UNIT:
                 out.append(f"    {C_TYPES[kind]} {self.names[name]} = 0;")
+        for name, _ in function.params:  # a parameter nobody reads must not make the C compiler warn
+            out.append(f"    (void){self.names[name]};")
         for block in function.blocks:
             out.append(f"{c_name('L_', block.label)}:;")
             for instr in block.instrs:

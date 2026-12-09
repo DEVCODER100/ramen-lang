@@ -1,0 +1,12 @@
+# Parameters that nobody reads: the C compiler must not warn about them (RESEARCH_LOG H11).
+fn first(a: int, b: int, d: int) -> int:
+    return a
+
+fn nothing(a: int, b: int) -> None:
+    print(7)
+
+fn main() -> None:
+    print(first(1, 2, 3))
+    nothing(4, 5)
+
+main()

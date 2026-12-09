@@ -1,0 +1,57 @@
+"""A long random test of the C backend: many more programs than the normal test run.
+
+    python fuzz_long.py --seeds 20000            seeds 0 to 19999
+    python fuzz_long.py --seeds 5000 --start 100000
+
+Each seed makes one random program (tests/fuzzgen_big.py: several functions that call each
+other, recursion with a depth guard, while loops with break and continue, nested ifs, `-> None`
+functions). It runs on `ramen run --ir` and as a compiled program (in WSL on Windows, directly
+on Linux) and the stdout, stderr and exit code must be equal byte for byte. Seeds are run in
+chunks of 2,000. A disagreement prints the seed and both outputs and saves the program as
+fuzz_fail_SEED.rmn, and the exit code is 1. Needs zig (and WSL on Windows). The same seeds make
+the same programs, so a failure can be repeated with `--start SEED --seeds 1`.
+"""
+
+import argparse
+import sys
+import time
+
+from tests import bigfuzz, fuzzgen_big
+
+CHUNK = 2000
+
+
+def main():
+    parser = argparse.ArgumentParser(description="long random test of the C backend")
+    parser.add_argument("--seeds", type=int, required=True, help="how many programs")
+    parser.add_argument("--start", type=int, default=0, help="the first seed (default 0)")
+    arguments = parser.parse_args()
+    problem = bigfuzz.problem_here()
+    if problem:
+        print(f"cannot run: {problem}", file=sys.stderr)
+        return 2
+    began = time.time()
+    total = {"count": 0, "refused": 0, "wrong": 0, "kinds": {}}
+    for first in range(arguments.start, arguments.start + arguments.seeds, CHUNK):
+        last = min(first + CHUNK, arguments.start + arguments.seeds)
+        summary = bigfuzz.run_seeds(range(first, last))
+        total["count"] += summary["count"]
+        total["refused"] += len(summary["refused"])
+        total["wrong"] += len(summary["wrong"])
+        for kind, number in summary["kinds"].items():
+            total["kinds"][kind] = total["kinds"].get(kind, 0) + number
+        for seed, ir, exe in summary["wrong"]:
+            print(f"DISAGREEMENT at seed {seed}\n--- ramen run --ir: {ir}\n--- compiled: {exe}")
+            with open(f"fuzz_fail_{seed}.rmn", "w", encoding="utf-8") as file:
+                file.write(fuzzgen_big.program(seed))
+        print(f"seeds {first} to {last - 1}: {summary['count']} run, "
+              f"{len(summary['refused'])} refused, {len(summary['wrong'])} disagreements "
+              f"({time.time() - began:.0f} s)", flush=True)
+    print(f"\nTOTAL: {total['count']} programs run, {total['refused']} refused, "
+          f"{total['wrong']} disagreements; what happened: "
+          f"{dict(sorted(total['kinds'].items(), key=lambda item: -item[1]))}")
+    return 1 if total["wrong"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

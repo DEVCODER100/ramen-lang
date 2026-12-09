@@ -59,7 +59,7 @@ class CDifferentialTests(unittest.TestCase):
         for wanted in ("fib.rmn", "deep_recursion.rmn", "int_min.rmn", "float_specials.rmn",
                        "compare_ops.rmn", "call_site_first.rmn", "call_site_second.rmn"):
             self.assertIn(wanted, names)
-        self.assertGreaterEqual(len(names), 24)
+        self.assertGreaterEqual(len(names), 25)
 
     def test_same_bytes_as_the_ir_interpreter_in_wsl(self):
         self.need_wsl()

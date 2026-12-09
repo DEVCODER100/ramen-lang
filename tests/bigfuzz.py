@@ -1,0 +1,101 @@
+"""Runs the programs of tests/fuzzgen_big.py through `ramen run --ir` and the compiled program,
+and compares stdout, stderr and the exit code byte for byte (Part 4b item 5).
+
+Used by tests/test_c_fuzz_big.py (fixed seeds, part of the normal test run) and by
+fuzz_long.py (as many seeds as you ask for). The programs are compiled 100 to a C file, each
+with its own prefix, and one run of tests/wsl_driver.py (in WSL on Windows, directly on Linux)
+runs every one of them, exactly like tests/test_c_fuzz.py.
+"""
+
+import json
+import os
+import tempfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+
+import cbackend
+import ctools
+from tests import fuzzgen_big
+from tests.helpers import ROOT
+from tests.test_c_fuzz import BATCH, batch_source
+
+
+def problem_here():
+    """None when this machine can do the run, else why not."""
+    if ctools.find_zig() is None:
+        return "zig is not installed (winget install -e --id zig.zig)"
+    return ctools.wsl_problem()
+
+
+def label(result):
+    """What happened to the program: `ok` or the error text up to the first `(`."""
+    parts = result[1].split("RuntimeError: ")
+    return parts[1].split("\n")[0].split(" (")[0] if len(parts) > 1 else (
+        "ok" if not result[1] else "other: " + result[1][-60:])
+
+
+WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+
+
+def translate_one(job):
+    """(seed, path, C text or None): one program, made and translated in a worker process."""
+    seed, k, folder = job
+    path = os.path.join(folder, f"s{seed}.rmn")
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(fuzzgen_big.program(seed))
+    try:
+        return seed, path, cbackend.c_from_file(path, "linux", prefix=f"p{k}_")
+    except (cbackend.NotBuildable, cbackend.Unsupported):
+        return seed, path, None
+
+
+def compile_batch(job):
+    c_path, first_seed = job
+    ok, messages = ctools.compile_c(c_path, c_path[:-2], target="linux")
+    if not ok or messages:
+        raise AssertionError(f"the C of the batch that starts at seed {first_seed} did not "
+                             f"compile cleanly:\n{messages}")
+
+
+def drive(chunk):
+    """Run a list of jobs with tests/wsl_driver.py; the results, in the same order."""
+    out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+                                       json.dumps(chunk).encode(), timeout=3000)
+    if (err, code) != (b"", 0):
+        raise AssertionError(err.decode("utf-8", "replace")[-2000:])
+    return json.loads(out)
+
+
+def run_seeds(seeds):
+    """Run every seed. Returns {"count", "refused": [seeds], "wrong": [(seed, ir, exe)],
+    "kinds": {what happened: how many}, "lines": printed lines}. A program the checker or the C
+    backend refuses is counted in `refused`. The work is spread over several processes."""
+    seeds = list(seeds)
+    with tempfile.TemporaryDirectory() as folder:
+        ctools.copy_runtime(folder)
+        with ProcessPoolExecutor(WORKERS) as pool:
+            made = list(pool.map(translate_one, [(seed, k, folder) for k, seed in enumerate(seeds)],
+                                 chunksize=20))
+        kept = [(k, seed, path, text) for k, (seed, path, text) in enumerate(made) if text]
+        refused = [seed for seed, _, text in made if text is None]
+        batches = [kept[i:i + BATCH] for i in range(0, len(kept), BATCH)]
+        c_files = []
+        for number, batch in enumerate(batches):
+            c_path = os.path.join(folder, f"batch{number}.c")
+            with open(c_path, "w", encoding="utf-8", newline="\n") as file:
+                file.write(batch_source([(k, text) for k, _, _, text in batch]))
+            c_files.append((c_path, batch[0][1]))
+        with ThreadPoolExecutor(WORKERS) as pool:
+            list(pool.map(compile_batch, c_files))
+        jobs = [[{"ir": ctools.wsl_path(path), "exe": [ctools.wsl_path(c_path[:-2]), str(k)]}
+                 for k, _, path, _ in batch] for batch, (c_path, _) in zip(batches, c_files)]
+        with ThreadPoolExecutor(WORKERS) as pool:
+            answers = list(pool.map(drive, jobs))
+    summary = {"count": len(kept), "refused": refused, "wrong": [], "kinds": {}, "lines": 0}
+    for batch, results in zip(batches, answers):
+        for (k, seed, _, _), result in zip(batch, results):
+            if result["exe"] != result["ir"]:
+                summary["wrong"].append((seed, result["ir"], result["exe"]))
+            kind = label(result["ir"])
+            summary["kinds"][kind] = summary["kinds"].get(kind, 0) + 1
+            summary["lines"] += result["ir"][0].count("\n")
+    return summary
