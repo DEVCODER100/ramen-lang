@@ -1,0 +1,35 @@
+# Runs the whole test suite on Linux and on Windows, on every push to master and on every pull
+# request. Both jobs compile real programs with zig and RUN them: Linux runs the Linux builds
+# directly, Windows also runs the Windows .exe files (the runners have no Smart App Control).
+# The zig version is the one used on the author's PC (`zig version`); change it in one place.
+name: tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      # Windows checkouts must not turn \n into \r\n: tests compare bytes
+      - name: Keep line endings as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      # setuptools and wheel: the packaging test builds a wheel without network access
+      - run: python -m pip install setuptools wheel
+      - run: zig version
+      - run: python -m unittest discover -s tests -t .
+      - run: python compare.py

@@ -473,6 +473,10 @@ def run_built(output, target):
             return 1
         return subprocess.run(ctools.wsl_command([ctools.wsl_path(output)], os.getcwd()))\
             .returncode
+    if os.name != "nt":
+        print("ramen build --run: a Windows program cannot start here. Use --target linux.",
+              file=sys.stderr)
+        return 1
     try:
         return subprocess.run([os.path.abspath(output)]).returncode
     except OSError as error:

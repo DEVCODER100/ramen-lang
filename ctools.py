@@ -9,6 +9,7 @@ import glob
 import os
 import shutil
 import subprocess
+import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.join(ROOT, "runtime", "ramen_rt.h")
@@ -74,10 +75,17 @@ def copy_runtime(folder):
 
 
 # ----- WSL: where the Linux programs run (CBACKEND.md section 5h) -----
+# On Windows the Linux programs run in WSL. On Linux (for example a CI runner) there is no WSL:
+# the same functions run the program directly, so the same tests work on both.
+
+ON_WINDOWS = os.name == "nt"
+
 
 def wsl_path(path):
     """The WSL form of a Windows path: D:\\a b\\c.rmn -> /mnt/d/a b/c.rmn."""
     path = os.path.abspath(path)
+    if not ON_WINDOWS:  # Linux: the path is already right
+        return path
     drive, rest = os.path.splitdrive(path)
     if len(drive) != 2 or drive[1] != ":":
         return path.replace("\\", "/")
@@ -86,14 +94,24 @@ def wsl_path(path):
 
 def wsl_command(arguments, cwd):
     """The argument list that runs a Linux program in WSL, in the folder `cwd` (a Windows
-    path), with no shell in between."""
+    path), with no shell in between. On Linux: the arguments themselves (the folder is the
+    current folder of the caller, or `cwd` of subprocess.run)."""
+    if not ON_WINDOWS:
+        return list(arguments)
     return ["wsl.exe", "--cd", os.path.abspath(cwd), "--exec", *arguments]
 
 
 def run_in_wsl(arguments, cwd, input_bytes=None, timeout=None):
-    """Run a Linux program in WSL; returns (stdout bytes, stderr bytes, exit code)."""
-    done = subprocess.run(wsl_command(arguments, cwd), input=input_bytes, capture_output=True,
-                          timeout=timeout)
+    """Run a Linux program in WSL (on Linux: directly, with `python3` meaning the Python that
+    runs this); returns (stdout bytes, stderr bytes, exit code)."""
+    if ON_WINDOWS:
+        command, folder = wsl_command(arguments, cwd), None
+    else:
+        command = [sys.executable if a == "python3" and k == 0 else a
+                   for k, a in enumerate(arguments)]
+        folder = cwd
+    done = subprocess.run(command, input=input_bytes, capture_output=True, timeout=timeout,
+                          cwd=folder)
     return done.stdout, done.stderr, done.returncode
 
 
@@ -101,7 +119,10 @@ _WSL_PROBLEM = []
 
 
 def wsl_problem():
-    """None when WSL can run Linux programs and python3 (3.10 or newer); else why not."""
+    """None when WSL can run Linux programs and python3 (3.10 or newer); else why not. On
+    Linux: None (programs run directly)."""
+    if not ON_WINDOWS:
+        return None
     if not _WSL_PROBLEM:
         _WSL_PROBLEM.append(_find_wsl_problem())
     return _WSL_PROBLEM[0]
@@ -124,7 +145,10 @@ def _find_wsl_problem():
 
 def windows_can_run(exe_path):
     """False when Windows refuses to start a program we built (Smart App Control: WinError
-    4551). The program is started with no input; it must end at once."""
+    4551), or when this is not Windows. The program is started with no input; it must end at
+    once."""
+    if not ON_WINDOWS:
+        return False
     try:
         subprocess.run([exe_path], capture_output=True, timeout=60, input=b"")
     except OSError as error:
