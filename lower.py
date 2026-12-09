@@ -234,6 +234,8 @@ class FunctionLowerer:
         if self.terminated:  # an expression went on after a trap: its code is never reached
             self.start(f"dead{len(self.blocks)}")
         line, column = where(position)
+        if line is None:  # no position of its own: the line of the statement being lowered
+            line = int(self.here) if self.here else None
         self.cur.instrs.append(Instr(op, dst, tuple(args), callee=callee, name=name, line=line,
                                      column=column))
 
