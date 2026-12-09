@@ -303,14 +303,15 @@ ramen build file.rmn --target linux   make a Linux program instead (run it in WS
 ```
 
 - You need zig: `winget install -e --id zig.zig`. ramen looks for it in `RAMEN_ZIG` (a full
-  path to zig.exe), then on the PATH, then in the folder winget installs to.
+  path to zig.exe), then on the PATH, then in the folder winget installs to. An installed `ramen`
+  (`pip install .`) can build too.
 - The program prints exactly what `ramen run --ir` prints, also when it stops with an error:
   the same call trail, message, line, column, `^` and `Fix:`, and exit code 1.
 - If your PC has **Smart App Control** on, Windows will not start a program you just compiled
   ("an Application Control policy has blocked this file"). Use `--target linux` and run it in
   WSL (`wsl --install -d Ubuntu` once); `--run` does that for you.
 - A program that uses something else says what and where: `the C backend does not support
-  strings yet (in greet, near line 7)`. Only `main` and the functions it calls are compiled.
+  strings yet (in greet, near line 7)` (the line is the exact line of the statement). Only `main` and the functions it calls are compiled.
 - For speed tests only: `--bench-no-overflow` (int maths wraps around instead of stopping),
   `--bench-no-positions` (an error shows only its message, line and column). ramen prints a
   warning when you use them.
