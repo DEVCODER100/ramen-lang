@@ -48,6 +48,16 @@ TRAPS = {
                                        3, 14),
     "range over the limit going down": ("for i in range(1000000, -1, -1):\n        print(i)",
                                         "range is too big (limit 1000000)", 2, 14),
+    # more than 2^63 - 1 numbers: Python's len(range(...)) cannot count them (RESEARCH_LOG H1)
+    "range of 2^64 - 1 numbers": ("let lo = -9223372036854775807 - 1\n"
+                                  "    for i in range(lo, 9223372036854775807):\n"
+                                  "        print(i)", "range is too big (limit 1000000)", 3, 14),
+    "range of exactly 2^63 numbers": ("let lo = -9223372036854775807 - 1\n"
+                                      "    for i in range(lo, 0):\n        print(i)",
+                                      "range is too big (limit 1000000)", 3, 14),
+    "huge range going down": ("let lo = -9223372036854775807 - 1\n"
+                              "    for i in range(9223372036854775807, lo, -1):\n"
+                              "        print(i)", "range is too big (limit 1000000)", 3, 14),
 }
 
 TOO_DEEP = """\
@@ -84,6 +94,24 @@ class TrapTests(ProgramHelpers):
         for name, (body, words, line, column) in TRAPS.items():
             with self.subTest(name):
                 self.check(program(body), words, line, column)
+
+    def test_range_length_counts_like_python(self):
+        """interpreter.range_length (used by all three engines) equals len(range(...)) wherever
+        Python can count, and goes past 2^63 - 1 where Python cannot (RESEARCH_LOG H1)."""
+        from interpreter import range_length
+        values = [-2**63, -2**63 + 1, -2**62, -7, -3, -2, -1, 0, 1, 2, 3, 7, 2**62, 2**63 - 1]
+        for start in values:
+            for stop in values:
+                for step in [v for v in values if v != 0]:
+                    try:
+                        expected = len(range(start, stop, step))
+                    except OverflowError:
+                        self.assertGreater(range_length(start, stop, step), 2**63 - 1)
+                        continue
+                    self.assertEqual(range_length(start, stop, step), expected,
+                                     (start, stop, step))
+            self.assertEqual(range_length(start), max(0, start))
+        self.assertEqual(range_length(-2**63, 2**63 - 1), 2**64 - 1)
 
     def test_a_range_of_exactly_the_limit_runs(self):
         """1,000,000 numbers is allowed (a `break` keeps the test fast): no error anywhere."""

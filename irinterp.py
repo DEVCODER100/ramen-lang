@@ -18,7 +18,7 @@ written from IR.md and get their tests, and their lowering, in part 3c.
 
 import sys
 
-from interpreter import MAX_DEPTH, MAX_LENGTH, MAX_RANGE, RamenError
+from interpreter import MAX_DEPTH, MAX_LENGTH, MAX_RANGE, RamenError, range_length
 from ir import UNIT_VALUE, Branch, Const, Jump, Local, Ret, Trap
 from values import INT_MAX, INT_MIN
 
@@ -283,7 +283,7 @@ class Machine:
         start, stop, step = a
         if step == 0:
             raise self.trapped("range_step", instr)
-        length = len(range(start, stop, step))
+        length = range_length(start, stop, step)
         if length > MAX_RANGE:
             raise self.trapped("range_big", instr)
         return length

@@ -109,6 +109,15 @@ def show_object(obj):
 v.SHOW_OBJECT = show_object
 
 
+def range_length(*args):
+    """How many numbers range(*args) has (step not 0). Counted with plain int maths, because
+    Python's len(range(...)) fails above 2^63 - 1 numbers (RESEARCH_LOG H1)."""
+    start, stop, step = (0, args[0], 1) if len(args) == 1 else (*args, 1)[:3]
+    if step > 0:
+        return max(0, (stop - start + step - 1) // step)
+    return max(0, (start - stop - step - 1) // -step)
+
+
 def is_number(value):
     return type(value) in (int, float)
 
@@ -410,7 +419,7 @@ def run_builtin(name, args, line):
             if count == 3 and args[2] == 0:
                 raise RamenError(f"Line {line}: range step cannot be 0")
             numbers = range(*args)
-            if len(numbers) > MAX_RANGE:
+            if range_length(*args) > MAX_RANGE:
                 raise RamenError(f"Line {line}: range is too big (limit {MAX_RANGE})")
             return list(numbers)
         raise RamenError(f"Line {line}: range needs one to three ints")
