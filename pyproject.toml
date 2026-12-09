@@ -17,14 +17,23 @@ native = ["llvmlite"]
 ramen = "ramen:main"
 
 [tool.setuptools]
+# every module `ramen` needs to run, check and build (a test installs the package and tries them)
 py-modules = [
+    "cbackend",
     "checker",
     "compiler",
+    "ctools",
     "formatter",
     "interpreter",
+    "ir",
+    "irinterp",
+    "irprint",
+    "irverify",
     "lexer",
+    "lower",
     "methods",
     "native",
+    "nativecheck",
     "packages",
     "parser",
     "pyffi",
@@ -32,7 +41,15 @@ py-modules = [
     "ramen",
     "repl",
     "runner",
+    "runtime_types",
     "stdlib",
+    "stdtypes",
+    "typedtree",
     "values",
     "vm",
 ]
+# `runtime` is a package only so that runtime/ramen_rt.h is installed next to ctools.py
+packages = ["runtime"]
+
+[tool.setuptools.package-data]
+runtime = ["ramen_rt.h"]
