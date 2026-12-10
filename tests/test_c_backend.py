@@ -7,6 +7,7 @@ message. The differential tests (same output as `ramen run --ir`) are further be
 
 import glob
 import os
+import re
 import tempfile
 import unittest
 
@@ -37,11 +38,25 @@ class TranslationTests(unittest.TestCase):
                 text, refusal = translate(path)
                 if text is None:
                     self.assertRegex(refusal, r"^the C backend does not support .+ yet "
-                                              r"\(in \w+, near line \d+\)$")
+                                              r"\(in \w+, line \d+\)$")
                 else:
                     translated += 1
                     self.assertIn("int main(void)", text)
         self.assertGreaterEqual(translated, 18)  # the numeric core programs of 4a
+
+    def test_refusal_lines_are_exact(self):
+        """Part 4b item 2: every instruction has a line, so the line is the real one (these four
+        said one line too early in 4a). Checked against the source text itself."""
+        for name, word in (("give_frozen_trap", "list.new"), ("list_loops", "list.new"),
+                           ("pop_index_trap", "list.new"), ("too_big_trap", "strings")):
+            path = os.path.join(ROOT, "tests", "native", name + ".rmn")
+            with self.subTest(name):
+                refusal = translate(path)[1]
+                line = int(re.search(r"line (\d+)", refusal).group(1))
+                with open(path, encoding="utf-8") as file:
+                    text = file.read().splitlines()[line - 1]
+                self.assertIn("[" if word == "list.new" else '"', text)
+                self.assertIn(word, refusal)
 
     def test_refusal_names_the_type_and_the_line(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -53,7 +68,7 @@ class TranslationTests(unittest.TestCase):
             text, refusal = translate(path)
         self.assertIsNone(text)
         self.assertEqual(refusal, "the C backend does not support strings yet "
-                                  "(in greet, near line 5)")
+                                  "(in greet, line 6)")  # the print line (4a said 5)
 
     def test_functions_main_does_not_call_are_left_out(self):
         with tempfile.TemporaryDirectory() as folder:

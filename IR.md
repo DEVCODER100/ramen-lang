@@ -227,7 +227,9 @@ This is the biggest hidden rule in the subset. I propose to put it in the IR fro
 ## 6. The instruction list
 
 `dst = ...` means the instruction has a result stored in the slot `dst`. `@ line N col M` means it carries
-a source position because it can trap; `name="x"` is the variable a list change went through. Operands: slot or constant.
+a source position because it can trap. Since Part 4b **every** instruction carries at least a
+`@ line N` (an instruction with no position of its own gets the line of its statement, with no
+column), so a refusal or an error can always name the real line; `name="x"` is the variable a list change went through. Operands: slot or constant.
 
 **Data**
 

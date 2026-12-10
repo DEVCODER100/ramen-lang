@@ -59,7 +59,7 @@ class CDifferentialTests(unittest.TestCase):
         for wanted in ("fib.rmn", "deep_recursion.rmn", "int_min.rmn", "float_specials.rmn",
                        "compare_ops.rmn", "call_site_first.rmn", "call_site_second.rmn"):
             self.assertIn(wanted, names)
-        self.assertGreaterEqual(len(names), 23)
+        self.assertGreaterEqual(len(names), 25)
 
     def test_same_bytes_as_the_ir_interpreter_in_wsl(self):
         self.need_wsl()
@@ -97,8 +97,9 @@ class CDifferentialTests(unittest.TestCase):
     def test_windows_builds_where_windows_lets_them_run(self):
         first = self.built[self.programs[0], "windows"]
         if not ctools.windows_can_run(first):
-            self.skipTest("Windows blocks our .exe files here (Smart App Control); the "
-                          "Windows builds were compiled with no warnings but not run")
+            self.skipTest("this PC cannot run our .exe files (Smart App Control blocks them, or it is "
+                          "not Windows); the Windows builds were compiled with no warnings "
+                          "but not run")
         for path in self.programs:
             with self.subTest(os.path.basename(path)):
                 ir = subprocess.run([sys.executable, "ramen.py", "run", "--ir",

@@ -1,0 +1,13 @@
+# Ranges from the smallest to the largest int. A big step keeps the count small and runs; the
+# last loop has 2^64 - 1 numbers and must stop with RAMEN's error (RESEARCH_LOG H1).
+fn main() -> None:
+    let low = -9223372036854775807 - 1
+    let high = 9223372036854775807
+    for i in range(low, high, 4611686018427387904):
+        print(i)
+    for i in range(high, low, -4611686018427387904):
+        print(i)
+    for i in range(low, high):
+        print(i)
+
+main()

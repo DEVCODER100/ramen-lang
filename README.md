@@ -1,4 +1,6 @@
-# RAMEN v0.4.0
+# RAMEN v0.5.0
+
+[![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
 A small programming language (`.rmn` files) with Python-like syntax and a few
 Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
@@ -27,7 +29,25 @@ folder to your user `Path`. Without it, type `.\ramen run hello.rmn`.
 ### Install as a Python package (optional)
 
 `pip install .` creates a `ramen` command (use a virtual environment: RAMEN's
-files have general names such as `parser`).
+files have general names such as `parser`). The installed command can run, check and
+build: `tests/test_packaging.py` installs the package into a temporary virtual
+environment and tries all three.
+
+### Build a real program (`ramen build`)
+
+```powershell
+ramen build tests/native/fib.rmn --run
+```
+
+This turns the program into C and compiles it with `zig cc` (install zig once: `winget install
+-e --id zig.zig`). For now only `int`, `float` and `bool` programs can be built (strings and
+lists come later). `ramen build file.rmn -o out.exe` chooses the name, `--emit-c` keeps the C
+file, `--target linux` makes a Linux program.
+
+**Windows with Smart App Control:** Windows may refuse to start a program you just compiled
+("an Application Control policy has blocked this file"). Build with `--target linux` and run
+it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you. On Linux, `ramen build`
+works the same way, and `--target linux` programs run directly.
 
 ### Optional extras
 
@@ -200,6 +220,10 @@ Only run RAMEN code, and only install packages, that you trust.
 python -m unittest
 ```
 
+The whole suite also runs on GitHub on every push to `master` (and by hand with "Run workflow"), on
+Linux and on Windows (`.github/workflows/tests.yml`, zig 0.17.1). `python fuzz_long.py --seeds
+20000` runs many more random programs through the IR interpreter and the compiled program.
+
 ```powershell
 python benchmark.py --quick
 ```
@@ -223,4 +247,6 @@ python benchmark.py --quick
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
+| `fuzz_long.py` | A long random test of the C backend (`--seeds N`) |
+| `MEMORY.md` | Design notes: how strings and lists could be managed in compiled programs (no code yet) |
 | `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |

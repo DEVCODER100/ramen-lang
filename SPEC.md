@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.4.0)
+# RAMEN language specification (v0.5.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -612,7 +612,8 @@ and every function it calls: IR (`cbackend.py`) -> one C file + `runtime/ramen_r
 
 - **What it compiles:** the numeric core of the IR only (`int`, `float`, `bool`, `None`, the
   instructions of IR.md for them, `call` and `print`). Anything else is refused before any C
-  is written: "the C backend does not support strings yet (in f, near line N)", exit code 1.
+  is written: "the C backend does not support strings yet (in f, line N)", exit code 1.
+  Since v0.5.0 `N` is the exact line (every IR instruction carries the line of its statement).
 - **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
   stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and
   exit code 1. The file name is shown relative to the folder the program runs in, like
@@ -702,6 +703,15 @@ functions only; the errors are ordinary `TypeError`s with a line, a column and a
 
 Not changed in this part: functions as values, keyword and default arguments, native
 compilation (`--native` refuses `-> None` and everything else it did not support).
+
+### Planned features of the compiled program
+
+- **Program arguments** (`main` taking the command line) and an **exit code from `main`** are
+  postponed until after Stage 5 (strings and lists in native code), because both need strings
+  and lists. Today `fn main() -> None:` takes nothing and a compiled program exits with 0, or 1
+  after a runtime error.
+- **Strings, lists, `Option` and `Result` in compiled programs** (Stage 5); how their memory is
+  managed is a design question written up in `MEMORY.md`.
 
 ## 15. Known gaps
 

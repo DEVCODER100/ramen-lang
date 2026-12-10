@@ -34,7 +34,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.4.0"  # keep the same as in pyproject.toml
+VERSION = "0.5.0"  # keep the same as in pyproject.toml
 
 # `ramen build` flags for speed measurements only (CBACKEND.md section 5g): flag -> C macro
 BENCH = {"--bench-no-overflow": ("RAMEN_NO_OVERFLOW_CHECKS", "overflow checks are off"),
@@ -473,6 +473,10 @@ def run_built(output, target):
             return 1
         return subprocess.run(ctools.wsl_command([ctools.wsl_path(output)], os.getcwd()))\
             .returncode
+    if os.name != "nt":
+        print("ramen build --run: a Windows program cannot start here. Use --target linux.",
+              file=sys.stderr)
+        return 1
     try:
         return subprocess.run([os.path.abspath(output)]).returncode
     except OSError as error:

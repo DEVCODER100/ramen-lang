@@ -35,6 +35,24 @@ def count():
 
 
 class LoweringCoverage(unittest.TestCase):
+    def test_every_instruction_has_a_source_line(self):
+        """Part 4b item 2: an instruction without a position of its own gets the line of its
+        statement, so a refusal or an error can always name the line. The text form, the JSON
+        form and the parser still round trip with line-only positions."""
+        import json
+        import irprint
+        for folder in FOLDERS:
+            for path in sorted(glob.glob(os.path.join(ROOT, folder, "*.rmn"))):
+                with open(path, encoding="utf-8") as file:
+                    program = lower.lower_source(file.read(), verify=True).program
+                with self.subTest(os.path.basename(path)):
+                    for function in program.functions:
+                        for block in function.blocks:
+                            for instr in block.instrs:
+                                self.assertIsNotNone(instr.line, (function.name, instr))
+                    self.assertEqual(irprint.parse(irprint.show(program)), program)
+                    json.loads(irprint.as_json(program))
+
     def test_every_compilable_function_is_lowered(self):
         table = count()
         for folder, row in table.items():
