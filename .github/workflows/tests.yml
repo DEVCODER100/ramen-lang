@@ -1,5 +1,6 @@
-# Runs the whole test suite on Linux and on Windows, on every push to master and on every pull
-# request. Both jobs compile real programs with zig and RUN them: Linux runs the Linux builds
+# Runs the whole test suite on Linux and on Windows, on every push to master and when you start it
+# by hand (the "Run workflow" button on GitHub). Not on other branches or pull requests, and the
+# long random run (fuzz_long.py) is not part of it. Both jobs compile real programs with zig and RUN them: Linux runs the Linux builds
 # directly, Windows also runs the Windows .exe files (the runners have no Smart App Control).
 # The zig version is the one used on the author's PC (`zig version`); change it in one place.
 name: tests
@@ -7,7 +8,7 @@ name: tests
 on:
   push:
     branches: [master]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:

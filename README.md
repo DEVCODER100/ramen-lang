@@ -220,7 +220,7 @@ Only run RAMEN code, and only install packages, that you trust.
 python -m unittest
 ```
 
-The whole suite also runs on GitHub on every push to `master` and on every pull request, on
+The whole suite also runs on GitHub on every push to `master` (and by hand with "Run workflow"), on
 Linux and on Windows (`.github/workflows/tests.yml`, zig 0.17.1). `python fuzz_long.py --seeds
 20000` runs many more random programs through the IR interpreter and the compiled program.
 
