@@ -612,7 +612,7 @@ and every function it calls: IR (`cbackend.py`) -> one C file + `runtime/ramen_r
 
 - **What it compiles:** the numeric core of the IR only (`int`, `float`, `bool`, `None`, the
   instructions of IR.md for them, `call` and `print`). Anything else is refused before any C
-  is written: "the C backend does not support strings yet (in f, near line N)", exit code 1.
+  is written: "the C backend does not support strings yet (in f, line N)", exit code 1.
   Since v0.5.0 `N` is the exact line (every IR instruction carries the line of its statement).
 - **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
   stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and

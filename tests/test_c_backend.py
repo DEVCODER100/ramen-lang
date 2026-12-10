@@ -38,7 +38,7 @@ class TranslationTests(unittest.TestCase):
                 text, refusal = translate(path)
                 if text is None:
                     self.assertRegex(refusal, r"^the C backend does not support .+ yet "
-                                              r"\(in \w+, near line \d+\)$")
+                                              r"\(in \w+, line \d+\)$")
                 else:
                     translated += 1
                     self.assertIn("int main(void)", text)
@@ -52,7 +52,7 @@ class TranslationTests(unittest.TestCase):
             path = os.path.join(ROOT, "tests", "native", name + ".rmn")
             with self.subTest(name):
                 refusal = translate(path)[1]
-                line = int(re.search(r"near line (\d+)", refusal).group(1))
+                line = int(re.search(r"line (\d+)", refusal).group(1))
                 with open(path, encoding="utf-8") as file:
                     text = file.read().splitlines()[line - 1]
                 self.assertIn("[" if word == "list.new" else '"', text)
@@ -68,7 +68,7 @@ class TranslationTests(unittest.TestCase):
             text, refusal = translate(path)
         self.assertIsNone(text)
         self.assertEqual(refusal, "the C backend does not support strings yet "
-                                  "(in greet, near line 6)")  # the print line (4a said 5)
+                                  "(in greet, line 6)")  # the print line (4a said 5)
 
     def test_functions_main_does_not_call_are_left_out(self):
         with tempfile.TemporaryDirectory() as folder:

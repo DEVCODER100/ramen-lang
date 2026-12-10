@@ -10,7 +10,7 @@ compiled program prints exactly what `ramen run --ir` prints. Only the file name
 the folder the program runs in) and the numbers inside some messages are filled in at run time.
 
 Only the numeric core is translated: int (i64), float (f64), bool and unit. Anything else gives
-`Unsupported`: "the C backend does not support strings yet (in greet, near line 7)".
+`Unsupported`: "the C backend does not support strings yet (in greet, line 7)".
 """
 
 import re
@@ -43,7 +43,7 @@ class Unsupported(Exception):
     """The program uses something the C backend does not translate yet."""
 
     def __init__(self, what, function, line):
-        where = f"in {function}" + (f", near line {line}" if line else "")
+        where = f"in {function}" + (f", line {line}" if line else "")
         super().__init__(f"the C backend does not support {what} yet ({where})")
         self.what, self.function, self.line = what, function, line
 
