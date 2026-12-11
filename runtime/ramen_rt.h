@@ -34,6 +34,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -535,6 +536,10 @@ static inline int64_t rt_range_len(int64_t start, int64_t stop, int64_t step, in
 /* ----- start and end ----- */
 
 static inline void rt_start(const rt_program *program) {
+#ifndef _WIN32
+    /* `program | head -1` ends the program quietly, also when its parent ignores the signal */
+    signal(SIGPIPE, SIG_DFL);
+#endif
     rt_prog = program;
     rt_depth = 0;
     rt_console = isatty(fileno(stdout)) != 0;

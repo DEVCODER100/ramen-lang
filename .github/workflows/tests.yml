@@ -33,8 +33,9 @@ jobs:
         run: |
           python -m pip install ziglang==0.17.1
           python -c "import os, ziglang; print(os.path.dirname(ziglang.__file__))" >> "$GITHUB_PATH"
-      # setuptools and wheel: the packaging test builds a wheel without network access
-      - run: python -m pip install setuptools wheel
+      # setuptools and wheel: the packaging test builds a wheel without network access.
+      # llvmlite (native mode), numpy and requests (pyimport): without them their tests are skipped.
+      - run: python -m pip install setuptools wheel llvmlite numpy requests
       - run: zig version
       - run: python -m unittest discover -s tests -t .
       - run: python compare.py
