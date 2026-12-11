@@ -104,8 +104,15 @@ class CDifferentialTests(unittest.TestCase):
             with self.subTest(os.path.basename(path)):
                 ir = subprocess.run([sys.executable, "ramen.py", "run", "--ir",
                                      os.path.relpath(path, ROOT)], capture_output=True, cwd=ROOT)
-                built = subprocess.run([self.built[path, "windows"]], capture_output=True,
-                                       cwd=ROOT)
+                try:
+                    built = subprocess.run([self.built[path, "windows"]], capture_output=True,
+                                           cwd=ROOT)
+                except OSError as error:
+                    # Smart App Control decides file by file: it can let the first program run
+                    # and block a later one (RESEARCH_LOG H14).
+                    if getattr(error, "winerror", None) != 4551:
+                        raise
+                    self.skipTest("Windows blocked this .exe (Smart App Control)")
                 self.assertEqual((built.stdout, built.stderr, built.returncode),
                                  (ir.stdout, ir.stderr, ir.returncode))
 

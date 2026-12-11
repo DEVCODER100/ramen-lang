@@ -8,8 +8,10 @@ message. The differential tests (same output as `ramen run --ir`) are further be
 import glob
 import os
 import re
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import cbackend
 import ctools
@@ -127,6 +129,33 @@ def ramen(arguments, cwd=ROOT, env=None):
 
 
 OVERFLOW = "fn main() -> None:\n    let mut x = 9223372036854775807\n    x += 1\n    print(x)\n\nmain()\n"
+
+
+class ZigRetryTests(unittest.TestCase):
+    """RESEARCH_LOG H12: zig's passing "cannot open my own file" error is tried again."""
+
+    PASSING = ("error: sub-compilation of libzigc failed\n"
+               "    note: checking cache failed: file_open Unexpected C:\\zig\\lib\\isinf.zig\n")
+
+    def compile_with(self, *results):
+        """compile_c while zig answers with `results` (exit code, messages), one per run."""
+        runs = [subprocess.CompletedProcess([], code, "", messages) for code, messages in results]
+        with mock.patch.object(ctools, "find_zig", return_value="zig"), \
+                mock.patch.object(ctools.subprocess, "run", side_effect=runs) as run:
+            ok, messages = ctools.compile_c("x.c", "x.exe")
+        return ok, messages, run.call_count
+
+    def test_the_passing_error_is_tried_again(self):
+        self.assertEqual(self.compile_with((1, self.PASSING), (0, "")), (True, "", 2))
+
+    def test_it_gives_up_after_three_runs(self):
+        ok, messages, runs = self.compile_with(*[(1, self.PASSING)] * 3)
+        self.assertEqual((ok, runs), (False, 3))
+        self.assertIn("file_open Unexpected", messages)
+
+    def test_a_real_compile_error_is_not_tried_again(self):
+        self.assertEqual(self.compile_with((1, "x.c:1:1: error: expected ';'")),
+                         (False, "x.c:1:1: error: expected ';'", 1))
 
 
 class BuildCommandTests(unittest.TestCase):

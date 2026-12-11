@@ -57,6 +57,13 @@ def find_zig():
 TARGETS = {"windows": [], "linux": ["-target", "x86_64-linux-musl"]}  # windows: the host
 
 
+# zig on Windows sometimes cannot open one of its own library files for a moment, and the build
+# fails although nothing is wrong with the program (RESEARCH_LOG H12). The same command works
+# when run again, so this one message, and no other, is tried again.
+ZIG_PASSING_ERROR = "checking cache failed: file_open Unexpected"
+ZIG_ATTEMPTS = 3
+
+
 def compile_c(c_path, exe_path, extra=(), target="windows"):
     """Run `zig cc` on one C file. Returns (ok, compiler messages). Raises ZigMissing."""
     zig = find_zig()
@@ -64,9 +71,13 @@ def compile_c(c_path, exe_path, extra=(), target="windows"):
         raise ZigMissing(INSTALL_HINT)
     c_path, exe_path = os.path.abspath(c_path), os.path.abspath(exe_path)
     command = [zig, "cc", *TARGETS[target], *FLAGS, *extra, c_path, "-o", exe_path]
-    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", cwd=os.path.dirname(c_path))
-    return done.returncode == 0, (done.stdout + done.stderr).strip()
+    for _ in range(ZIG_ATTEMPTS):
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", cwd=os.path.dirname(c_path))
+        messages = (done.stdout + done.stderr).strip()
+        if done.returncode == 0 or ZIG_PASSING_ERROR not in messages:
+            break
+    return done.returncode == 0, messages
 
 
 def copy_runtime(folder):
