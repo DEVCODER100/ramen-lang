@@ -1,4 +1,4 @@
-# RAMEN v0.7.0
+# RAMEN v0.8.0
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
@@ -101,8 +101,9 @@ ramen build tests/native/fib.rmn --run
 ```
 
 This turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
-`winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str` and `list`
-can be built (`Option` and `Result` come later). You get a program for the system you are on: `fib` on Linux,
+`winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str`, `list`,
+`Option`, `Result` and `match` can be built; classes, dicts and the rest of the language cannot yet
+(`ramen check --native` says which functions can). You get a program for the system you are on: `fib` on Linux,
 `fib.exe` on Windows. `-o name` chooses the name, `--emit-c` keeps the C file, and
 `--target linux` or `--target windows` builds for the other system.
 
