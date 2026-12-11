@@ -64,6 +64,53 @@ TREE = """fn tree(depth: int) -> list[list[str]]:
 
 """
 
+PARSE = """fn parse(s: str) -> Result[str, str]:
+    if len(s) > 2:
+        return Ok(s + "!")
+    return Err("short " + s)
+
+"""
+BAD = """fn bad(n: int) -> Result[int, list[str]]:
+    if n < 0:
+        return Err(["bad" + str(n), "x"])
+    return Ok(n)
+
+"""
+PICK = """fn pick(o: Option[str]) -> str:
+    match o:
+        case Some(s):
+            let s = s + "!"
+            return s
+        case None:
+            return "none"
+
+fn again(o: Option[str]) -> Option[str]:
+    let o = o
+    return o
+
+"""
+CHAIN = """fn chain(n: int) -> Option[list[str]]:
+    if n == 0:
+        return None
+    match chain(n - 1):
+        case Some(xs):
+            let mut ys: list[str] = []
+            for x in xs:
+                ys.append(x)
+            ys.append(str(n) + "z")
+            return Some(ys)
+        case None:
+            return Some([str(n)])
+
+"""
+FIRST = """fn first_long(words: list[str], size: int) -> Option[str]:
+    for w in words:
+        if len(w) >= size:
+            return Some(w)
+    return None
+
+"""
+
 PROGRAMS = {
     # the same value on both sides
     "assign_back": program('let mut a = ["x" + "y"]\nlet mut b = a\na = b\nb = a\nprint(a, b)'),
@@ -124,6 +171,58 @@ PROGRAMS = {
                               "    all += str([i, i + 1]) + str(i) + str(i == 3) + str(0.5)\n"
                               '    all = all + str("s" + "t")\n    if len(all) > 200:\n'
                               '        all = ""\nprint(all)'),
+    # Option and Result (Stage 7): a struct that owns a count on what is inside it
+    "option_of_a_string": program('let a: Option[str] = Some("x" + "y")\nlet mut b = a\n'
+                                  'b = Some("z" + "w")\nprint(a, b, a == b)\nb = a\nprint(b == a)'),
+    "option_of_a_list_is_frozen": program(
+        "let mut xs = [1, 2]\nlet o = Some(xs)\nxs.append(3)\nprint(o, xs)\n"
+        "let mut m: Option[list[int]] = Some([5])\nm = Some(xs)\nprint(m)"),
+    "a_list_of_options": program(
+        'let mut os: list[Option[str]] = []\nfor i in range(6):\n    if i % 2 == 0:\n'
+        '        os.append(Some(str(i) + "x"))\n    else:\n        os.append(None)\n'
+        'os[1] = Some("q" + "r")\nos[0] = os[0]\nprint(os, len(os))\nlet p = os.pop()\n'
+        "print(p, os)"),
+    "a_result_through_a_function": program(
+        'for w in ["a", "abc", "abcd"]:\n    match parse(w):\n        case Ok(v):\n'
+        "            print(v)\n        case Err(e):\n            print(e)\n"
+        'print(parse("zzz"), parse("z"))', PARSE),
+    "an_option_in_an_option": program(
+        'let o: Option[Option[str]] = Some(Some("a" + "b"))\n'
+        "let n: Option[Option[str]] = Some(None)\nprint(o, n, o == n)\n"
+        "match o:\n    case Some(inner):\n        print(inner)\n    case None:\n"
+        "        print(0)"),
+    "a_case_name_made_again": program('print(pick(Some("a" + "b")), pick(None))\n'
+                                      'print(again(Some("c" + "d")), again(None))', PICK),
+    "err_of_a_list_in_a_list_of_results": program(
+        "let mut rs: list[Result[int, list[str]]] = []\nfor i in range(-2, 3):\n"
+        "    rs.append(bad(i))\nprint(rs)\nlet last = rs.pop()\nprint(last, len(rs))", BAD),
+    "a_list_of_results_set_and_popped": program(
+        'let mut rs: list[Result[str, str]] = [Ok("a" + "b"), Err("c" + "d")]\n'
+        'rs[0] = rs[1]\nrs.append(Ok("e" + "f"))\nlet last = rs.pop()\nprint(rs, last)'),
+    "freezing_through_ok": program(
+        'let mut m = [["a" + "b"], ["c"]]\nlet r: Result[list[list[str]], str] = Ok(m)\n'
+        'm[0].append("d")\nm[1] = ["e" + "f"]\nprint(r, m)\n'
+        'let s: Result[list[list[str]], str] = Err("no" + "pe")\nprint(s)'),
+    "an_option_built_by_recursion": program(
+        "let c = chain(6)\nprint(c)\nmatch c:\n    case Some(xs):\n        print(len(xs), xs[-1])\n"
+        "    case None:\n        print(0)", CHAIN),
+    "an_option_returned_from_inside_a_loop": program(
+        'print(first_long(["a", "bcd", "efgh"], 3), first_long(["a"], 2))\n'
+        'let found = first_long(["ramen", "it" + "s"], 4)\nprint(found == Some("ramen"), found == None)',
+        FIRST),
+    "options_in_a_loop_do_not_pile_up": program(
+        "let mut total = 0\nfor i in range(3000):\n    let o = Some([str(i), \"x\" + str(i)])\n"
+        "    match o:\n        case Some(xs):\n            total += len(xs[0]) + len(xs[1])\n"
+        "        case None:\n            total = -1\nprint(total)"),
+    "text_of_options_and_results": program(
+        'let a: Option[str] = Some("it" + "\'s")\nlet b: Result[list[str], str] = Ok(["x" + "y"])\n'
+        'let c: Result[int, Option[str]] = Err(Some("z"))\n'
+        "print(str(a) + str(b) + str(c), a, b, c)"),
+    "a_match_on_literals_of_an_option": program(
+        'let words: list[Option[str]] = [Some("a" + "b"), Some("z"), None]\nfor o in words:\n'
+        '    match o:\n        case Some("ab"):\n            print("ab!")\n'
+        "        case Some(other):\n            print(other)\n        case None:\n"
+        '            print("nothing")'),
     "match_on_a_string": program('let words = ["a" + "", "b" + "c", "zz"]\nfor w in words:\n'
                                  '    match w:\n        case "a":\n            print(1)\n'
                                  "        case other:\n            print(other + w)"),

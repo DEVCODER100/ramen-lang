@@ -1,0 +1,11 @@
+# Comparing and printing values whose type is only half known: Err(5) is a Result with an
+# unknown good side, Ok("a") one with an unknown bad side. The two sides are put together.
+
+fn main() -> None:
+    print(Err(5) != Ok("Zed"), Err(5) != Err(-2), Ok("é") == Err(1), Ok("ab") == Ok("ab"))
+    print(Some(Some(2)) == None, Some(None) == None, None == None, None != Some(1))
+    print(str(Err("it's")), str(Some(None)), Ok(2), Err([1]))
+    let r: Result[list[str], int] = Ok(["a", "b"])
+    print(r == Ok(["a", "b"]), r != Err(3), Err(3) == r)
+
+main()

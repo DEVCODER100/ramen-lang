@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.7.0)
+# RAMEN language specification (v0.8.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -614,10 +614,11 @@ compiles `main` and every function it calls: IR (`cbackend.py`) -> one C file +
 `runtime/ramen_rt.h` -> `zig cc` -> a program. The design is in `CBACKEND.md`; for strings
 and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DESIGN.md`.
 
-- **What it compiles:** `int`, `float`, `bool`, `None`, `str` and `list[T]` (also lists of
-  lists), with every IR instruction for them. `Option` and `Result` are not compiled yet: such
-  a program is refused before any C is written, with "the C backend does not support Option yet
-  (in f, line N)", exit code 1.
+- **What it compiles:** `int`, `float`, `bool`, `None`, `str`, `list[T]`, `Option[T]` and
+  `Result[T, E]` (also inside each other), with every IR instruction for them: everything that
+  `ramen check --native` calls compilable (tested by `tests/test_c_coverage.py`). A program
+  that uses something else, such as a dict or a class in `main`, is refused before any C is
+  written, with a message that says what and where, exit code 1.
 - **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
   stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and
   exit code 1. The file name is shown relative to the folder the program runs in, like
@@ -728,8 +729,9 @@ compilation (`--native` refuses `-> None` and everything else it did not support
   postponed until after Stage 5 (strings and lists in native code), because both need strings
   and lists. Today `fn main() -> None:` takes nothing and a compiled program exits with 0, or 1
   after a runtime error.
-- **`Option`, `Result` and `match` on them in compiled programs.** (Strings and lists are
-  compiled since 0.6.0, and their memory is freed since 0.7.0.)
+- **Classes, dicts and the rest of the language in compiled programs.** (Strings and lists
+  are compiled since 0.6.0, their memory is freed since 0.7.0, and `Option`, `Result` and
+  `match` are compiled since 0.8.0.)
 
 ## 15. Known gaps
 

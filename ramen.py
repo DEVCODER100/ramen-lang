@@ -8,7 +8,7 @@
     ramen ir file.rmn [--json] [--verify]  show the IR of the functions that can be lowered
     ramen run --ir file.rmn     run `main` through the IR interpreter (a check of the IR)
     ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]
-                                compile to a real program with zig (int, float, bool only)
+                                compile to a real program with zig (numbers, strings, lists, Option, Result)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
     ramen install <github-url>  download a package into packages/
@@ -36,7 +36,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.7.0"  # keep the same as in pyproject.toml
+VERSION = "0.8.0"  # keep the same as in pyproject.toml
 
 # `ramen build` flags for speed measurements only (CBACKEND.md section 5g): flag -> C macro
 BENCH = {"--bench-no-overflow": ("RAMEN_NO_OVERFLOW_CHECKS", "overflow checks are off"),
@@ -440,8 +440,8 @@ def build_file(path, output, target, flags, memory_limit=None):
         return fill_file(refusal.problem, path)
     except cbackend.Unsupported as refusal:
         return build_problem("BuildError", str(refusal),
-                             "Use only int, float, bool, str and list in `main` and the "
-                             "functions it calls (Option and Result come in a later stage).")
+                             "Use only int, float, bool, str, list, Option and Result in `main` "
+                             "and the functions it calls.")
     c_kept = os.path.splitext(output)[0] + ".c" if output.endswith(".exe") else output + ".c"
     defines = [f"-DRAMEN_MEMORY_LIMIT_MB={memory_limit}"] if memory_limit else []
     for flag, (macro, words) in BENCH.items():
