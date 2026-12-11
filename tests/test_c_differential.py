@@ -3,7 +3,8 @@
 Every program of tests/native that the C backend translates is built by zig and run, and it must
 print exactly what `ramen run --ir` prints: the same bytes on stdout, the same bytes on stderr
 (the whole error: call trail, message, `-->` line, the source line with `^`, `Fix:`) and the
-same exit code.
+same exit code. The programs are built to check their own memory (ctools.CHECK_MEMORY): one
+that ends while it still holds some exits with code 70.
 
 Windows Smart App Control blocks our .exe files on the author's PC, so both sides run inside
 WSL: the Linux build, and `python3 ramen.py run --ir`, from the same folder. Where Windows does
@@ -45,7 +46,7 @@ class CDifferentialTests(unittest.TestCase):
                 with open(c_path, "w", encoding="utf-8", newline="\n") as file:
                     file.write(cbackend.c_from_file(path, target))
                 exe = c_path[:-2] + (".exe" if target == "windows" else "")
-                ok, messages = ctools.compile_c(c_path, exe, target=target)
+                ok, messages = ctools.compile_c(c_path, exe, ctools.CHECK_MEMORY, target)
                 if not ok:
                     raise AssertionError(f"{name} ({target}) did not compile:\n{messages}")
                 cls.built[path, target] = exe
@@ -64,22 +65,27 @@ class CDifferentialTests(unittest.TestCase):
             self.assertIn(wanted, names)
         self.assertGreaterEqual(len(names), 46)
 
-    def test_no_program_comes_near_the_memory_limit(self):
-        """Stage 5 frees nothing, and a program stops at 1024 MB. The test programs must stay far
-        below that, or a test could fail for the wrong reason. The report the runtime writes
-        with RAMEN_MEMORY_REPORT says how much each one used."""
+    def test_every_program_frees_everything(self):
+        """The report the runtime writes with RAMEN_MEMORY_REPORT: a program that reaches its
+        end has freed every block it made. One that stops with a runtime error frees nothing
+        more (the system takes its memory back), so for it only the size is checked."""
         self.need_wsl()
+        ended_well = 0
         for path in self.programs:
             with self.subTest(os.path.basename(path)):
-                _, err, _ = ctools.run_in_wsl(
+                _, err, code = ctools.run_in_wsl(
                     ["env", "RAMEN_MEMORY_REPORT=1", ctools.wsl_path(self.built[path, "linux"])],
                     ROOT)
                 report = re.search(rb"ramen memory: (\d+) blocks made, (\d+) freed, "
-                                   rb"(\d+) bytes in use\n\Z", err)
+                                   rb"(\d+) bytes in use, (\d+) at most\n\Z", err)
                 self.assertIsNotNone(report, err[-300:])
-                made, freed, used = map(int, report.groups())
-                self.assertEqual(freed, 0)  # Stage 5 frees nothing (Stage 6: made == freed)
-                self.assertLess(used, 100 * 1024 * 1024)
+                made, freed, used, most = map(int, report.groups())
+                self.assertIn(code, (0, 1), err[-300:])  # 70: a leak, or a use after free
+                if code == 0:
+                    ended_well += 1
+                    self.assertEqual((made - freed, used), (0, 0))
+                self.assertLess(most, 100 * 1024 * 1024)
+        self.assertGreaterEqual(ended_well, 30)  # the rest test a runtime error
 
     def test_same_bytes_as_the_ir_interpreter_in_wsl(self):
         self.need_wsl()

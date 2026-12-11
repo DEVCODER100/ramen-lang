@@ -38,7 +38,7 @@ class H13Tests(unittest.TestCase):
             c_path = os.path.join(folder, "h13.c")
             with open(c_path, "w", encoding="utf-8", newline="\n") as file:
                 file.write(batch_source(parts))
-            ok, messages = ctools.compile_c(c_path, c_path[:-2], target="linux")
+            ok, messages = ctools.compile_c(c_path, c_path[:-2], ctools.CHECK_MEMORY, "linux")
             self.assertEqual((ok, messages), (True, ""))
             out, _, _ = ctools.run_in_wsl([ctools.wsl_path(c_path[:-2]), "52"], ROOT)
         self.assertEqual(out.split(b"\n")[:3], [b"10", b"4", b"4"], out[:40])

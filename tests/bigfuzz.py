@@ -1,5 +1,7 @@
 """Runs random programs through `ramen run --ir` and the compiled program, and compares
-stdout, stderr and the exit code byte for byte (Part 4b item 5). The programs come from a
+stdout, stderr and the exit code byte for byte (Part 4b item 5). The compiled programs check
+their own memory (ctools.CHECK_MEMORY): one that leaks exits with code 70, which is a
+disagreement. The programs come from a
 generator: tests/fuzzgen_big.py (numbers) or tests/fuzzgen_lists.py (strings and lists).
 
 Used by tests/test_c_fuzz_big.py and tests/test_c_fuzz_lists.py (fixed seeds, part of the
@@ -52,7 +54,7 @@ def translate_one(job):
 
 def compile_batch(job):
     c_path, first_seed = job
-    ok, messages = ctools.compile_c(c_path, c_path[:-2], target="linux")
+    ok, messages = ctools.compile_c(c_path, c_path[:-2], ctools.CHECK_MEMORY, "linux")
     if not ok or messages:
         raise AssertionError(f"the C of the batch that starts at seed {first_seed} did not "
                              f"compile cleanly:\n{messages}")

@@ -206,6 +206,34 @@ def list_script(rng, strings):
     return words, " ".join(answers + [hexed(repr(items))])
 
 
+def append_script(rng):
+    """A line of `+=` operations on one string and the answer Python gives (test_rt.c
+    `sappend`). `kept` is a second holder of the string, which must never change."""
+    s = random_text(rng)[:70]
+    words, answers = [hexed(s)], []
+    kept = s
+    for _ in range(rng.randrange(1, 30)):
+        op = rng.choice("++++++2kdii")
+        if op == "+":
+            more = random_text(rng)[:rng.choice((1, 3, 20, 200))]
+            words.append("+" + hexed(more))
+            s += more
+        elif op == "2" and len(s) < 2000:
+            words.append("2")
+            s += s
+        elif op == "k":
+            words.append("k")
+            kept = s
+        elif op == "d":
+            words.append("d")
+            kept = ""
+        elif op == "i" and s:
+            index = rng.choice((0, len(s) - 1, -1, -len(s), rng.randrange(len(s))))
+            words.append(f"i{index}")
+            answers.append(hexed(s[index]))
+    return words, " ".join(answers + [hexed(s), hexed(kept), str(len(s))])
+
+
 class CRuntimeTests(unittest.TestCase):
     """runtime/ramen_rt.h, through runtime/test_rt.c."""
 
@@ -366,6 +394,16 @@ class CRuntimeTests(unittest.TestCase):
             words, want = list_script(rng, strings=number % 2 == 1)
             pairs.append((" ".join([("slist" if number % 2 else "ilist"), *words]), want))
         self.compare(pairs, self.unprintable())
+
+    def test_appending_to_a_string(self):
+        """`s += x` changes the string in place when nothing else holds it. A second holder
+        must still see the old text, and every block must be freed at the end of each line."""
+        rng = random.Random(6001)
+        pairs = []
+        for _ in range(3000):
+            words, want = append_script(rng)
+            pairs.append((" ".join(["sappend", *words]), want))
+        self.compare(pairs)
 
     def test_float_printing_is_python_repr(self):
         values = repr_values(random.Random(4006), 1_000_000)

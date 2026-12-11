@@ -18,12 +18,17 @@
  *   ilist OP...  and  slist OP...    one list of ints / strings, changed by each OP:
  *       +V push V   gI get   sI:V set   oI pop   c copy it and go on with the copy
  *       f freeze it and go on with the frozen one   q is it equal to the list it started as?
- *     Each OP adds one word of answer; the last word is the list as print() shows it.
+ *     Each OP adds one word of answer; the last word is the list as print() shows it. Then
+ *     everything is released: `LEAK` is added if some block of the line is still held.
+ *   sappend H W...             a new string with the text H, then each W: `+H` s += H,
+ *       `2` s += s, `k` keep the string as it is now under a second holder, `d` let the
+ *       second holder go, `iN` print s[N]
+ *       -> the s[N] answers, then s, then the kept string
  */
 #define RAMEN_MAX_DEPTH 100
 #define RAMEN_MAX_RANGE 1000000
 #define RAMEN_MAX_LENGTH 10000000
-#define RAMEN_MEMORY_LIMIT_MB 4096  /* nothing is freed, and there are over a million lines */
+#define RAMEN_MEMORY_LIMIT_MB 4096  /* most lines free nothing, and there are over a million */
 #define RAMEN_TRAP_HOOK
 #include "ramen_rt.h"
 #include <inttypes.h>
@@ -34,8 +39,8 @@ static const char *const KIND_NAMES[RT_KINDS] = {
     "overflow", "div_zero", "convert", "round", "range_step", "range_big", "too_deep",
     "index", "pop_empty", "pop_index", "too_big", "at_site", "no_memory"};
 
-RT_LIST(list_i64, int64_t, rt_i64_eq, rt_i64_show, rt_i64_freeze)
-RT_LIST(list_str, rt_str *, rt_str_eq, rt_str_show, rt_str_freeze)
+RT_LIST(list_i64, int64_t, rt_i64_eq, rt_i64_show, rt_i64_freeze, rt_i64_retain, rt_i64_release)
+RT_LIST(list_str, rt_str *, rt_str_eq, rt_str_show, rt_str_freeze, rt_str_retain, rt_str_release)
 
 static uint32_t unprintable[4000];
 static rt_program program;
@@ -117,13 +122,16 @@ static void walk(rt_str *s) {
 }
 
 /* one list, changed by each operation of the line (strtok has read the first word) */
-#define LIST_SCRIPT(NAME, L, T, READ, WRITE)                                                  \
+#define LIST_SCRIPT(NAME, L, T, READ, WRITE, DROP)                                            \
     static void NAME(void) {                                                                  \
+        uint64_t held = rt_blocks_made - rt_blocks_freed;                                     \
         L *xs = L##_new(0);                                                                   \
-        L *start = xs;                                                                        \
+        L *start = L##_retain(xs);                                                            \
         for (char *w = strtok(NULL, " \n"); w; w = strtok(NULL, " \n")) {                     \
             if (w[0] == '+') {                                                                \
-                L##_push(xs, READ(w + 1), 0);                                                 \
+                T v = READ(w + 1);                                                            \
+                L##_push(xs, v, 0);                                                           \
+                DROP(v);                                                                      \
                 fputs("- ", stdout);                                                          \
             } else if (w[0] == 'g') {                                                         \
                 T v = L##_get(xs, strtoll(w + 1, NULL, 10), 0);                               \
@@ -131,17 +139,20 @@ static void walk(rt_str *s) {
                 putchar(' ');                                                                 \
             } else if (w[0] == 's') {                                                         \
                 char *colon = strchr(w, ':');                                                 \
-                L##_set(xs, strtoll(w + 1, NULL, 10), READ(colon + 1), 0);                    \
+                T v = READ(colon + 1);                                                        \
+                L##_set(xs, strtoll(w + 1, NULL, 10), v, 0);                                  \
+                DROP(v);                                                                      \
                 fputs("- ", stdout);                                                          \
             } else if (w[0] == 'o') {                                                         \
                 T v = L##_pop(xs, strtoll(w + 1, NULL, 10), 0);                               \
                 WRITE(v);                                                                     \
+                DROP(v);                                                                      \
                 putchar(' ');                                                                 \
             } else if (w[0] == 'c') {                                                         \
-                xs = L##_copy(xs, 0);                                                         \
+                xs = L##_move(xs, L##_copy(xs, 0));                                           \
                 fputs("- ", stdout);                                                          \
             } else if (w[0] == 'f') {                                                         \
-                xs = L##_freeze(xs, 0);                                                       \
+                xs = L##_move(xs, L##_freeze(xs, 0));                                         \
                 fputs("- ", stdout);                                                          \
             } else {                                                                          \
                 fputs(L##_eq(xs, start) ? "True " : "False ", stdout);                        \
@@ -150,6 +161,10 @@ static void walk(rt_str *s) {
         rt_text_start(0);                                                                     \
         L##_show(&rt_text, xs);                                                               \
         put_hex(rt_text.data, rt_text.length);                                                \
+        L##_release(xs);                                                                      \
+        L##_release(start);                                                                   \
+        if (rt_blocks_made - rt_blocks_freed != held)                                         \
+            fputs(" LEAK", stdout);                                                           \
         putchar('\n');                                                                        \
     }
 
@@ -167,8 +182,42 @@ static void write_str(const rt_str *s) {
     put_hex(s->data, (size_t)s->bytes);
 }
 
-LIST_SCRIPT(int_list, list_i64, int64_t, read_int, write_int)
-LIST_SCRIPT(str_list, list_str, rt_str *, from_hex, write_str)
+LIST_SCRIPT(int_list, list_i64, int64_t, read_int, write_int, rt_i64_release)
+LIST_SCRIPT(str_list, list_str, rt_str *, from_hex, write_str, rt_str_release)
+
+/* `+=` on one string, with a second holder now and then, which must not see later changes */
+static void append_script(void) {
+    uint64_t held = rt_blocks_made - rt_blocks_freed;
+    rt_str *s = from_hex(strtok(NULL, " \n"));
+    rt_str *kept = rt_str_retain(s);
+    for (char *w = strtok(NULL, " \n"); w; w = strtok(NULL, " \n")) {
+        if (w[0] == '+') {
+            rt_str *more = from_hex(w + 1);
+            s = rt_str_append(s, more, 0);
+            rt_str_release(more);
+        } else if (w[0] == '2') {
+            s = rt_str_append(s, s, 0);
+        } else if (w[0] == 'k') {
+            kept = rt_str_move(kept, rt_str_retain(s));
+        } else if (w[0] == 'd') {
+            kept = rt_str_move(kept, rt_str_of("", 0, 0)); /* s has one holder again */
+        } else {
+            rt_str *one = rt_str_get(s, strtoll(w + 1, NULL, 10), 0);
+            put_hex(one->data, (size_t)one->bytes);
+            putchar(' ');
+            rt_str_release(one);
+        }
+    }
+    put_hex(s->data, (size_t)s->bytes);
+    putchar(' ');
+    put_hex(kept->data, (size_t)kept->bytes);
+    printf(" %lld", (long long)s->chars);
+    rt_str_release(s);
+    rt_str_release(kept);
+    if (rt_blocks_made - rt_blocks_freed != held)
+        fputs(" LEAK", stdout);
+    putchar('\n');
+}
 
 /* the string and list operations (main sends only those here) */
 static void text_operation(char *line) {
@@ -179,6 +228,10 @@ static void text_operation(char *line) {
     }
     if (!strcmp(op, "slist")) {
         str_list();
+        return;
+    }
+    if (!strcmp(op, "sappend")) {
+        append_script();
         return;
     }
     char *x = strtok(NULL, " \n");
@@ -245,6 +298,7 @@ int main(void) {
         if (setjmp(back))
             continue;
         if (!strcmp(op, "ilist") || !strcmp(op, "slist") || !strcmp(op, "unprintable") ||
+            !strcmp(op, "sappend") ||
             !strcmp(op, "cprepr") || !strncmp(op, "tostr", 5) || !strcmp(op, "slen") ||
             !strcmp(op, "sget") || !strcmp(op, "scat") || !strcmp(op, "scmp") ||
             !strcmp(op, "srepr") || !strcmp(op, "swalk")) {
