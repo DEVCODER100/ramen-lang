@@ -1,0 +1,55 @@
+fn add_row(grid: list[list[int]], row: list[int]) -> None:
+    grid.append(row)
+
+fn make() -> list[int]:
+    return [1, 2, 3]
+
+fn main() -> None:
+    let mut a = [1, 2]
+    let mut b = a
+    b.append(3)
+    print(a, b, a == b)
+    let c = a
+    a.append(4)
+    a[0] = 10
+    a[-1] += 1
+    print(a, b, c, a == c, a != c)
+    let mut grid: list[list[int]] = []
+    let mut row = [0]
+    add_row(grid, row)
+    add_row(grid, row)
+    row.append(1)
+    print(grid)
+    let snapshot = grid
+    grid[0].append(2)
+    print(grid, snapshot, row)
+    for r in grid:
+        grid.append([9])
+        r.append(7)
+    print(grid, snapshot)
+    print(a.pop(), a.pop(0), a.pop(-1), a, len(a), a.len())
+    print(make() == make(), make()[-1], make())
+    let words: list[list[str]] = [["a", "b"], []]
+    print(words, len(words[1]), words == words, words[0][1])
+    let big = 9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999.0
+    let nan = big - big
+    let ns = [nan]
+    print(ns, ns == ns, ns != ns, nan == nan, [big, -big, -0.0, 1.5])
+    let flags = [True, False]
+    print(flags, flags[-1], str(flags))
+    let mut deep: list[list[list[int]]] = [[[1]], [[2, 3]]]
+    let nothing: list[int] = []
+    deep[0].append(nothing)
+    print(deep, deep == deep, deep[0][1] == nothing)
+    print(range(5), range(10, 0, -3), len(range(0)))
+    print(max([3, 9, 2]), min([2.5, -1.0]), max(["b", "a"]), min([7]))
+    let mut grown: list[int] = []
+    for i in range(1000):
+        grown.append(i * i)
+    print(len(grown), grown[0], grown[999], grown[-500])
+    let mut copy = [1]
+    for x in copy:
+        copy.append(x)
+    print(copy)
+
+main()
