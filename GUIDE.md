@@ -295,19 +295,20 @@ numbers and bools, and `int() float() abs() min() max() round(x)`. Strings and l
 later stage. Design: `CBACKEND.md`.
 
 ```text
-ramen build file.rmn                  make file.exe (a Windows program)
-ramen build file.rmn -o out.exe       choose the name
+ramen build file.rmn                  make a program: file on Linux, file.exe on Windows
+ramen build file.rmn -o name          choose the name
 ramen build file.rmn --emit-c         also keep file.c, the C code ramen made
 ramen build file.rmn --run            build it, then run it
-ramen build file.rmn --target linux   make a Linux program instead (run it in WSL)
+ramen build file.rmn --target linux   make a Linux program (also: --target windows)
 ```
 
-- You need zig: `winget install -e --id zig.zig`. ramen looks for it in `RAMEN_ZIG` (a full
-  path to zig.exe), then on the PATH, then in the folder winget installs to. An installed `ramen`
+- You need zig (Linux: unpack it from ziglang.org/download; Windows:
+  `winget install -e --id zig.zig`). ramen looks for it in `RAMEN_ZIG` (a full path to the zig
+  program), then on the PATH, then (Windows) in the folder winget installs to. An installed `ramen`
   (`pip install .`) can build too.
 - The program prints exactly what `ramen run --ir` prints, also when it stops with an error:
   the same call trail, message, line, column, `^` and `Fix:`, and exit code 1.
-- If your PC has **Smart App Control** on, Windows will not start a program you just compiled
+- If your Windows PC has **Smart App Control** on, Windows will not start a program you just compiled
   ("an Application Control policy has blocked this file"). Use `--target linux` and run it in
   WSL (`wsl --install -d Ubuntu` once); `--run` does that for you.
 - A program that uses something else says what and where: `the C backend does not support
