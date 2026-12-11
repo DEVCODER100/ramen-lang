@@ -219,7 +219,12 @@ class BuildCommandTests(unittest.TestCase):
                                 "-o", os.path.join(self.folder, "f.exe")], env=env)
         self.assertEqual(code, 1)
         self.assertIn("BuildError: zig is not installed", err)
-        self.assertIn("winget install -e --id zig.zig", err)
+        # the way to install it is the one for this system
+        if os.name == "nt":
+            self.assertIn("winget install -e --id zig.zig", err)
+        else:
+            self.assertIn("ziglang.org/download", err)
+            self.assertNotIn("winget", err)
 
     def test_c_compiler_failure_keeps_the_c_file(self):
         from unittest import mock

@@ -14,9 +14,14 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.join(ROOT, "runtime", "ramen_rt.h")
 
-INSTALL_HINT = ("Install zig: type `winget install -e --id zig.zig` in a terminal (or download "
-                "the zip from ziglang.org/download and put its folder on your PATH), then open a "
-                "new terminal. Or set RAMEN_ZIG to the full path of zig.exe.")
+if os.name == "nt":
+    INSTALL_HINT = ("Install zig: type `winget install -e --id zig.zig` in a terminal (or download "
+                    "the zip from ziglang.org/download and put its folder on your PATH), then open "
+                    "a new terminal. Or set RAMEN_ZIG to the full path of zig.exe.")
+else:
+    INSTALL_HINT = ("Install zig: download the archive for your system from ziglang.org/download, "
+                    "unpack it and put its folder on your PATH, then open a new terminal. Or set "
+                    "RAMEN_ZIG to the full path of the zig program.")
 
 # CBACKEND.md section 5b. No fast-math and no contraction: a fused a*b+c or reordered float
 # maths would change the last bit, and the output would differ from Python.
