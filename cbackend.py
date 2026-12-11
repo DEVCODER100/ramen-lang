@@ -209,6 +209,14 @@ def c_const(const):
     return f"{value.hex()} /* {value!r} */" if value.hex() != "0x0.0p+0" else "0.0"
 
 
+LONGEST_STRING = 4000  # C compilers need not accept a longer "..." (and zig warns above 4095)
+
+
+def byte_array(name, data):
+    """`data` (bytes) as a C array that ends in 0: for a text too long for "..."."""
+    return f"static const unsigned char {name}[] = {{{', '.join(map(str, data))}, 0}};"
+
+
 class Literals:
     """The string literals of a program. Each text is made once: a fixed rt_str in the program
     (not `const`: its position table may be filled in while it runs)."""
@@ -224,11 +232,10 @@ class Literals:
         out = []
         for text, number in self.numbers.items():
             name, data = f"{self.prefix}S{number}", text.encode("utf-8")
-            if len(data) <= 4000:
+            if len(data) <= LONGEST_STRING:
                 source = c_string(text)
-            else:  # C compilers need not accept a longer "..." (and say so)
-                out.append(f"static const unsigned char {name}_bytes[] = "
-                           f"{{{', '.join(map(str, data))}, 0}};")
+            else:
+                out.append(byte_array(f"{name}_bytes", data))
                 source = f"(const char *){name}_bytes"
             out.append(f"static rt_str {name} = {{{len(text)}, {len(data)}, {source}, NULL}};")
         return out
@@ -239,9 +246,20 @@ class Literals:
 class Texts:
     """Builds the table of sites: each place that can trap, and each call."""
 
-    def __init__(self, source_lines):
+    def __init__(self, source_lines, prefix=""):
         self.source = source_lines
+        self.prefix = prefix
         self.sites = []  # C initialisers, in site number order
+        self.long = []  # definitions of the texts too long for "...", used by the sites
+
+    def c_text(self, text):
+        """C for one text of a site (a very long source line is part of its error text)."""
+        data = text.encode("utf-8")
+        if len(data) <= LONGEST_STRING:
+            return c_string(text)
+        name = f"{self.prefix}T{len(self.long)}"
+        self.long.append(byte_array(name, data))
+        return f"(const char *){name}"
 
     def line_text(self, line):
         """What ramen.source_line gives: the line, rstripped, tabs as spaces; None if absent."""
@@ -279,8 +297,9 @@ class Texts:
         arrow = self.arrow(line, column, function) if line else "\n"
         if callee is not None:
             message = irinterp.MESSAGES["too_deep"](callee)
-        own = f"{c_string(message)}, {c_string(fix_for(message))}" if message else "0, 0"
-        self.sites.append(f"{{{line}, {column}, {c_string(frame)}, {c_string(arrow)}, {own}}}")
+        own = f"{self.c_text(message)}, {self.c_text(fix_for(message))}" if message else "0, 0"
+        self.sites.append(f"{{{line}, {column}, {self.c_text(frame)}, {self.c_text(arrow)}, "
+                          f"{own}}}")
         return len(self.sites) - 1
 
 
@@ -535,7 +554,7 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
     if not functions:
         raise Unsupported("a program without `fn main`", "main", None)
     check_supported(functions, function_lines)
-    texts = Texts(source.split("\n"))
+    texts = Texts(source.split("\n"), prefix)
     texts.add(main_call[0], main_call[1], "<program>", "main")  # site 0: the main() line
     literals = Literals(prefix)
     bodies = []
@@ -577,6 +596,7 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
         *literals.definitions(),
         "",
         "/* the error texts: one site for each place that can stop the program */",
+        *texts.long,
         *table,
         "",
         *(rename(d) for d in declarations),

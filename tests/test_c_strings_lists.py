@@ -53,6 +53,8 @@ TRAPS = {
     "give_frozen": (program("let a = [1]\nlet mut b = [2]\nprint(b)\nb = a"),
                     "cannot give 'b' a frozen value"),
     "empty_min": (program("let xs: list[str] = []\nprint(min(xs))"), "min needs at least one"),
+    "long_line_trap": (program('let mut s = ""\ns += "' + "é" * 3000 + '"\nprint(s[3000])'),
+                       "index 3000 is out of range"),
     "empty_max": (program("let xs: list[float] = []\nprint(max(xs))"), "max needs at least one"),
     "too_big": (program('let mut s = "é"\nfor i in range(30):\n    s += s\n    print(len(s))'),
                 "the result is too big (limit 10000000 items)"),
@@ -68,6 +70,8 @@ FINE = {
     "long_literal": program(f'let s = "{LONG}"\nprint(len(s), s[0], s[3], s[4], s[5], s[-1], '
                             f's[5000], s[-5000])\nprint(s == s + "", [s[63], s[64], s[65]])\n'
                             "print(s)"),
+    # a source line too long for one C "..." is part of the error text of its sites
+    "long_line": program('let mut s = ""\ns += "' + "x" * 6000 + '"\nprint(len(s), s[5999])'),
     "empty_things": program('let s = ""\nlet xs: list[str] = []\nprint(len(s), s, [s], xs, str(xs))\n'
                             "print(s + s == s, xs == xs)\nfor x in xs:\n    print(x)"),
 }
