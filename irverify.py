@@ -53,7 +53,8 @@ FIXED["str.get"] = ((STR, I64), STR)
 
 # these have a type rule that depends on the operand types: checked in `generic`
 GENERIC = ("copy", "eq", "ne", "tostr", "list.new", "list.push", "list.get", "list.set",
-           "list.pop", "list.len", "list.is_frozen", "freeze", "some", "none", "ok", "err", "is_some", "is_ok",
+           "list.pop", "list.len", "list.is_frozen", "list.copy", "freeze", "some", "none", "ok", "err",
+           "is_some", "is_ok",
            "unwrap", "unwrap_err", "call", "print")
 
 NEEDS_NAME = ("list.push", "list.set", "list.pop")  # the variable a change went through
@@ -230,7 +231,7 @@ class Checker:
             if need(0):
                 self.dst_kind(instr, "list")
         elif op in ("list.push", "list.get", "list.set", "list.pop", "list.len",
-                    "list.is_frozen"):
+                    "list.is_frozen", "list.copy"):
             self.list_instruction(instr, types, need)
         elif op == "freeze":
             if need(1):
@@ -273,7 +274,7 @@ class Checker:
     def list_instruction(self, instr, types, need):
         op = instr.op
         counts = {"list.push": (2,), "list.get": (2,), "list.set": (3,), "list.pop": (1, 2),
-                  "list.len": (1,), "list.is_frozen": (1,)}[op]
+                  "list.len": (1,), "list.is_frozen": (1,), "list.copy": (1,)}[op]
         if not need(*counts):
             return
         if types[0].name != "list":
@@ -292,6 +293,8 @@ class Checker:
             self.result(instr, I64)
         elif op == "list.is_frozen":
             self.result(instr, BOOL)
+        elif op == "list.copy":
+            self.result(instr, types[0])
         else:
             self.result(instr, item)
 

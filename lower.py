@@ -899,35 +899,22 @@ class FunctionLowerer:
     def for_list(self, variable, items, body, line):
         """`for x in xs`: the interpreter loops over a COPY of the list made when the loop
         starts (interpreter.iterate), so a body that appends to xs or changes its items does
-        not change the loop. The copy is made with list.new + list.push (items shared, as in
-        the interpreter's list(items)), then a counter runs over the copy."""
+        not change the loop. `list.copy` makes that copy (the items are shared, as in the
+        interpreter's list(items)), then a counter runs over it."""
         kind = self.kind(items)
         if kind.name != "list":
             raise NotLowered(f"`for` over {kind} is not lowered", line)
         item_kind = kind.args[0]
         source = self.expr(items)
         name, number = self.label("for")
-        copy_head, copy_body, head, inside, nxt, end = (
-            f"{name}{number}_{part}" for part in ("copy", "copyitem", "head", "body", "next",
-                                                  "end"))
+        test, inside, nxt, end = (f"{name}{number}_{part}"
+                                  for part in ("test", "body", "next", "end"))
         snapshot, count, index = self.temp(kind), self.temp(I64), self.temp(I64)
-        self.emit("list.new", snapshot)
-        self.emit("list.len", count, (source,))
+        self.emit("list.copy", snapshot, (source,), line)
+        self.emit("list.len", count, (Local(snapshot),))
         self.emit("copy", index, (Const(0),))
-        self.terminate(Jump(copy_head))
-        self.start(copy_head)
-        more = self.value("lt.i", (Local(index), Local(count)), BOOL)
-        self.terminate(Branch(more, copy_body, head))
-        self.start(copy_body)
-        item = self.value("list.get", (source, Local(index)), item_kind, None, line)
-        self.emit("list.push", None, (Local(snapshot), item), line, name="")
-        self.emit("add.i", index, (Local(index), Const(1)), line)
-        self.terminate(Jump(copy_head))
-        # the loop itself, over the copy
-        self.start(head)
-        self.emit("copy", index, (Const(0),))
-        self.terminate(Jump(f"{name}{number}_test"))
-        self.start(f"{name}{number}_test")
+        self.terminate(Jump(test))
+        self.start(test)
         more = self.value("lt.i", (Local(index), Local(count)), BOOL)
         self.terminate(Branch(more, inside, end))
         self.start(inside)
@@ -943,7 +930,7 @@ class FunctionLowerer:
         self.terminate(Jump(nxt))
         self.start(nxt)
         self.emit("add.i", index, (Local(index), Const(1)), line)
-        self.terminate(Jump(f"{name}{number}_test"))
+        self.terminate(Jump(test))
         self.start(end)
 
     def match(self, children):

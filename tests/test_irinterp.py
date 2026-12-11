@@ -173,6 +173,24 @@ class OtherInstructions(unittest.TestCase):
                                                       ("n", "i64")])
         self.assertEqual(out, "[1] 5 1\n")
 
+    def test_list_copy_is_shallow_and_changeable(self):
+        """The copy has its own items list (a push does not show), shares the inner lists, and
+        is changeable even when the original is frozen."""
+        out = self.prints("inner = list.new", "xs = list.new",
+                          'list.push xs, inner name="" @ line 1',
+                          "ys = list.copy xs @ line 1",
+                          'list.push ys, inner name="ys" @ line 1',
+                          'list.push inner, 7 name="inner" @ line 1',
+                          "print xs, ys", "frozen = freeze xs", "zs = list.copy frozen @ line 1",
+                          "a = list.is_frozen zs", 'list.push zs, inner name="zs" @ line 1',
+                          "z = list.get zs, 0 @ line 1", "b = list.is_frozen z",
+                          "print a, b",
+                          locals_=[("inner", "list<i64>"), ("xs", "list<list<i64>>"),
+                                   ("ys", "list<list<i64>>"), ("frozen", "list<list<i64>>"),
+                                   ("zs", "list<list<i64>>"), ("z", "list<i64>"),
+                                   ("a", "bool"), ("b", "bool")])
+        self.assertEqual(out, "[[7]] [[7], [7]]\nFalse True\n")
+
     def test_index_trap(self):
         _, error = run(body("xs = list.new", "x = list.get xs, 0 @ line 4 col 9",
                             locals_=[("xs", "list<i64>"), ("x", "i64")]))

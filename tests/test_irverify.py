@@ -40,6 +40,17 @@ class Rules(unittest.TestCase):
         self.assertTrue(any(words in message for message in found), found)
         return found
 
+    def test_list_copy(self):
+        ints, strs = list_of(I64), list_of(STR)
+
+        def copy_to(source, target):
+            return one(Function("f", [("a", source)], UNIT, [("b", target)], [
+                Block("entry", [Instr("list.copy", "b", (L("a"),), line=1)], Ret(None))]))
+
+        self.assertEqual(errors_of(copy_to(ints, ints)), [])
+        self.bad(copy_to(ints, strs), "list<str>")
+        self.bad(copy_to(I64, I64), "list.copy takes a list")
+
     # rule 1: terminators and labels
     def test_a_block_without_a_terminator(self):
         f = fib()

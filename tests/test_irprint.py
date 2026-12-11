@@ -43,6 +43,15 @@ class PrintAndParse(unittest.TestCase):
         for program in (Program([fib()]), Program([total()]), Program([sign()]), all_three()):
             self.assertEqual(parse(show(program)), program)
 
+    def test_list_copy_round_trips_through_text_and_json(self):
+        xs = list_of(list_of(STR))
+        program = Program([Function("f", [("a", xs)], UNIT, [("b", xs)], [
+            Block("entry", [Instr("list.copy", "b", (L("a"),), line=3, column=5)], Ret(None))])])
+        self.assertIn("  b = list.copy a @ line 3 col 5\n", show(program))
+        self.assertEqual(parse(show(program)), program)
+        instr = json.loads(as_json(program))["functions"][0]["blocks"][0]["instrs"][0]
+        self.assertEqual(instr["op"], "list.copy")
+
     def test_round_trip_text_to_text(self):
         program = all_three()
         text = show(program)

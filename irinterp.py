@@ -312,6 +312,8 @@ class Machine:
             return deep_copy(a[0], True)
         if op == "list.is_frozen":
             return a[0].frozen
+        if op == "list.copy":  # shallow: the items are shared; the new list is changeable
+            return IRList(list(a[0].items))
         if op in ("list.push", "list.set", "list.pop"):
             if a[0].frozen:
                 raise self.trapped("frozen", instr, instr.name)
