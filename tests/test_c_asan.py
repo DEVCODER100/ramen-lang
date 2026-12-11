@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import cbackend
 import ctools
-from tests import asan, bigfuzz, fuzzgen_lists
+from tests import asan, bigfuzz, fuzzgen_lists, fuzzgen_options
 from tests.helpers import ROOT
 from tests.test_c_backend import core_programs
 from tests.test_c_memory import PROGRAMS
@@ -109,6 +109,16 @@ class AddressSanitizer(unittest.TestCase):
               f"{len(summary['wrong'])} disagreements")
         self.assertEqual(summary["wrong"][:1], [])
         self.assertEqual(summary["count"], len(SEEDS))
+
+    def test_random_programs_with_option_and_result(self):
+        problem = bigfuzz.problem_here()
+        if problem:
+            self.skipTest(problem)
+        summary = bigfuzz.run_seeds(range(150), fuzzgen_options.program, sanitize=True)
+        print(f"\nAddressSanitizer fuzz, Option and Result: {summary['count']} programs "
+              f"compiled and run, {len(summary['wrong'])} disagreements")
+        self.assertEqual(summary["wrong"][:1], [])
+        self.assertEqual(summary["count"], 150)
 
 
 if __name__ == "__main__":
