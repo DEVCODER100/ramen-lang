@@ -12,7 +12,10 @@ import sys
 import tempfile
 import unittest
 
-import ctools
+try:
+    from boxobox import ctools
+except ModuleNotFoundError:  # the language works without BOXoBOX
+    ctools = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAMEN = os.path.join(ROOT, "ramen.py")
@@ -101,7 +104,7 @@ class EngineTests(ClosedPipeCase):
 
 class CompiledTests(ClosedPipeCase):
     def build(self, lines):
-        if ctools.find_zig() is None:
+        if ctools is None or ctools.find_zig() is None:
             self.skipTest("zig is not installed")
         path = self.write("p.rmn", program(lines))
         output = os.path.join(self.folder, "p.exe" if os.name == "nt" else "p")

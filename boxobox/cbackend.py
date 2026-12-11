@@ -779,7 +779,7 @@ def c_from_file(path, target="windows", prefix=""):
     same problem `ramen run --ir` would report) or Unsupported."""
     import os
 
-    import ctools
+    from boxobox import ctools
     import lower
     import nativecheck
     from checker import check

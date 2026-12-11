@@ -15,11 +15,11 @@ import os
 import tempfile
 import unittest
 
-import cbackend
-import ctools
+from boxobox import cbackend
+from boxobox import ctools
 import lower
 from tests.helpers import ROOT
-from tests.test_c_fuzz import batch_source
+from tests.boxobox.test_c_fuzz import batch_source
 from tests.test_lowering_coverage import FOLDERS
 
 

@@ -452,7 +452,7 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
 
 ### Notes from the C backend (4a)
 
-- **The IR did not change in 4a.** The C backend (`cbackend.py`, design in `CBACKEND.md`)
+- **The IR did not change in 4a.** The C backend (`boxobox/cbackend.py`, design in `CBACKEND.md`)
   translates the numeric core as it is: every slot is a C local, every block a label, every
   terminator a `goto`, `return` or a call of the runtime's trap function.
 - **A `call` is a call site.** Its `line` and `column` (already in the IR since 3b) are what the

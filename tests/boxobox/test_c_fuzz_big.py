@@ -6,7 +6,7 @@ For many more seeds run `python fuzz_long.py --seeds 20000`.
 
 import unittest
 
-from tests import bigfuzz, fuzzgen_big
+from tests.boxobox import bigfuzz, fuzzgen_big
 
 SEEDS = range(2000)
 

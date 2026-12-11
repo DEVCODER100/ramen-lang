@@ -28,7 +28,7 @@ import sys
 import tempfile
 import time
 
-import ctools
+from boxobox import ctools
 
 PROGRAMS = {
     "fib30": """fn fib(n: int) -> int:

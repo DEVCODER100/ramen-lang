@@ -16,11 +16,11 @@ import os
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
-import cbackend
-import ctools
-from tests import asan, fuzzgen_big
+from boxobox import cbackend
+from boxobox import ctools
+from tests.boxobox import asan, fuzzgen_big
 from tests.helpers import ROOT
-from tests.test_c_fuzz import BATCH, batch_source
+from tests.boxobox.test_c_fuzz import BATCH, batch_source
 
 
 def problem_here():
@@ -68,7 +68,7 @@ def compile_batch(job):
 
 def drive(chunk):
     """Run a list of jobs with tests/wsl_driver.py; the results, in the same order."""
-    out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+    out, err, code = ctools.run_in_wsl(["python3", "tests/boxobox/wsl_driver.py"], ROOT,
                                        json.dumps(chunk).encode(), timeout=3000)
     if (err, code) != (b"", 0):
         raise AssertionError(err.decode("utf-8", "replace")[-2000:])

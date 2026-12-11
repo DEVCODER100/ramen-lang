@@ -14,14 +14,14 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-import cbackend
-import ctools
-from tests import asan, bigfuzz, fuzzgen_lists, fuzzgen_options
+from boxobox import cbackend
+from boxobox import ctools
+from tests.boxobox import asan, bigfuzz, fuzzgen_lists, fuzzgen_options
 from tests.helpers import ROOT
-from tests.test_c_backend import core_programs
-from tests.test_c_memory import PROGRAMS
-from tests.test_c_runtime import SOURCE, append_script, list_script
-from tests.test_c_strings_lists import FINE, TRAPS
+from tests.boxobox.test_c_backend import core_programs
+from tests.boxobox.test_c_memory import PROGRAMS
+from tests.boxobox.test_c_runtime import SOURCE, append_script, list_script
+from tests.boxobox.test_c_strings_lists import FINE, TRAPS
 
 SEEDS = range(200)
 

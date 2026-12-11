@@ -15,7 +15,7 @@ import os
 import tempfile
 import unittest
 
-import cbackend
+from boxobox import cbackend
 from ir import I64, STR, Block, Function, Instr, Program, Ret, UNIT, list_of, option_of, result_of
 from irverify import verify
 from tests.ir_samples import C, L

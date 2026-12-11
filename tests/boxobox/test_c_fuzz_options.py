@@ -7,7 +7,7 @@ For many more seeds run `python fuzz_long.py --seeds 20000 --kind options`.
 
 import unittest
 
-from tests import bigfuzz, fuzzgen_options
+from tests.boxobox import bigfuzz, fuzzgen_options
 
 SEEDS = range(300)
 

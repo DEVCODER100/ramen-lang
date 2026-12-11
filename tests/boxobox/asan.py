@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-import ctools
+from boxobox import ctools
 
 # the flags of `ramen build` (warnings too), but for gcc, easier to debug, and with the checkers
 FLAGS = [f for f in ctools.FLAGS if f not in ("-O2", "-mcpu=baseline")] + [

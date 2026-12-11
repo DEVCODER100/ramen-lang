@@ -7,9 +7,9 @@ programs run under AddressSanitizer in test_c_asan.py.
 import re
 import unittest
 
-import cbackend
-import ctools
-from tests.test_c_strings_lists import Built, program
+from boxobox import cbackend
+from boxobox import ctools
+from tests.boxobox.test_c_strings_lists import Built, program
 
 SHOUT = """fn shout(s: str) -> str:
     if len(s) > 0:
