@@ -1,7 +1,9 @@
-"""Runs the programs of tests/fuzzgen_big.py through `ramen run --ir` and the compiled program,
-and compares stdout, stderr and the exit code byte for byte (Part 4b item 5).
+"""Runs random programs through `ramen run --ir` and the compiled program, and compares
+stdout, stderr and the exit code byte for byte (Part 4b item 5). The programs come from a
+generator: tests/fuzzgen_big.py (numbers) or tests/fuzzgen_lists.py (strings and lists).
 
-Used by tests/test_c_fuzz_big.py (fixed seeds, part of the normal test run) and by
+Used by tests/test_c_fuzz_big.py and tests/test_c_fuzz_lists.py (fixed seeds, part of the
+normal test run) and by
 fuzz_long.py (as many seeds as you ask for). The programs are compiled 100 to a C file, each
 with its own prefix, and one run of tests/wsl_driver.py (in WSL on Windows, directly on Linux)
 runs every one of them, exactly like tests/test_c_fuzz.py.
@@ -38,10 +40,10 @@ WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
 
 def translate_one(job):
     """(seed, path, C text or None): one program, made and translated in a worker process."""
-    seed, k, folder = job
+    seed, k, folder, make = job
     path = os.path.join(folder, f"s{seed}.rmn")
     with open(path, "w", encoding="utf-8", newline="\n") as file:
-        file.write(fuzzgen_big.program(seed))
+        file.write(make(seed))
     try:
         return seed, path, cbackend.c_from_file(path, "linux", prefix=f"p{k}_")
     except (cbackend.NotBuildable, cbackend.Unsupported):
@@ -65,16 +67,16 @@ def drive(chunk):
     return json.loads(out)
 
 
-def run_seeds(seeds):
-    """Run every seed. Returns {"count", "refused": [seeds], "wrong": [(seed, ir, exe)],
+def run_seeds(seeds, make=fuzzgen_big.program):
+    """Run every seed of the generator `make` (seed -> program text). Returns {"count", "refused": [seeds], "wrong": [(seed, ir, exe)],
     "kinds": {what happened: how many}, "lines": printed lines}. A program the checker or the C
     backend refuses is counted in `refused`. The work is spread over several processes."""
     seeds = list(seeds)
     with tempfile.TemporaryDirectory() as folder:
         ctools.copy_runtime(folder)
         with ProcessPoolExecutor(WORKERS) as pool:
-            made = list(pool.map(translate_one, [(seed, k, folder) for k, seed in enumerate(seeds)],
-                                 chunksize=20))
+            jobs = [(seed, k, folder, make) for k, seed in enumerate(seeds)]
+            made = list(pool.map(translate_one, jobs, chunksize=20))
         kept = [(k, seed, path, text) for k, (seed, path, text) in enumerate(made) if text]
         refused = [seed for seed, _, text in made if text is None]
         batches = [kept[i:i + BATCH] for i in range(0, len(kept), BATCH)]

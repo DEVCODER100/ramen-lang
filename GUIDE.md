@@ -289,10 +289,10 @@ ramen run --ir file.rmn      run `main` through the IR interpreter
 ## Building a real program (`ramen build`)
 
 `ramen build` turns a program into C, compiles it with `zig cc`, and gives you a program that
-runs without Python. For now it only handles the numeric core: `int`, `float`, `bool`,
-`-> None` functions, `if`/`while`/`for ... in range`, calls (also recursion), `print` of
-numbers and bools, and `int() float() abs() min() max() round(x)`. Strings and lists come in a
-later stage. Design: `CBACKEND.md`.
+runs without Python. It handles `int`, `float`, `bool`, `str` and `list[T]`, `-> None`
+functions, `if`/`while`/`for` over `range` or a list, calls (also recursion), `print`, `len`,
+`str() int() float() abs() min() max() round(x)`, and `append` / `pop`. `Option`, `Result` and
+`match` on them come in a later stage. Design: `CBACKEND.md`.
 
 ```text
 ramen build file.rmn                  make a program: file on Linux, file.exe on Windows
@@ -300,6 +300,7 @@ ramen build file.rmn -o name          choose the name
 ramen build file.rmn --emit-c         also keep file.c, the C code ramen made
 ramen build file.rmn --run            build it, then run it
 ramen build file.rmn --target linux   make a Linux program (also: --target windows)
+ramen build file.rmn --memory-limit 4096   let the program use up to 4096 MB
 ```
 
 - You need zig (Linux: unpack it from ziglang.org/download; Windows:
@@ -312,10 +313,14 @@ ramen build file.rmn --target linux   make a Linux program (also: --target windo
   ("an Application Control policy has blocked this file"). Use `--target linux` and run it in
   WSL (`wsl --install -d Ubuntu` once); `--run` does that for you.
 - A program that uses something else says what and where: `the C backend does not support
-  strings yet (in greet, line 7)` (the line is the exact line of the statement). Only `main` and the functions it calls are compiled.
+  Option yet (in find, line 7)` (the line is the exact line of the statement). Only `main` and
+  the functions it calls are compiled.
+- **Memory, for now:** a compiled program does not free memory yet. A program that makes very
+  many strings or lists stops with `out of memory` at 1024 MB; `--memory-limit` raises that.
 - For speed tests only: `--bench-no-overflow` (int maths wraps around instead of stopping),
-  `--bench-no-positions` (an error shows only its message, line and column). ramen prints a
-  warning when you use them.
+  `--bench-no-positions` (an error shows only its message, line and column),
+  `--bench-no-frozen` (changing a frozen list is not noticed). ramen prints a warning when you
+  use them.
 
 ## Errors
 

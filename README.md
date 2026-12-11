@@ -1,4 +1,4 @@
-# RAMEN v0.5.1
+# RAMEN v0.6.0
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
@@ -100,8 +100,8 @@ ramen build tests/native/fib.rmn --run
 ```
 
 This turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
-`winget install -e --id zig.zig`). For now only `int`, `float` and `bool` programs can be built
-(strings and lists come later). You get a program for the system you are on: `fib` on Linux,
+`winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str` and `list`
+can be built (`Option` and `Result` come later). You get a program for the system you are on: `fib` on Linux,
 `fib.exe` on Windows. `-o name` chooses the name, `--emit-c` keeps the C file, and
 `--target linux` or `--target windows` builds for the other system.
 
@@ -128,7 +128,7 @@ it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you.
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
 | `ramen ir file.rmn [--json] [--verify]` | Show the IR (flat, typed form) of every function that can be lowered, and why the others cannot |
 | `ramen run --ir file.rmn` | Run `main` through the IR interpreter (the same output and errors as `ramen run`) |
-| `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows\|linux]` | Compile to a real program with C and `zig cc` (int, float and bool only, for now). Needs zig |
+| `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows\|linux] [--memory-limit MB]` | Compile to a real program with C and `zig cc` (numbers, strings and lists; not yet `Option`/`Result`). Needs zig |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |

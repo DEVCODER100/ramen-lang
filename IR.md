@@ -279,6 +279,7 @@ Traps: `div_zero` for `div.f floordiv.f mod.f`.
 | `dst = list.len xs` | `list<T> -> i64` | |
 | `dst = freeze a` | `T -> T` (deep copy, every list inside marked frozen; was `list.freeze` until 3c) | |
 | `dst = list.is_frozen xs` | `list<T> -> bool` (added in 3c) | |
+| `dst = list.copy xs` | `list<T> -> list<T>`: a **new, changeable** list with the same items (shallow: inner lists are shared). Added in Stage 5 | |
 | `dst = range.len a, b, step` | `i64 x3 -> i64`: how many numbers `range(a, b, step)` makes | `range_step`, `range_big` |
 
 A list literal `[a, b, c]` is `list.new` then three `list.push`. (A bulk instruction can be
@@ -309,7 +310,7 @@ the test was not made; the verifier cannot prove that, so the IR interpreter tra
 lowering when it has already decided to fail, e.g. a `match` with no case, which the checker
 makes impossible; most traps happen inside the instructions above).
 
-That is **55 instructions + 4 terminators**. Things that are *not* instructions because they
+That is **56 instructions + 4 terminators**. Things that are *not* instructions because they
 lower to the ones above: `abs`, `min`, `max` (compare + branch), `sum` (a loop), `len` (the
 per-type `.len`), `xs.len()`, `x += 1`. (`str(x)` of a list/Option/Result is `tostr`
 since 3c.)
@@ -355,10 +356,10 @@ tests can write IR by hand and check `parse(print(x)) == x`.
 - **`for x in xs`** (a list) (**changed in 3c**): the interpreter (and the VM) loop over a
   **copy** of the list made when the loop starts (`interpreter.iterate` returns `list(items)`),
   so a body that appends to `xs`, or changes an item it has not reached yet, does not change the
-  loop. The "length read each round" idea was wrong. Lowering makes the copy with existing
-  instructions (`list.new`, then `list.get` + `list.push` for each item: the items themselves are
-  shared, as in Python's `list(items)`), then a counter `k` from 0 to `n` with
-  `x = list.get copy, k`. A backend may skip the copy when the list is frozen.
+  loop. The "length read each round" idea was wrong. Lowering makes the copy with `list.copy`
+  (the items themselves are shared, as in Python's `list(items)`; **changed in Stage 5**: until
+  v0.5.1 it was `list.new` and a loop of `list.get` + `list.push`), then a counter `k` from 0 to
+  `n` with `x = list.get copy, k`. A backend may skip the copy when the list is frozen.
 - **`and` / `or`**: short-circuit with a `branch`: `a and b` is "`r = copy a`; if `r` then `r = copy b`".
   Strict code only has bools here, so the result is a bool.
 - **`break` / `continue`**: `jump` to the loop's exit block / to its "next round" block (the
@@ -463,3 +464,11 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
   numbers. (The three Python engines crash on that range today: RESEARCH_LOG entry H1.)
 - The trap kinds and texts of section 4 are copied into the C file from `irinterp.MESSAGES`
   at build time, so there is one source of truth for the words.
+
+### Stage 5: `list.copy`
+
+- **Added** `dst = list.copy xs` (STAGE5_DESIGN.md section 6, the Author's approval; MEMORY.md
+  question 6). **Why:** `for x in xs` needs a copy of the list, and building it took a loop of
+  seven instructions in two blocks. In C it is now one allocation and one `memcpy`, and the
+  reference counting of Stage 6 has one place to handle instead of a loop.
+- No program prints anything different: the copy was already there.

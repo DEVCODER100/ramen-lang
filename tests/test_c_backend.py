@@ -1,4 +1,4 @@
-"""The C backend (cbackend.py): IR -> C for the numeric core (CBACKEND.md).
+"""The C backend (cbackend.py): IR -> C (CBACKEND.md, STAGE5_DESIGN.md).
 
 Here: every program of tests/native is either translated to C that zig compiles with no
 warnings (for Windows and for Linux), or refused with a clear "does not support ... yet"
@@ -18,6 +18,8 @@ import ctools
 from tests.helpers import ROOT
 
 NATIVE = sorted(glob.glob(os.path.join(ROOT, "tests", "native", "*.rmn")))
+# the programs that use Option or Result, which native code does not have yet (Stage 7)
+NOT_YET = {"brackets", "option_find", "result_parser", "to_text"}
 
 
 def translate(path, target="linux"):
@@ -34,31 +36,30 @@ def core_programs():
 
 class TranslationTests(unittest.TestCase):
     def test_every_native_program_is_translated_or_refused(self):
-        translated = 0
+        refused = set()
         for path in NATIVE:
-            with self.subTest(program=os.path.basename(path)):
+            name = os.path.basename(path)[:-4]
+            with self.subTest(program=name):
                 text, refusal = translate(path)
                 if text is None:
-                    self.assertRegex(refusal, r"^the C backend does not support .+ yet "
-                                              r"\(in \w+, line \d+\)$")
+                    refused.add(name)
+                    self.assertRegex(refusal, r"^the C backend does not support (Option|Result) "
+                                              r"yet \(in \w+, line \d+\)$")
                 else:
-                    translated += 1
                     self.assertIn("int main(void)", text)
-        self.assertGreaterEqual(translated, 18)  # the numeric core programs of 4a
+        self.assertEqual(refused, NOT_YET)  # since Stage 5 strings and lists are translated
 
     def test_refusal_lines_are_exact(self):
-        """Part 4b item 2: every instruction has a line, so the line is the real one (these four
-        said one line too early in 4a). Checked against the source text itself."""
-        for name, word in (("give_frozen_trap", "list.new"), ("list_loops", "list.new"),
-                           ("pop_index_trap", "list.new"), ("too_big_trap", "strings")):
+        """Part 4b item 2: every instruction has a line, so the line is the real one. Checked
+        against the source text itself."""
+        for name in sorted(NOT_YET):
             path = os.path.join(ROOT, "tests", "native", name + ".rmn")
             with self.subTest(name):
                 refusal = translate(path)[1]
                 line = int(re.search(r"line (\d+)", refusal).group(1))
                 with open(path, encoding="utf-8") as file:
                     text = file.read().splitlines()[line - 1]
-                self.assertIn("[" if word == "list.new" else '"', text)
-                self.assertIn(word, refusal)
+                self.assertRegex(text, r"Option|Result|Some|None|Ok|Err|\w\(")
 
     def test_refusal_names_the_type_and_the_line(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -66,11 +67,22 @@ class TranslationTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as file:
                 file.write('fn shout(n: int) -> int:\n    return n * 2\n\n'
                            'fn greet(n: int) -> None:\n    let x = shout(n)\n'
-                           '    print("hello", x)\n\nfn main() -> None:\n    greet(3)\n\nmain()\n')
+                           '    print("hello", Some(x))\n\n'
+                           'fn main() -> None:\n    greet(3)\n\nmain()\n')
             text, refusal = translate(path)
         self.assertIsNone(text)
-        self.assertEqual(refusal, "the C backend does not support strings yet "
-                                  "(in greet, line 6)")  # the print line (4a said 5)
+        self.assertEqual(refusal, "the C backend does not support Option yet "
+                                  "(in greet, line 6)")  # the print line
+
+    def test_a_list_of_options_is_refused_by_the_name_of_what_is_inside(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "inside.rmn")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write('fn main() -> None:\n    let xs: list[list[Option[int]]] = []\n'
+                           '    print(len(xs))\n\nmain()\n')
+            text, refusal = translate(path)
+        self.assertIsNone(text)
+        self.assertEqual(refusal, "the C backend does not support Option yet (in main, line 2)")
 
     def test_functions_main_does_not_call_are_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -99,7 +111,8 @@ class TranslationTests(unittest.TestCase):
 
 
 class CompileTests(unittest.TestCase):
-    """The C of every core program compiles with zig, with no warnings, for both targets."""
+    """The C of every translated program compiles with zig, with no warnings, for both
+    targets."""
 
     def test_core_programs_compile_without_warnings(self):
         if ctools.find_zig() is None:
@@ -214,10 +227,10 @@ class BuildCommandTests(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_not_in_the_core(self):
-        out, err, code = ramen(["build", os.path.join("tests", "native", "strings.rmn"),
+        out, err, code = ramen(["build", os.path.join("tests", "native", "option_find.rmn"),
                                 "-o", os.path.join(self.folder, "s.exe")])
         self.assertEqual(code, 1)
-        self.assertTrue(err.startswith("BuildError: the C backend does not support strings yet"
+        self.assertTrue(err.startswith("BuildError: the C backend does not support Option yet"
                                        " (in "), err)
         self.assertFalse(os.path.exists(os.path.join(self.folder, "s.exe")))
 

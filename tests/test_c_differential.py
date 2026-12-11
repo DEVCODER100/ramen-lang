@@ -1,6 +1,6 @@
 """The differential tests of the C backend (CBACKEND.md sections 5h and 6).
 
-Every program of tests/native that is in the numeric core is built by zig and run, and it must
+Every program of tests/native that the C backend translates is built by zig and run, and it must
 print exactly what `ramen run --ir` prints: the same bytes on stdout, the same bytes on stderr
 (the whole error: call trail, message, `-->` line, the source line with `^`, `Fix:`) and the
 same exit code.
@@ -11,6 +11,7 @@ let our .exe files run, the Windows builds are compared with `ramen run --ir` on
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -57,9 +58,28 @@ class CDifferentialTests(unittest.TestCase):
     def test_enough_programs(self):
         names = {os.path.basename(p) for p in self.programs}
         for wanted in ("fib.rmn", "deep_recursion.rmn", "int_min.rmn", "float_specials.rmn",
-                       "compare_ops.rmn", "call_site_first.rmn", "call_site_second.rmn"):
+                       "compare_ops.rmn", "call_site_first.rmn", "call_site_second.rmn",
+                       "strings.rmn", "lists.rmn", "matrix.rmn", "frozen_trap.rmn",
+                       "too_big_trap.rmn", "string_index_trap.rmn", "min_max.rmn"):
             self.assertIn(wanted, names)
-        self.assertGreaterEqual(len(names), 25)
+        self.assertGreaterEqual(len(names), 46)
+
+    def test_no_program_comes_near_the_memory_limit(self):
+        """Stage 5 frees nothing, and a program stops at 1024 MB. The test programs must stay far
+        below that, or a test could fail for the wrong reason. The report the runtime writes
+        with RAMEN_MEMORY_REPORT says how much each one used."""
+        self.need_wsl()
+        for path in self.programs:
+            with self.subTest(os.path.basename(path)):
+                _, err, _ = ctools.run_in_wsl(
+                    ["env", "RAMEN_MEMORY_REPORT=1", ctools.wsl_path(self.built[path, "linux"])],
+                    ROOT)
+                report = re.search(rb"ramen memory: (\d+) blocks made, (\d+) freed, "
+                                   rb"(\d+) bytes in use\n\Z", err)
+                self.assertIsNotNone(report, err[-300:])
+                made, freed, used = map(int, report.groups())
+                self.assertEqual(freed, 0)  # Stage 5 frees nothing (Stage 6: made == freed)
+                self.assertLess(used, 100 * 1024 * 1024)
 
     def test_same_bytes_as_the_ir_interpreter_in_wsl(self):
         self.need_wsl()

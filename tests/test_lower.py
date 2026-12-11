@@ -260,8 +260,9 @@ fn f(o: Option[int], r: Result[int, str]) -> int:
 
     def test_for_over_a_list_copies_it_first(self):
         text = self.text("fn f(xs: list[str]) -> None:\n    for x in xs:\n        print(x)\n", "f")
-        self.assertIn("for1_copy:", text)
+        self.assertIn("t0 = list.copy xs @ line 2", text)
         self.assertIn("x = list.get t0, t2 @ line 2", text)
+        self.assertNotIn("list.push", text)  # the copy is one instruction, not a loop
 
     def test_mixed_comparison_not_lowered(self):
         self.skipped("""\

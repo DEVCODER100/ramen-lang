@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.5.1)
+# RAMEN language specification (v0.6.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -607,25 +607,33 @@ trail) and the exit code are those of `ramen run`; `tests/native/`, `tests/test_
 and the random programs of `tests/test_ir_fuzz.py`
 check that on the tree walker, the VM and the IR interpreter.
 
-### The C backend (Step 4, part 4a: the numeric core)
+### The C backend (numbers, strings and lists)
 
-`ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux]` compiles `main`
-and every function it calls: IR (`cbackend.py`) -> one C file + `runtime/ramen_rt.h` ->
-`zig cc` -> a program. The design is in `CBACKEND.md`.
+`ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]`
+compiles `main` and every function it calls: IR (`cbackend.py`) -> one C file +
+`runtime/ramen_rt.h` -> `zig cc` -> a program. The design is in `CBACKEND.md` and, for strings
+and lists, `STAGE5_DESIGN.md`.
 
-- **What it compiles:** the numeric core of the IR only (`int`, `float`, `bool`, `None`, the
-  instructions of IR.md for them, `call` and `print`). Anything else is refused before any C
-  is written: "the C backend does not support strings yet (in f, line N)", exit code 1.
-  Since v0.5.0 `N` is the exact line (every IR instruction carries the line of its statement).
+- **What it compiles:** `int`, `float`, `bool`, `None`, `str` and `list[T]` (also lists of
+  lists), with every IR instruction for them. `Option` and `Result` are not compiled yet: such
+  a program is refused before any C is written, with "the C backend does not support Option yet
+  (in f, line N)", exit code 1.
 - **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
   stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and
   exit code 1. The file name is shown relative to the folder the program runs in, like
-  `ramen.py` does. Checked by `tests/test_c_differential.py` (every core program of
-  `tests/native/`) and `tests/test_c_fuzz.py` (563 random programs).
+  `ramen.py` does. Checked by `tests/test_c_differential.py` (every program of `tests/native/`
+  that can be built), `tests/test_c_strings_lists.py` (each way a string or list operation can
+  stop a program) and thousands of random programs (`tests/test_c_fuzz*.py`). There is one
+  difference on purpose: the memory limit below.
 - **Rules kept exactly:** checked int arithmetic (no undefined behaviour in C), floor division
   and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
   like CPython, `int()` and `round()` of nan, inf and too big floats, the 1,000,000 range limit,
-  the 100-deep call limit, and float text exactly like Python's `repr`.
+  the 100-deep call limit, and float text exactly like Python's `repr`. A string's length and
+  indexes count characters, not bytes; `+` stops above 10,000,000 characters; a string printed
+  inside a list is quoted exactly like Python's `repr` (which characters are written as escapes
+  comes from the Python that builds the program); `let` freezes a copy, deeply.
+- **Memory, until Stage 6:** a compiled program never gives memory back, and stops with a
+  runtime error when it has taken 1024 MB. `--memory-limit MB` builds it with another limit.
 - **Targets:** by default a program for the system `ramen` runs on. `--target linux` makes a
   static Linux program (`x86_64-linux-musl`; on Windows it runs in WSL), `--target windows` a
   Windows `.exe`. Windows Smart App Control (when on) refuses to start
@@ -727,6 +735,12 @@ compilation (`--native` refuses `-> None` and everything else it did not support
 These are bugs or surprises that are written down so that nobody is confused by them. They
 are not part of the language contract and may change.
 
+- **Until Stage 6, compiled programs have a memory limit.** They never free memory, so a
+  program that keeps making new strings or lists, even one that holds only a few at a time,
+  reaches 1024 MB and stops with `RuntimeError: out of memory: this compiled program reached
+  its limit of 1024 MB`, where `ramen run` would go on. `ramen build file.rmn
+  --memory-limit 4096` raises the limit. For the same reason `s += x` in a long loop is slow
+  and memory-hungry in a compiled program: every step keeps the old string.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.

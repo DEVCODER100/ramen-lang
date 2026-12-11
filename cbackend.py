@@ -1,42 +1,54 @@
-"""The C backend, part 4a: the IR of the numeric core -> one C file (CBACKEND.md).
+"""The C backend: the IR of numbers, strings and lists -> one C file (CBACKEND.md and, for
+strings and lists, STAGE5_DESIGN.md).
 
 `main` and every function it calls become C functions; basic blocks become labels and
 `goto`s; each IR slot becomes a typed C local. The rules (checked arithmetic, floor division,
-float printing, the 100-deep call limit, the error text) live in runtime/ramen_rt.h; this file
-only translates instructions and writes the table of error texts.
+float printing, the 100-deep call limit, strings, lists, the error text) live in
+runtime/ramen_rt.h; this file only translates instructions, writes one line for each list type
+the program uses, the string literals, and the table of error texts.
 
 The error texts are made here, at build time, with the same rules as ramen.print_problem, so a
 compiled program prints exactly what `ramen run --ir` prints. Only the file name (relative to
 the folder the program runs in) and the numbers inside some messages are filled in at run time.
 
-Only the numeric core is translated: int (i64), float (f64), bool and unit. Anything else gives
-`Unsupported`: "the C backend does not support strings yet (in greet, line 7)".
+Translated: int (i64), float (f64), bool, unit, str and list<T>. Option and Result give
+`Unsupported`: "the C backend does not support Option yet (in find, line 7)".
 """
 
+import functools
 import re
+import sys
 
 import irinterp
-from interpreter import MAX_DEPTH, MAX_RANGE
-from ir import BOOL, F64, I64, UNIT, Branch, Const, Jump, Local, Ret, Trap
+from interpreter import MAX_DEPTH, MAX_LENGTH, MAX_RANGE
+from ir import BOOL, F64, I64, STR, UNIT, Branch, Const, Jump, Local, Ret, Trap
 
-C_TYPES = {I64: "int64_t", F64: "double", BOOL: "bool", UNIT: "void"}
+# the C type of each simple IR type (a list's type is made by `list_name`)
+C_TYPES = {I64: "int64_t", F64: "double", BOOL: "bool", STR: "rt_str *", UNIT: "void"}
+# what the runtime calls each simple type in the names of its helpers (rt_i64_show, ...)
+SHORT = {I64: "i64", F64: "f64", BOOL: "bool", STR: "str"}
 
-# what each type outside the core is called in a "does not support" message
-TYPE_WORDS = {"str": "strings", "list": "lists", "option": "Option", "result": "Result"}
+# what each type that is not translated is called in a "does not support" message
+TYPE_WORDS = {"option": "Option", "result": "Result"}
 
 CHECKED_INT = {"add.i": "rt_add_i", "sub.i": "rt_sub_i", "mul.i": "rt_mul_i",
                "floordiv.i": "rt_floordiv_i", "mod.i": "rt_mod_i", "truediv.i": "rt_truediv_i",
                "div.f": "rt_div_f", "floordiv.f": "rt_floordiv_f", "mod.f": "rt_mod_f"}
 PLAIN_FLOAT = {"add.f": "+", "sub.f": "-", "mul.f": "*"}
 COMPARE = {"lt": "<", "le": "<=", "gt": ">", "ge": ">=", "eq": "==", "ne": "!="}
-CORE_OPS = ({"copy", "i2f", "f2i", "round", "neg.i", "neg.f", "not", "call", "print",
-             "range.len"} | set(CHECKED_INT) | set(PLAIN_FLOAT) | {"eq", "ne"}
-            | {f"{c}.{t}" for c in ("lt", "le", "gt", "ge") for t in ("i", "f")})
+LIST_OPS = {"list.new", "list.push", "list.get", "list.set", "list.pop", "list.len",
+            "list.is_frozen", "list.copy", "freeze"}
+SUPPORTED_OPS = ({"copy", "i2f", "f2i", "round", "neg.i", "neg.f", "not", "call", "print",
+                  "range.len", "str.concat", "str.len", "str.get", "tostr", "eq", "ne"}
+                 | set(CHECKED_INT) | set(PLAIN_FLOAT) | LIST_OPS
+                 | {f"{c}.{t}" for c in ("lt", "le", "gt", "ge") for t in ("i", "f", "s")})
 
 # the trap kinds of ramen_rt.h, in its order
-KINDS = ("overflow", "div_zero", "convert", "round", "range_step", "range_big", "too_deep")
+KINDS = ("overflow", "div_zero", "convert", "round", "range_step", "range_big", "too_deep",
+         "index", "pop_empty", "pop_index", "too_big", "at_site", "no_memory")
 C_KINDS = {"overflow": "RT_OVERFLOW", "div_zero": "RT_DIV_ZERO", "range_step": "RT_RANGE_STEP",
            "range_big": "RT_RANGE_BIG"}
+NAMED_TRAPS = ("let_mut_frozen", "give_frozen", "empty")  # their message has a name in it
 
 
 class Unsupported(Exception):
@@ -48,7 +60,60 @@ class Unsupported(Exception):
         self.what, self.function, self.line = what, function, line
 
 
-# ----- which functions, and are they in the core? -----
+# ----- types -----
+
+def innermost(kind):
+    """The type inside all the lists: list<list<str>> -> str."""
+    while kind.name == "list":
+        kind = kind.args[0]
+    return kind
+
+
+def depth(kind):
+    """How many lists are around the innermost type."""
+    n = 0
+    while kind.name == "list":
+        kind, n = kind.args[0], n + 1
+    return n
+
+
+def supported(kind):
+    return innermost(kind) in C_TYPES
+
+
+def type_word(kind):
+    inside = innermost(kind)
+    return TYPE_WORDS.get(inside.name, str(inside))
+
+
+def list_name(kind):
+    """The C name of a list type: list<i64> -> list_i64, list<list<str>> -> list_list_str."""
+    n, base = depth(kind), SHORT[innermost(kind)]
+    return "list_" * n + base if n <= 4 else f"list{n}_{base}"
+
+
+def c_type(kind):
+    return f"{list_name(kind)} *" if kind.name == "list" else C_TYPES[kind]
+
+
+def helper(kind, what):
+    """The function that does `eq`, `show` or `freeze` for values of this type."""
+    return f"{list_name(kind)}_{what}" if kind.name == "list" else f"rt_{SHORT[kind]}_{what}"
+
+
+def list_types(functions):
+    """Every list type the functions use, inner types first."""
+    found = {}
+    for function in functions:
+        kinds = [function.returns] + [k for _, k in function.params + function.locals]
+        for kind in kinds:
+            while kind.name == "list":
+                found[list_name(kind)] = kind
+                kind = kind.args[0]
+    return sorted(found.values(), key=depth)
+
+
+# ----- which functions, and can they be translated? -----
 
 def reachable(program, start="main"):
     """`start` and every function it calls (directly or not), in program order."""
@@ -63,41 +128,52 @@ def reachable(program, start="main"):
     return [f for f in program.functions if f.name in seen]
 
 
-def type_word(kind):
-    return TYPE_WORDS.get(kind.name, str(kind))
-
-
-def check_core(functions, function_lines):
-    """Raise Unsupported for the first thing outside the numeric core."""
+def check_supported(functions, function_lines):
+    """Raise Unsupported for the first thing that cannot be translated."""
     for function in functions:
         fn_line = function_lines.get(function.name)
         slots = function.slots()
         for _, kind in function.params:
-            if kind not in C_TYPES or kind == UNIT:
+            if not supported(kind) or kind == UNIT:
                 raise Unsupported(type_word(kind), function.name, fn_line)
-        if function.returns not in C_TYPES:
+        if not supported(function.returns):
             raise Unsupported(type_word(function.returns), function.name, fn_line)
         near = fn_line
         for block in function.blocks:
             for instr in block.instrs:
                 near = instr.line or near
-                if instr.op not in CORE_OPS:
-                    raise Unsupported(f"the instruction {instr.op}", function.name, near)
                 for operand in list(instr.args) + ([Local(instr.dst)] if instr.dst else []):
                     kind = (slots[operand.name] if isinstance(operand, Local)
                             else operand.type)
-                    if kind not in C_TYPES:
+                    if not supported(kind):
                         raise Unsupported(type_word(kind), function.name, near)
+                if instr.op not in SUPPORTED_OPS:
+                    raise Unsupported(f"the instruction {instr.op}", function.name, near)
             term = block.terminator
             near = getattr(term, "line", None) or near
-            if isinstance(term, Trap) and term.kind not in C_KINDS:
+            if isinstance(term, Trap) and term.kind not in (*C_KINDS, *NAMED_TRAPS, "internal"):
                 raise Unsupported(f"the trap {term.kind}", function.name, near)
         for _, kind in function.locals:  # a slot no instruction touches
-            if kind not in C_TYPES:
+            if not supported(kind):
                 raise Unsupported(type_word(kind), function.name, fn_line)
 
 
 # ----- C text helpers -----
+
+@functools.lru_cache(maxsize=None)
+def unprintable_ranges():
+    """The code points from 128 up that repr() writes as an escape, as (first, last) pairs.
+    Asked of the Python doing the build, because the Unicode tables differ between Python
+    versions: the compiled program then quotes strings like `ramen run` on the same computer."""
+    pairs = []
+    for code in range(128, sys.maxunicode + 1):
+        if not chr(code).isprintable():
+            if pairs and pairs[-1][1] == code - 1:
+                pairs[-1][1] = code
+            else:
+                pairs.append([code, code])
+    return tuple((first, last) for first, last in pairs)
+
 
 def c_string(text):
     """A C string literal of `text` (UTF-8, escaped so any byte is safe)."""
@@ -133,14 +209,57 @@ def c_const(const):
     return f"{value.hex()} /* {value!r} */" if value.hex() != "0x0.0p+0" else "0.0"
 
 
+LONGEST_STRING = 4000  # C compilers need not accept a longer "..." (and zig warns above 4095)
+
+
+def byte_array(name, data):
+    """`data` (bytes) as a C array that ends in 0: for a text too long for "..."."""
+    return f"static const unsigned char {name}[] = {{{', '.join(map(str, data))}, 0}};"
+
+
+class Literals:
+    """The string literals of a program. Each text is made once: a fixed rt_str in the program
+    (not `const`: its position table may be filled in while it runs)."""
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.numbers = {}  # text -> number
+
+    def operand(self, text):
+        return f"(&{self.prefix}S{self.numbers.setdefault(text, len(self.numbers))})"
+
+    def definitions(self):
+        out = []
+        for text, number in self.numbers.items():
+            name, data = f"{self.prefix}S{number}", text.encode("utf-8")
+            if len(data) <= LONGEST_STRING:
+                source = c_string(text)
+            else:
+                out.append(byte_array(f"{name}_bytes", data))
+                source = f"(const char *){name}_bytes"
+            out.append(f"static rt_str {name} = {{{len(text)}, {len(data)}, {source}, NULL}};")
+        return out
+
+
 # ----- the error texts (the same rules as ramen.print_problem) -----
 
 class Texts:
     """Builds the table of sites: each place that can trap, and each call."""
 
-    def __init__(self, source_lines):
+    def __init__(self, source_lines, prefix=""):
         self.source = source_lines
+        self.prefix = prefix
         self.sites = []  # C initialisers, in site number order
+        self.long = []  # definitions of the texts too long for "...", used by the sites
+
+    def c_text(self, text):
+        """C for one text of a site (a very long source line is part of its error text)."""
+        data = text.encode("utf-8")
+        if len(data) <= LONGEST_STRING:
+            return c_string(text)
+        name = f"{self.prefix}T{len(self.long)}"
+        self.long.append(byte_array(name, data))
+        return f"(const char *){name}"
 
     def line_text(self, line):
         """What ramen.source_line gives: the line, rstripped, tabs as spaces; None if absent."""
@@ -169,18 +288,18 @@ class Texts:
             text += f"    {shown.strip()}\n"
         return text
 
-    def add(self, line, column, function, callee=None):
-        """A new site; returns its number. `callee`: the function a call site calls."""
+    def add(self, line, column, function, callee=None, message=None):
+        """A new site; returns its number. `callee`: the function a call site calls.
+        `message`: the whole error text, for a trap with a name in it."""
         line = int(line) if line else 0
         column = int(column) if column else 0
         frame = self.frame(line, function) if line else ""
         arrow = self.arrow(line, column, function) if line else "\n"
         if callee is not None:
             message = irinterp.MESSAGES["too_deep"](callee)
-            deep = f"{c_string(message)}, {c_string(fix_for(message))}"
-        else:
-            deep = "0, 0"
-        self.sites.append(f"{{{line}, {column}, {c_string(frame)}, {c_string(arrow)}, {deep}}}")
+        own = f"{self.c_text(message)}, {self.c_text(fix_for(message))}" if message else "0, 0"
+        self.sites.append(f"{{{line}, {column}, {self.c_text(frame)}, {self.c_text(arrow)}, "
+                          f"{own}}}")
         return len(self.sites) - 1
 
 
@@ -200,31 +319,36 @@ class Marker:
 
 
 def message_parts():
-    """(before, after, fix) of every trap kind, in ramen_rt.h's order."""
-    convert = irinterp.MESSAGES["convert"](Marker()).split("\0")
-    rounding = "cannot round \0".split("\0")  # irinterp.compute, op "round": f"cannot round {x}"
+    """(before, middle, after, fix) of every trap kind, in ramen_rt.h's order."""
+    marker = Marker()
     parts = []
     for kind in KINDS:
-        if kind == "convert":
-            before, after, sample = convert[0], convert[1], convert[0] + "inf" + convert[1]
-        elif kind == "round":
-            before, after, sample = rounding[0], rounding[1], "cannot round inf"
-        elif kind == "too_deep":
-            before, after, sample = "", "", None  # per call site: it names the function
+        if kind in ("too_deep", "at_site", "no_memory"):  # the site or the runtime has the text
+            parts.append(("", "", "", ""))
+            continue
+        if kind == "round":  # irinterp.compute, op "round": f"cannot round {x}"
+            pieces = ["cannot round ", ""]
+        elif kind in ("index", "pop_index"):
+            pieces = irinterp.MESSAGES[kind](marker, marker).split("\0")
+        elif kind == "convert":
+            pieces = irinterp.MESSAGES[kind](marker).split("\0")
         else:
-            before = sample = irinterp.MESSAGES[kind]()
-            after = ""
-        parts.append((before, after, fix_for(sample) if sample else ""))
+            pieces = [irinterp.MESSAGES[kind]()]
+        sample = ("inf" if kind in ("convert", "round") else "1").join(pieces)
+        middle = pieces[1] if len(pieces) == 3 else ""
+        after = pieces[-1] if len(pieces) > 1 else ""
+        parts.append((pieces[0], middle, after, fix_for(sample)))
     return parts
 
 
 # ----- one function -----
 
 class FunctionWriter:
-    def __init__(self, function, texts, line):
+    def __init__(self, function, texts, line, literals=None):
         self.function = function
         self.texts = texts
         self.line = line
+        self.literals = literals
         self.slots = function.slots()
         self.names = {}
         for name in self.slots:
@@ -234,21 +358,26 @@ class FunctionWriter:
     def operand(self, operand):
         if isinstance(operand, Local):
             return self.names[operand.name]
+        if operand.type == STR:
+            return self.literals.operand(operand.value)
         return c_const(operand)
+
+    def kind_of(self, operand):
+        return self.slots[operand.name] if isinstance(operand, Local) else operand.type
 
     def signature(self):
         function = self.function
-        params = ", ".join(f"{C_TYPES[kind]} {self.names[name]}"
+        params = ", ".join(f"{c_type(kind)} {self.names[name]}"
                            for name, kind in function.params) or "void"
         # Not `static`, on purpose (RESEARCH_LOG H13, LLVM issue 219503): for a recursive static
         # function, LLVM's ipsccp pass could guess too small a range for an argument (4 at most,
         # when the recursion passes 10) and the program printed `:` for 10. A function with external
         # linkage gets no guess. Remove this when our zig ships LLVM 23.1.7 or newer,
         # but keep the test (tests/test_c_h13.py).
-        return f"{C_TYPES[function.returns]} {c_name('r_', function.name)}({params})"
+        return f"{c_type(function.returns)} {c_name('r_', function.name)}({params})"
 
-    def site(self, instr, callee=None):
-        return self.texts.add(instr.line, instr.column, self.function.name, callee)
+    def site(self, instr, callee=None, message=None):
+        return self.texts.add(instr.line, instr.column, self.function.name, callee, message)
 
     def write(self):
         function, out = self.function, self.out
@@ -258,7 +387,7 @@ class FunctionWriter:
         out.append(self.signature() + " {")
         for name, kind in function.locals:
             if kind != UNIT:
-                out.append(f"    {C_TYPES[kind]} {self.names[name]} = 0;")
+                out.append(f"    {c_type(kind)} {self.names[name]} = 0;")
         for name, _ in function.params:  # a parameter nobody reads must not make the C compiler warn
             out.append(f"    (void){self.names[name]};")
         for block in function.blocks:
@@ -280,8 +409,8 @@ class FunctionWriter:
         elif op == "i2f":
             self.emit(f"{dst} = (double){args[0]};")
         elif op in ("f2i", "round"):
-            helper = "rt_f2i" if op == "f2i" else "rt_round"
-            self.emit(f"{dst} = {helper}({args[0]}, {self.site(instr)});", instr.line)
+            helper_name = "rt_f2i" if op == "f2i" else "rt_round"
+            self.emit(f"{dst} = {helper_name}({args[0]}, {self.site(instr)});", instr.line)
         elif op in CHECKED_INT:
             self.emit(f"{dst} = {CHECKED_INT[op]}({args[0]}, {args[1]}, {self.site(instr)});",
                       instr.line)
@@ -291,6 +420,15 @@ class FunctionWriter:
             self.emit(f"{dst} = {args[0]} {PLAIN_FLOAT[op]} {args[1]};")
         elif op == "neg.f":
             self.emit(f"{dst} = -({args[0]});")
+        elif op in ("eq", "ne"):
+            kind = self.kind_of(instr.args[0])
+            if kind == STR or kind.name == "list":  # by what is in them, not by the pointer
+                no = "!" if op == "ne" else ""
+                self.emit(f"{dst} = {no}{helper(kind, 'eq')}({args[0]}, {args[1]});")
+            else:
+                self.emit(f"{dst} = {args[0]} {COMPARE[op]} {args[1]};")
+        elif op.endswith(".s") and op[:-2] in COMPARE:
+            self.emit(f"{dst} = rt_str_cmp({args[0]}, {args[1]}) {COMPARE[op[:-2]]} 0;")
         elif op.split(".")[0] in COMPARE:
             self.emit(f"{dst} = {args[0]} {COMPARE[op.split('.')[0]]} {args[1]};")
         elif op == "not":
@@ -298,6 +436,18 @@ class FunctionWriter:
         elif op == "range.len":
             self.emit(f"{dst} = rt_range_len({args[0]}, {args[1]}, {args[2]}, "
                       f"{self.site(instr)});", instr.line)
+        elif op == "str.concat":
+            self.emit(f"{dst} = rt_str_concat({args[0]}, {args[1]}, {self.site(instr)});",
+                      instr.line)
+        elif op == "str.len":
+            self.emit(f"{dst} = {args[0]}->chars;")
+        elif op == "str.get":
+            self.emit(f"{dst} = rt_str_get({args[0]}, {args[1]}, {self.site(instr)});",
+                      instr.line)
+        elif op == "tostr":
+            self.to_string(instr, dst, args[0])
+        elif op in LIST_OPS:
+            self.list_instruction(instr, dst, args)
         elif op == "call":
             site = self.site(instr, instr.callee)
             call = f"{c_name('r_', instr.callee)}({', '.join(args)})"
@@ -306,16 +456,67 @@ class FunctionWriter:
             self.emit("rt_pop();")
         elif op == "print":
             self.print_values(instr)
-        else:  # check_core refuses everything else first
-            raise AssertionError(f"not a core instruction: {op}")
+        else:  # check_supported refuses everything else first
+            raise AssertionError(f"not a translated instruction: {op}")
+
+    def to_string(self, instr, dst, value):
+        """str(x): the text print shows."""
+        kind = self.kind_of(instr.args[0])
+        if kind == STR:
+            self.emit(f"{dst} = {value};")
+        elif kind == BOOL:
+            self.emit(f"{dst} = rt_bool_tostr({value});")
+        elif kind in (I64, F64):
+            self.emit(f"{dst} = rt_{SHORT[kind]}_tostr({value}, {self.site(instr)});", instr.line)
+        else:
+            site = self.site(instr)
+            self.emit(f"rt_text_start({site});", instr.line)
+            self.emit(f"{helper(kind, 'show')}(&rt_text, {value});")
+            self.emit(f"{dst} = rt_text_string({site});")
+
+    def list_instruction(self, instr, dst, args):
+        op = instr.op
+        if op == "freeze":
+            kind = self.kind_of(instr.args[0])
+            if kind.name == "list":
+                self.emit(f"{dst} = {list_name(kind)}_freeze({args[0]}, {self.site(instr)});",
+                          instr.line)
+            else:  # nothing in a number or a string can change
+                self.emit(f"{dst} = {args[0]};")
+            return
+        if op == "list.new":
+            self.emit(f"{dst} = {list_name(self.slots[instr.dst])}_new({self.site(instr)});",
+                      instr.line)
+            return
+        name = list_name(self.kind_of(instr.args[0]))
+        if op == "list.len":
+            self.emit(f"{dst} = {args[0]}->length;")
+        elif op == "list.is_frozen":
+            self.emit(f"{dst} = {args[0]}->frozen;")
+        elif op in ("list.get", "list.copy"):
+            what = op.split(".")[1]
+            self.emit(f"{dst} = {name}_{what}({', '.join(args)}, {self.site(instr)});", instr.line)
+        else:  # a change: its site holds the "frozen" message, with the variable's name
+            site = self.site(instr, message=irinterp.MESSAGES["frozen"](instr.name))
+            if op == "list.pop" and len(args) == 1:
+                args = [*args, "-1"]
+            call = f"{name}_{op.split('.')[1]}({', '.join(args)}, {site})"
+            self.emit(f"{dst} = {call};" if dst else f"{call};", instr.line)
 
     def print_values(self, instr):
         for position, operand in enumerate(instr.args):
             if position:
                 self.emit("rt_print_sp();")
-            kind = self.slots[operand.name] if isinstance(operand, Local) else operand.type
-            helper = {I64: "rt_print_i", F64: "rt_print_f", BOOL: "rt_print_b"}[kind]
-            self.emit(f"{helper}({self.operand(operand)});")
+            kind = self.kind_of(operand)
+            value = self.operand(operand)
+            if kind.name == "list":
+                self.emit(f"rt_text_start({self.site(instr)});", instr.line)
+                self.emit(f"{helper(kind, 'show')}(&rt_text, {value});")
+                self.emit("rt_text_print();")
+            else:
+                function = {I64: "rt_print_i", F64: "rt_print_f", BOOL: "rt_print_b",
+                            STR: "rt_print_s"}[kind]
+                self.emit(f"{function}({value});")
         self.emit("rt_print_nl();")
 
     def terminator(self, term):
@@ -328,8 +529,15 @@ class FunctionWriter:
             self.emit("return;" if term.value is None or self.function.returns == UNIT
                       else f"return {self.operand(term.value)};")
         elif isinstance(term, Trap):
-            site = self.texts.add(term.line, term.column, self.function.name)
-            self.emit(f"rt_fail({site}, {C_KINDS[term.kind]}, NULL);", term.line)
+            if term.kind == "internal":  # after a match that cannot miss: never reached
+                self.emit("rt_internal();")
+            elif term.kind in NAMED_TRAPS:
+                message = irinterp.MESSAGES[term.kind](*(a.value for a in term.args))
+                site = self.texts.add(term.line, term.column, self.function.name, message=message)
+                self.emit(f"rt_fail({site}, RT_AT_SITE, NULL);", term.line)
+            else:
+                site = self.texts.add(term.line, term.column, self.function.name)
+                self.emit(f"rt_fail({site}, {C_KINDS[term.kind]}, NULL);", term.line)
 
 
 # ----- the whole program -----
@@ -345,19 +553,23 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
     functions = reachable(program)
     if not functions:
         raise Unsupported("a program without `fn main`", "main", None)
-    check_core(functions, function_lines)
-    texts = Texts(source.split("\n"))
+    check_supported(functions, function_lines)
+    texts = Texts(source.split("\n"), prefix)
     texts.add(main_call[0], main_call[1], "<program>", "main")  # site 0: the main() line
+    literals = Literals(prefix)
     bodies = []
     for function in functions:
-        writer = FunctionWriter(function, texts, function_lines.get(function.name))
+        writer = FunctionWriter(function, texts, function_lines.get(function.name), literals)
         bodies.append("\n".join(writer.write()))
+    types = list_types(functions)
     declarations = [FunctionWriter(f, texts, None).signature() + ";" for f in functions]
 
     def rename(text):
         return re.sub(r"\b(r_|v_|L_)", lambda m: m.group(1) + prefix, text) if prefix else text
 
     parts = message_parts()
+    quoted = any(innermost(kind) == STR for kind in types)  # a string shown inside a list
+    name = file_name or path_in_program
     table = [
         f"static const rt_site {prefix}SITES[] = {{",
         *(f"    {site}," for site in texts.sites),
@@ -365,19 +577,26 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
         f"static const rt_program {prefix}PROGRAM = {{",
         f"    {c_string(path_in_program)},",
         f"    {prefix}SITES,",
-        "    {" + ", ".join(c_string(b) for b, _, _ in parts) + "},",
-        "    {" + ", ".join(c_string(a) for _, a, _ in parts) + "},",
-        "    {" + ", ".join(c_string(f) for _, _, f in parts) + "},",
+        *("    {" + ", ".join(c_string(part[k]) for part in parts) + "}," for k in range(4)),
+        f"    {c_string(name)},",
+        "    RT_UNPRINTABLE," if quoted else "    0,",
+        f"    {len(unprintable_ranges()) if quoted else 0},",
         "};",
     ]
     entry = f"int {prefix}run(void)" if prefix else "int main(void)"
     text = [
-        f"/* {prefix}made by `ramen build` from {file_name or path_in_program} -- do not edit */",
+        f"/* {prefix}made by `ramen build` from {name} -- do not edit */",
         *([] if prefix else [f"#define RAMEN_MAX_DEPTH {MAX_DEPTH}",
                              f"#define RAMEN_MAX_RANGE {MAX_RANGE}",
+                             f"#define RAMEN_MAX_LENGTH {MAX_LENGTH}",
                              '#include "ramen_rt.h"']),
         "",
+        *type_definitions(types),
+        *(unprintable_definition() if quoted else []),
+        *literals.definitions(),
+        "",
         "/* the error texts: one site for each place that can stop the program */",
+        *texts.long,
         *table,
         "",
         *(rename(d) for d in declarations),
@@ -393,6 +612,28 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
         "",
     ]
     return "\n".join(text)
+
+
+def once(name, lines):
+    """C lines that are kept only the first time, when many programs share one file."""
+    return [f"#ifndef RT_HAS_{name}", f"#define RT_HAS_{name}", *lines, "#endif"]
+
+
+def type_definitions(types):
+    """One RT_LIST line for each list type (the runtime has the code)."""
+    out = []
+    for kind in types:
+        name, item = list_name(kind), kind.args[0]
+        helpers = ", ".join(helper(item, what) for what in ("eq", "show", "freeze"))
+        out += once(name, [f"RT_LIST({name}, {c_type(item)}, {helpers})"])
+    return out
+
+
+def unprintable_definition():
+    pairs = unprintable_ranges()
+    rows = ["    " + " ".join(f"{a}, {b}," for a, b in pairs[i:i + 5])
+            for i in range(0, len(pairs), 5)]
+    return once("UNPRINTABLE", ["static const uint32_t RT_UNPRINTABLE[] = {", *rows, "};"])
 
 
 class NotBuildable(Exception):

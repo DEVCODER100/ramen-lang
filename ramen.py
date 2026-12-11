@@ -7,7 +7,7 @@
     ramen check file.rmn --native  list which functions a future compiler could handle
     ramen ir file.rmn [--json] [--verify]  show the IR of the functions that can be lowered
     ramen run --ir file.rmn     run `main` through the IR interpreter (a check of the IR)
-    ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux]
+    ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]
                                 compile to a real program with zig (int, float, bool only)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
@@ -36,7 +36,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.5.1"  # keep the same as in pyproject.toml
+VERSION = "0.6.0"  # keep the same as in pyproject.toml
 
 # `ramen build` flags for speed measurements only (CBACKEND.md section 5g): flag -> C macro
 BENCH = {"--bench-no-overflow": ("RAMEN_NO_OVERFLOW_CHECKS", "overflow checks are off"),
@@ -387,20 +387,27 @@ def build_problem(kind, message, fix):
 
 
 def parse_build(arguments):
-    """`file.rmn [-o out] [--target windows|linux]` -> (path, output, target), or a problem.
+    """`file.rmn [-o out] [--target windows|linux] [--memory-limit MB]` ->
+    (path, output, target, memory limit or None), or a problem.
     Without --target the program is for the system `ramen` runs on."""
     import ctools
-    path, output, target = None, None, ctools.HOST_TARGET
+    path, output, target, memory_limit = None, None, ctools.HOST_TARGET, None
     rest = list(arguments)
     while rest:
         word = rest.pop(0)
-        if word in ("-o", "--target"):
+        if word in ("-o", "--target", "--memory-limit"):
             if not rest:
                 return build_problem("UsageError", f"{word} needs a value",
                                      f"Type: ramen build file.rmn {word} ...")
             value = rest.pop(0)
             if word == "-o":
                 output = value
+            elif word == "--memory-limit":
+                if not (value.isascii() and value.isdigit() and 0 < int(value) <= 1_000_000):
+                    return build_problem("UsageError", f"bad memory limit {value!r}",
+                                         "Give it in MB, a whole number from 1 to 1000000: "
+                                         "--memory-limit 2048")
+                memory_limit = int(value)
             elif value in ("windows", "linux"):
                 target = value
             else:
@@ -416,10 +423,10 @@ def parse_build(arguments):
     if output is None:
         stem = os.path.splitext(os.path.basename(path))[0]
         output = stem + (".exe" if target == "windows" else "")
-    return path, output, target
+    return path, output, target, memory_limit
 
 
-def build_file(path, output, target, flags):
+def build_file(path, output, target, flags, memory_limit=None):
     """`ramen build`: the .rmn file -> C -> zig cc -> a program at `output`. Returns None or a
     problem. With --emit-c (or when zig refuses our C) the C file is kept next to it."""
     import shutil
@@ -433,10 +440,10 @@ def build_file(path, output, target, flags):
         return fill_file(refusal.problem, path)
     except cbackend.Unsupported as refusal:
         return build_problem("BuildError", str(refusal),
-                             "Use only int, float and bool in `main` and the functions it "
-                             "calls (strings and lists come in a later stage).")
+                             "Use only int, float, bool, str and list in `main` and the "
+                             "functions it calls (Option and Result come in a later stage).")
     c_kept = os.path.splitext(output)[0] + ".c" if output.endswith(".exe") else output + ".c"
-    defines = []
+    defines = [f"-DRAMEN_MEMORY_LIMIT_MB={memory_limit}"] if memory_limit else []
     for flag, (macro, words) in BENCH.items():
         if flag in flags:
             defines.append(f"-D{macro}")
@@ -618,11 +625,14 @@ def command_line(argv=None):
 
     if command == "build":
         parsed = parse_build(arguments)
-        problem = parsed if isinstance(parsed, dict) else build_file(*parsed, flags)
-        if problem:
-            print_problem(parsed[0] if not isinstance(parsed, dict) else "", problem)
+        if isinstance(parsed, dict):
+            print_problem("", parsed)
             sys.exit(1)
-        path, output, target = parsed
+        path, output, target, memory_limit = parsed
+        problem = build_file(path, output, target, flags, memory_limit)
+        if problem:
+            print_problem(path, problem)
+            sys.exit(1)
         if "--run" in flags:
             sys.exit(run_built(output, target))
         print(f"built {output}")
