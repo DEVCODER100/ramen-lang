@@ -14,6 +14,7 @@ import struct
 import tempfile
 import unittest
 
+import cbackend
 import ctools
 from interpreter import MAX_RANGE
 from values import INT_MAX, INT_MIN
@@ -132,6 +133,79 @@ def repr_values(rng, count):
     return values
 
 
+# characters for random strings: plain, quotes and backslashes, controls, accents, other
+# alphabets, emoji, and characters repr() escapes (no-break space, zero width, private use,
+# not assigned, the last code point)
+CHARACTERS = ["a", "b", "z", "A", "0", " ", "'", '"', "\\", "\n", "\t", "\r", "\x00", "\x01",
+              "\x1f", "\x7f", "\x80", "\x9f", "\xa0", "\xad", "\xe9", "\xff", "\u0100",
+              "\u0301", "\u03a9", "\u0416", "\u2028", "\u2029", "\u200b", "\u3000", "\u4e2d",
+              "\ud7ff", "\ue000", "\ufeff", "\uffff", "\U0001f35c", "\U000e0001", "\U0010ffff",
+              "\u0378", "?"]
+
+
+def random_text(rng):
+    length = rng.choice((0, 1, 2, 3, 5, 8, 20, 63, 64, 65, 127, 128, 129, 200, 700))
+    kind = rng.random()
+    if kind < 0.3:  # ASCII only: no position table
+        return "".join(rng.choice("abc xyz'\"\\") for _ in range(length))
+    if kind < 0.6:  # mostly ASCII
+        return "".join(rng.choice(CHARACTERS) if rng.random() < 0.1 else "a" for _ in range(length))
+    return "".join(rng.choice(CHARACTERS) for _ in range(length))
+
+
+def hexed(text):
+    return text.encode().hex() or "-"
+
+
+def list_script(rng, strings):
+    """A line of list operations and the answer a Python list gives."""
+    words, answers = [], []
+    start = items = []
+    frozen = False
+    for _ in range(rng.randrange(1, 25)):
+        value = rng.choice(("", "a", "it's", "\xe9", "\n")) if strings else rng.randrange(-50, 50)
+        written = hexed(value) if strings else str(value)
+        index = rng.randrange(-len(items) - 2, len(items) + 2)
+        op = rng.choice("+++++gsocfq")
+        read = hexed if strings else str
+        if op == "+":
+            words.append("+" + written)
+        elif op in "cfq":
+            words.append(op)
+        else:
+            words.append(f"s{index}:{written}" if op == "s" else f"{op}{index}")
+        trap = None  # the answers so far are printed before it
+        if op in "+so" and frozen:
+            trap = "trap at_site"
+        elif op == "o" and not items:
+            trap = "trap pop_empty"
+        elif op in "gso" and not -len(items) <= index < len(items):
+            kind = "pop_index" if op == "o" else "index"
+            trap = f"trap {kind} {index}|{len(items)}"
+        if trap:
+            return words, " ".join(answers + [trap])
+        if op == "+":
+            items.append(value)
+            answers.append("-")
+        elif op == "g":
+            answers.append(read(items[index]))
+        elif op == "s":
+            items[index] = value
+            answers.append("-")
+        elif op == "o":
+            answers.append(read(items.pop(index)))
+        elif op == "c":
+            items, frozen = list(items), False
+            answers.append("-")
+        elif op == "f":
+            if not frozen:
+                items, frozen = list(items), True
+            answers.append("-")
+        else:
+            answers.append(str(items == start))
+    return words, " ".join(answers + [hexed(repr(items))])
+
+
 class CRuntimeTests(unittest.TestCase):
     """runtime/ramen_rt.h, through runtime/test_rt.c."""
 
@@ -226,6 +300,72 @@ class CRuntimeTests(unittest.TestCase):
         for x in values:
             lines += [f"f2i {bits(x)}", f"round {bits(x)}"]
         self.check(lines)
+
+    def compare(self, pairs, setup=()):
+        """`pairs`: (line, the answer wanted). `setup`: lines with no answer, sent first."""
+        lines = [line for line, _ in pairs]
+        for target, got in self.ask([*setup, *lines]).items():
+            self.assertEqual(len(got), len(pairs), target)
+            wrong = [(line[:200], w[:200], g[:200]) for (line, w), g in zip(pairs, got) if w != g]
+            self.assertEqual(wrong[:5], [], f"{target}: {len(wrong)} of {len(pairs)} differ")
+
+    def unprintable(self):
+        return [f"unprintable {first} {last}" for first, last in cbackend.unprintable_ranges()]
+
+    def test_string_length_join_and_compare(self):
+        rng = random.Random(5001)
+        pairs = []
+        texts = [random_text(rng) for _ in range(1500)]
+        for a in texts:
+            b = rng.choice((a, a + "a", a[:-1], rng.choice(texts)))
+            pairs.append((f"slen {hexed(a)}", str(len(a))))
+            pairs.append((f"scat {hexed(a)} {hexed(b)}", hexed(a + b)))
+            sign = (a > b) - (a < b)
+            pairs.append((f"scmp {hexed(a)} {hexed(b)}", f"{sign} {int(a == b)}"))
+        self.compare(pairs)
+
+    def test_string_indexing_counts_characters(self):
+        rng = random.Random(5002)
+        pairs = []
+        for _ in range(600):
+            s = random_text(rng)
+            pairs.append((f"swalk {hexed(s)}", f"{hexed(s)} {hexed(s[::-1])}"))
+            n = len(s)
+            for i in (0, n - 1, n, -n, -n - 1, rng.randrange(-n - 3, n + 3), 64, -65):
+                want = hexed(s[i]) if -n <= i < n else f"trap index {i}|{n}"
+                pairs.append((f"sget {hexed(s)} {i}", want))
+        long = "".join(rng.choice(CHARACTERS) for _ in range(20000))
+        pairs.append((f"swalk {hexed(long)}", f"{hexed(long)} {hexed(long[::-1])}"))
+        self.compare(pairs)
+
+    def test_quoted_strings_are_python_repr(self):
+        rng = random.Random(5003)
+        pairs = []
+        for _ in range(3000):
+            s = random_text(rng)
+            pairs.append((f"srepr {hexed(s)}", hexed(repr(s))))
+        for s in ("'", '"', "'\"", "a'b", 'a"b', "\\'", ""):
+            pairs.append((f"srepr {hexed(s)}", hexed(repr(s))))
+        self.compare(pairs, self.unprintable())
+
+    def test_repr_of_every_code_point(self):
+        pairs = [(f"cprepr {n}", hexed(repr(chr(n)))) for n in range(0x110000)
+                 if not 0xD800 <= n <= 0xDFFF]  # surrogates cannot be in a UTF-8 file
+        self.compare(pairs, self.unprintable())
+
+    def test_str_of_numbers(self):
+        rng = random.Random(5004)
+        pairs = [(f"tostr_i {a}", hexed(str(a))) for a in INT_EDGES]
+        pairs += [(f"tostr_f {bits(x)}", hexed(repr(x))) for x in float_values(rng, 2000)]
+        self.compare(pairs)
+
+    def test_lists_of_ints_and_strings(self):
+        rng = random.Random(5005)
+        pairs = []
+        for number in range(6000):
+            words, want = list_script(rng, strings=number % 2 == 1)
+            pairs.append((" ".join([("slist" if number % 2 else "ilist"), *words]), want))
+        self.compare(pairs, self.unprintable())
 
     def test_float_printing_is_python_repr(self):
         values = repr_values(random.Random(4006), 1_000_000)

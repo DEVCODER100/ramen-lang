@@ -18,7 +18,7 @@ import unittest
 
 import cbackend
 import ctools
-from interpreter import MAX_DEPTH, MAX_RANGE
+from interpreter import MAX_DEPTH, MAX_LENGTH, MAX_RANGE
 from tests.helpers import ROOT
 from tests.test_ir_fuzz import BIG, SMALL_FLOATS, bool_expr, float_expr, int_expr, loop_lines
 
@@ -56,6 +56,7 @@ def batch_source(parts):
     program whose number is the first argument."""
     cases = "\n".join(f"    case {k}: return p{k}_run();" for k, _ in parts)
     return "\n".join([f"#define RAMEN_MAX_DEPTH {MAX_DEPTH}", f"#define RAMEN_MAX_RANGE {MAX_RANGE}",
+                      f"#define RAMEN_MAX_LENGTH {MAX_LENGTH}",
                       '#include "ramen_rt.h"', "", *(text for _, text in parts),
                       "int main(int argc, char **argv) {",
                       "    if (argc < 2)", "        return 2;",

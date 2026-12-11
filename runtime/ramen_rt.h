@@ -8,12 +8,18 @@
  * functions), a division is checked before it is done, and a float is range-checked before it
  * is turned into an int.
  *
- * The generated C file defines RAMEN_MAX_DEPTH and RAMEN_MAX_RANGE (from interpreter.py)
- * before it includes this file, then gives rt_start() its table of error texts.
+ * The generated C file defines RAMEN_MAX_DEPTH, RAMEN_MAX_RANGE and RAMEN_MAX_LENGTH (from
+ * interpreter.py) before it includes this file, then gives rt_start() its table of error texts.
+ *
+ * Strings and lists live on the heap. Until Stage 6 nothing is freed; every block is counted,
+ * and a program may use RAMEN_MEMORY_LIMIT_MB megabytes at most (default 1024; `ramen build
+ * --memory-limit`). With the environment variable RAMEN_MEMORY_REPORT set, the counts are
+ * written to stderr when the program ends (STAGE5_DESIGN.md section 5).
  *
  * Benchmark-only switches (CBACKEND.md section 5g), all off by default:
  *   RAMEN_NO_OVERFLOW_CHECKS  add/sub/mul/neg of ints wrap around instead of trapping
  *   RAMEN_NO_POSITIONS        a trap prints only the message, line and column: no call trail
+ *   RAMEN_NO_FROZEN_CHECKS    a change of a frozen list is not noticed
  */
 #ifndef RAMEN_RT_H
 #define RAMEN_RT_H
@@ -38,9 +44,14 @@
 #include <unistd.h>
 #endif
 
-#if !defined(RAMEN_MAX_DEPTH) || !defined(RAMEN_MAX_RANGE)
-#error "define RAMEN_MAX_DEPTH and RAMEN_MAX_RANGE before including ramen_rt.h"
+#if !defined(RAMEN_MAX_DEPTH) || !defined(RAMEN_MAX_RANGE) || !defined(RAMEN_MAX_LENGTH)
+#error "define RAMEN_MAX_DEPTH, RAMEN_MAX_RANGE and RAMEN_MAX_LENGTH before including ramen_rt.h"
 #endif
+
+#ifndef RAMEN_MEMORY_LIMIT_MB
+#define RAMEN_MEMORY_LIMIT_MB 1024
+#endif
+#define RT_MEMORY_LIMIT ((uint64_t)(RAMEN_MEMORY_LIMIT_MB) * 1024 * 1024)
 
 #define RT_NORETURN __attribute__((noreturn, cold, noinline))
 
@@ -48,6 +59,9 @@
 
 enum {
     RT_OVERFLOW, RT_DIV_ZERO, RT_CONVERT, RT_ROUND, RT_RANGE_STEP, RT_RANGE_BIG, RT_TOO_DEEP,
+    RT_INDEX, RT_POP_EMPTY, RT_POP_INDEX, RT_TOO_BIG,
+    RT_AT_SITE,    /* the whole message is in the site (it has a name in it: frozen, empty...) */
+    RT_NO_MEMORY,  /* made at run time (rt_no_memory); it has no entry in the table */
     RT_KINDS
 };
 
@@ -59,22 +73,38 @@ typedef struct {
     int column;
     const char *frame;         /* trail line after the file name: `", line 8, in main\n    f(x)\n` */
     const char *arrow;         /* after "  --> " and the file name: `, line 3, column 14 (in f)\n...` */
-    const char *deep_message;  /* call sites: the too_deep message (it names the function) */
-    const char *deep_fix;      /* call sites: its Fix: text */
+    const char *message;       /* call sites: the too_deep message; RT_AT_SITE: the message */
+    const char *fix;           /* its Fix: text */
 } rt_site;
 
 typedef struct {
     const char *path;                /* the .rmn file, full path (UTF-8) */
     const rt_site *sites;
-    const char *before[RT_KINDS];    /* the message; for CONVERT and ROUND the text before the number */
-    const char *after[RT_KINDS];     /* the text after the number (CONVERT, ROUND), else "" */
+    const char *before[RT_KINDS];    /* the message; or the text before its number(s) */
+    const char *middle[RT_KINDS];    /* between the two numbers (INDEX, POP_INDEX), else "" */
+    const char *after[RT_KINDS];     /* the text after the number(s), else "" */
     const char *fix[RT_KINDS];
+    const char *file;                /* the file name alone, for the out-of-memory Fix: */
+    const uint32_t *unprintable;     /* pairs first, last: the code points >= 128 that repr() */
+    int unprintable_pairs;           /* writes as an escape; 0 pairs if no string is quoted */
 } rt_program;
 
 static const rt_program *rt_prog;
 static int rt_depth;
 static int rt_trail[RAMEN_MAX_DEPTH + 1];
 static bool rt_console;  /* stdout is a terminal: flush after every line, like Python */
+
+/* ----- memory: how much has been taken (STAGE5_DESIGN.md section 5) ----- */
+
+static uint64_t rt_blocks_made, rt_blocks_freed, rt_bytes_used;
+static bool rt_report_memory;
+
+static void rt_memory_report(void) {
+    if (rt_report_memory)
+        fprintf(stderr, "ramen memory: %llu blocks made, %llu freed, %llu bytes in use\n",
+                (unsigned long long)rt_blocks_made, (unsigned long long)rt_blocks_freed,
+                (unsigned long long)rt_bytes_used);
+}
 
 /* ----- printing ----- */
 
@@ -282,18 +312,13 @@ static const char *rt_short_path(void) {
 static void rt_trap_hook(int site, int kind, const char *number);
 #endif
 
-/* Stop the program with a runtime error, exactly as ramen.print_problem shows it. `number` is
- * the text of the value in the message (CONVERT, ROUND), else NULL. */
-RT_NORETURN static void rt_fail(int site, int kind, const char *number) {
-#ifdef RAMEN_TRAP_HOOK
-    rt_trap_hook(site, kind, number);
-#endif
+/* Stop the program with a runtime error, exactly as ramen.print_problem shows it. The
+ * message is `message`, then `number` (if any), then `after`. */
+RT_NORETURN static void rt_stop(int site, const char *message, const char *number,
+                                const char *after, const char *fix) {
     fflush(stdout);  /* the program's output comes before the error */
     const rt_program *p = rt_prog;
     const rt_site *here = &p->sites[site];
-    const char *message = kind == RT_TOO_DEEP ? here->deep_message : p->before[kind];
-    const char *after = kind == RT_TOO_DEEP ? "" : p->after[kind];
-    const char *fix = kind == RT_TOO_DEEP ? here->deep_fix : p->fix[kind];
 #ifdef RAMEN_NO_POSITIONS
     fprintf(stderr, "RuntimeError: %s%s%s\n  --> line %d, column %d\n", message,
             number ? number : "", after, here->line, here->column);
@@ -314,8 +339,77 @@ RT_NORETURN static void rt_fail(int site, int kind, const char *number) {
     fprintf(stderr, "  --> %s%s", file, here->arrow);
     fprintf(stderr, "Fix: %s\n", fix);
 #endif
+    rt_memory_report();
     fflush(stderr);
     exit(1);
+}
+
+/* A trap of one of the kinds in the table. `number` is the text of the value(s) in the
+ * message, else NULL. */
+RT_NORETURN static void rt_fail(int site, int kind, const char *number) {
+#ifdef RAMEN_TRAP_HOOK
+    rt_trap_hook(site, kind, number);
+#endif
+    const rt_program *p = rt_prog;
+    if (kind == RT_TOO_DEEP || kind == RT_AT_SITE)
+        rt_stop(site, p->sites[site].message, NULL, "", p->sites[site].fix);
+    rt_stop(site, p->before[kind], number, p->after[kind], p->fix[kind]);
+}
+
+/* A place the compiler knows can never be reached (after a match that cannot miss). */
+RT_NORETURN __attribute__((unused)) static void rt_internal(void) {
+    fflush(stdout);
+    fputs("InternalError: an unreachable place was reached (a bug in ramen, not in your "
+          "program)\n", stderr);
+    exit(70);
+}
+
+/* `index` and `pop_index`: the message has two numbers */
+RT_NORETURN static void rt_fail_index(int site, int kind, int64_t index, int64_t length) {
+    char a[24], b[24], numbers[128];
+    rt_int_text(index, a);
+    rt_int_text(length, b);
+    snprintf(numbers, sizeof numbers, "%s%s%s", a, rt_prog->middle[kind], b);
+    rt_fail(site, kind, numbers);
+}
+
+/* The program asked for more memory than it may have (`limit`), or than the computer has. */
+RT_NORETURN static void rt_no_memory(int site, bool limit) {
+#ifdef RAMEN_TRAP_HOOK
+    rt_trap_hook(site, RT_NO_MEMORY, NULL);
+#endif
+    char message[256], fix[512];
+    if (limit) {
+        snprintf(message, sizeof message,
+                 "out of memory: this compiled program reached its limit of %llu MB "
+                 "(until Stage 6 adds freeing, compiled programs never give memory back)",
+                 (unsigned long long)(RAMEN_MEMORY_LIMIT_MB));
+        snprintf(fix, sizeof fix, "Build it with a higher limit: ramen build %s --memory-limit %llu",
+                 rt_prog->file, 2 * (unsigned long long)(RAMEN_MEMORY_LIMIT_MB));
+    } else {
+        snprintf(message, sizeof message,
+                 "out of memory: the computer could not give this compiled program more memory "
+                 "(until Stage 6 adds freeing, compiled programs never give memory back)");
+        snprintf(fix, sizeof fix, "Close other programs, or make this one create fewer values.");
+    }
+    rt_stop(site, message, NULL, "", fix);
+}
+
+/* Every block of the program's values comes from here, so it is counted and the limit holds. */
+static inline void *rt_resize(void *old, size_t old_size, size_t size, int site) {
+    if (size > old_size && size - old_size > RT_MEMORY_LIMIT - rt_bytes_used)
+        rt_no_memory(site, true);
+    void *block = realloc(old, size);
+    if (block == NULL)
+        rt_no_memory(site, false);
+    if (old == NULL)
+        rt_blocks_made++;
+    rt_bytes_used = rt_bytes_used - old_size + size;
+    return block;
+}
+
+static inline void *rt_alloc(size_t size, int site) {
+    return rt_resize(NULL, 0, size, site);
 }
 
 /* ----- calls: the caller records the call site (CBACKEND.md section 1) ----- */
@@ -533,15 +627,412 @@ static inline int64_t rt_range_len(int64_t start, int64_t stop, int64_t step, in
     return (int64_t)length;
 }
 
+/* ----- strings: UTF-8 text, counted in characters (STAGE5_DESIGN.md section 3) ----- */
+
+#define RT_STRIDE 64  /* the position table has every 64th character */
+
+/* Its text never changes. `table` is made only when a character far into a non-ASCII string
+ * is first asked for, and kept. */
+typedef struct {
+    int64_t chars;     /* length in characters (code points): what len() gives */
+    int64_t bytes;     /* length in UTF-8 bytes; the same as `chars` for ASCII text */
+    const char *data;  /* the UTF-8 bytes; a 0 byte may be among them */
+    uint32_t *table;   /* byte position of characters 0, 64, 128, ...; NULL until needed */
+} rt_str;
+
+static char rt_ascii_text[128][2];
+static rt_str rt_ascii[128];  /* the 128 one-character ASCII strings, ready made */
+
+static rt_str rt_true_text = {4, 4, "True", NULL};
+static rt_str rt_false_text = {5, 5, "False", NULL};
+
+/* A new string of this size; the caller fills in *data. */
+static inline rt_str *rt_str_alloc(int64_t chars, int64_t bytes, char **data, int site) {
+    rt_str *s = rt_alloc(sizeof *s + (size_t)bytes + 1, site);
+    char *text = (char *)(s + 1);
+    text[bytes] = '\0';
+    s->chars = chars;
+    s->bytes = bytes;
+    s->data = text;
+    s->table = NULL;
+    *data = text;
+    return s;
+}
+
+static inline int rt_utf8_width(unsigned char lead) {
+    return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+}
+
+/* A string with a copy of these UTF-8 bytes. */
+static inline rt_str *rt_str_of(const char *text, int64_t bytes, int site) {
+    int64_t chars = 0;
+    for (int64_t i = 0; i < bytes; i++)
+        chars += ((unsigned char)text[i] & 0xC0) != 0x80;  /* not a continuation byte */
+    char *data;
+    rt_str *s = rt_str_alloc(chars, bytes, &data, site);
+    memcpy(data, text, (size_t)bytes);
+    return s;
+}
+
+static inline void rt_str_make_table(rt_str *s, int site) {
+    size_t entries = (size_t)((s->chars - 1) / RT_STRIDE + 1);
+    uint32_t *table = rt_alloc(entries * sizeof *table, site);
+    int64_t at = 0;
+    for (int64_t i = 0; i < s->chars; i++) {
+        if (i % RT_STRIDE == 0)
+            table[i / RT_STRIDE] = (uint32_t)at;
+        at += rt_utf8_width((unsigned char)s->data[at]);
+    }
+    s->table = table;
+}
+
+/* The byte position of character `index` (0 <= index < chars). */
+static inline int64_t rt_str_position(rt_str *s, int64_t index, int site) {
+    if (s->bytes == s->chars)  /* ASCII */
+        return index;
+    int64_t from = 0, at = 0;
+    if (index >= RT_STRIDE && s->bytes <= (int64_t)UINT32_MAX) {
+        if (s->table == NULL)
+            rt_str_make_table(s, site);
+        from = index / RT_STRIDE * RT_STRIDE;
+        at = s->table[index / RT_STRIDE];
+    }
+    for (; from < index; from++)
+        at += rt_utf8_width((unsigned char)s->data[at]);
+    return at;
+}
+
+/* `index` as written (negative counts from the end) -> 0 .. length-1, or the trap `kind` */
+static inline int64_t rt_index(int64_t index, int64_t length, int kind, int site) {
+    int64_t at = index < 0 ? index + length : index;
+    if (at < 0 || at >= length)
+        rt_fail_index(site, kind, index, length);
+    return at;
+}
+
+/* s[i] */
+static inline rt_str *rt_str_get(rt_str *s, int64_t index, int site) {
+    int64_t at = rt_str_position(s, rt_index(index, s->chars, RT_INDEX, site), site);
+    unsigned char lead = (unsigned char)s->data[at];
+    if (lead < 0x80)
+        return &rt_ascii[lead];
+    return rt_str_of(s->data + at, rt_utf8_width(lead), site);
+}
+
+static inline rt_str *rt_str_concat(const rt_str *a, const rt_str *b, int site) {
+    if (a->chars + b->chars > RAMEN_MAX_LENGTH)
+        rt_fail(site, RT_TOO_BIG, NULL);
+    char *data;
+    rt_str *s = rt_str_alloc(a->chars + b->chars, a->bytes + b->bytes, &data, site);
+    memcpy(data, a->data, (size_t)a->bytes);
+    memcpy(data + a->bytes, b->data, (size_t)b->bytes);
+    return s;
+}
+
+static inline bool rt_str_eq(const rt_str *a, const rt_str *b) {
+    return a->bytes == b->bytes && memcmp(a->data, b->data, (size_t)a->bytes) == 0;
+}
+
+/* <0, 0 or >0. UTF-8 bytes sort in the same order as the code points they stand for. */
+static inline int rt_str_cmp(const rt_str *a, const rt_str *b) {
+    int c = memcmp(a->data, b->data, (size_t)(a->bytes < b->bytes ? a->bytes : b->bytes));
+    if (c != 0)
+        return c;
+    return a->bytes < b->bytes ? -1 : a->bytes > b->bytes ? 1 : 0;
+}
+
+static inline void rt_print_s(const rt_str *s) {
+    rt_put(s->data, (size_t)s->bytes);
+}
+
+/* ----- the text of a value: what print() and str() show (values.show) ----- */
+
+/* A growing piece of text. There is one, used again for each print() and str(). */
+typedef struct {
+    char *data;
+    size_t length;
+    size_t capacity;
+    int site;  /* where it is being used, for an out-of-memory error */
+} rt_buf;
+
+static rt_buf rt_text;
+
+static inline void rt_buf_add(rt_buf *b, const char *text, size_t n) {
+    if (n > b->capacity - b->length) {
+        size_t bigger = b->capacity < 64 ? 64 : 2 * b->capacity;
+        if (bigger < b->length + n)
+            bigger = b->length + n;
+        if (bigger > RT_MEMORY_LIMIT - rt_bytes_used)
+            rt_no_memory(b->site, true);
+        char *data = realloc(b->data, bigger);
+        if (data == NULL)
+            rt_no_memory(b->site, false);
+        b->data = data;
+        b->capacity = bigger;
+    }
+    memcpy(b->data + b->length, text, n);
+    b->length += n;
+}
+
+static inline void rt_text_start(int site) {
+    rt_text.length = 0;
+    rt_text.site = site;
+}
+
+static inline void rt_text_print(void) {
+    rt_put(rt_text.data, rt_text.length);
+}
+
+static inline rt_str *rt_text_string(int site) {
+    return rt_str_of(rt_text.data, (int64_t)rt_text.length, site);
+}
+
+/* Does Python's repr() write this character (>= 128) as it is? */
+static inline bool rt_printable(uint32_t code) {
+    int low = 0, high = rt_prog->unprintable_pairs - 1;
+    while (low <= high) {
+        int middle = (low + high) / 2;
+        if (code < rt_prog->unprintable[2 * middle])
+            high = middle - 1;
+        else if (code > rt_prog->unprintable[2 * middle + 1])
+            low = middle + 1;
+        else
+            return false;
+    }
+    return true;
+}
+
+static inline void rt_buf_escape(rt_buf *b, const char *format, uint32_t code) {
+    char text[16];
+    int n = snprintf(text, sizeof text, format, (unsigned)code);
+    rt_buf_add(b, text, (size_t)n);
+}
+
+/* A string inside a list: Python's repr(), rule for rule (CPython's unicode_repr). */
+static inline void rt_str_show(rt_buf *b, const rt_str *s) {
+    size_t n = (size_t)s->bytes;
+    bool single_inside = memchr(s->data, '\'', n) != NULL;
+    bool double_inside = memchr(s->data, '"', n) != NULL;
+    char quote = single_inside && !double_inside ? '"' : '\'';
+    rt_buf_add(b, &quote, 1);
+    size_t at = 0;
+    while (at < n) {
+        const unsigned char *p = (const unsigned char *)s->data + at;
+        int width = rt_utf8_width(p[0]);
+        if (width == 1) {
+            char c = s->data[at];
+            if (c == quote || c == '\\') {
+                char two[2] = {'\\', c};
+                rt_buf_add(b, two, 2);
+            } else if (c == '\t') {
+                rt_buf_add(b, "\\t", 2);
+            } else if (c == '\n') {
+                rt_buf_add(b, "\\n", 2);
+            } else if (c == '\r') {
+                rt_buf_add(b, "\\r", 2);
+            } else if (p[0] < 0x20 || p[0] == 0x7f) {
+                rt_buf_escape(b, "\\x%02x", p[0]);
+            } else {
+                rt_buf_add(b, &c, 1);
+            }
+        } else {
+            uint32_t code = (uint32_t)(p[0] & (0x7f >> width));
+            for (int i = 1; i < width; i++)
+                code = code << 6 | (uint32_t)(p[i] & 0x3f);
+            if (rt_printable(code))
+                rt_buf_add(b, s->data + at, (size_t)width);
+            else if (code <= 0xff)
+                rt_buf_escape(b, "\\x%02x", code);
+            else if (code <= 0xffff)
+                rt_buf_escape(b, "\\u%04x", code);
+            else
+                rt_buf_escape(b, "\\U%08x", code);
+        }
+        at += (size_t)width;
+    }
+    rt_buf_add(b, &quote, 1);
+}
+
+static inline void rt_i64_show(rt_buf *b, int64_t value) {
+    char text[24];
+    rt_buf_add(b, text, (size_t)rt_int_text(value, text));
+}
+
+static inline void rt_f64_show(rt_buf *b, double value) {
+    char text[40];
+    rt_buf_add(b, text, (size_t)rt_float_text(value, text));
+}
+
+static inline void rt_bool_show(rt_buf *b, bool value) {
+    rt_buf_add(b, value ? "True" : "False", value ? 4 : 5);
+}
+
+/* str(x) of the simple types */
+static inline rt_str *rt_i64_tostr(int64_t value, int site) {
+    char text[24];
+    int n = rt_int_text(value, text);
+    return rt_str_of(text, n, site);
+}
+
+static inline rt_str *rt_f64_tostr(double value, int site) {
+    char text[40];
+    int n = rt_float_text(value, text);
+    return rt_str_of(text, n, site);
+}
+
+static inline rt_str *rt_bool_tostr(bool value) {
+    return value ? &rt_true_text : &rt_false_text;
+}
+
+/* ----- lists (STAGE5_DESIGN.md section 4) ----- */
+
+/* what == , str() / print() and `let` need to know about a list's items, for the simple types */
+static inline bool rt_i64_eq(int64_t a, int64_t b) { return a == b; }
+static inline bool rt_f64_eq(double a, double b) { return a == b; }
+static inline bool rt_bool_eq(bool a, bool b) { return a == b; }
+static inline int64_t rt_i64_freeze(int64_t v, int site) { (void)site; return v; }
+static inline double rt_f64_freeze(double v, int site) { (void)site; return v; }
+static inline bool rt_bool_freeze(bool v, int site) { (void)site; return v; }
+static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s; }
+
+#ifdef RAMEN_NO_FROZEN_CHECKS
+#define RT_CHECK_FROZEN(xs, site) ((void)(xs), (void)(site))
+#else
+#define RT_CHECK_FROZEN(xs, site)                                                             \
+    do {                                                                                      \
+        if ((xs)->frozen)                                                                     \
+            rt_fail((site), RT_AT_SITE, NULL); /* the message names the variable */           \
+    } while (0)
+#endif
+
+/* RT_LIST(L, T, EQ, SHOW, FREEZE) makes the type L, a list of T, and its functions. EQ, SHOW
+ * and FREEZE are those of T; for a list of lists they are the inner list's L##_eq and so on, so
+ * the inner type is made first. The functions are not `static`, on purpose (RESEARCH_LOG H13).
+ * A frozen list holds only frozen lists, and never changes. */
+#define RT_LIST(L, T, EQ, SHOW, FREEZE)                                                       \
+    typedef struct {                                                                          \
+        int64_t length;                                                                       \
+        int64_t capacity;                                                                     \
+        bool frozen;                                                                          \
+        T *items;                                                                             \
+    } L;                                                                                      \
+                                                                                              \
+    L *L##_new(int site) {                                                                    \
+        L *xs = rt_alloc(sizeof *xs, site);                                                   \
+        xs->length = 0;                                                                       \
+        xs->capacity = 0;                                                                     \
+        xs->frozen = false;                                                                   \
+        xs->items = NULL;                                                                     \
+        return xs;                                                                            \
+    }                                                                                         \
+                                                                                              \
+    void L##_push(L *xs, T value, int site) {                                                 \
+        RT_CHECK_FROZEN(xs, site);                                                            \
+        if (xs->length == xs->capacity) {                                                     \
+            int64_t bigger = xs->capacity ? 2 * xs->capacity : 4;                             \
+            xs->items = rt_resize(xs->items, (size_t)xs->capacity * sizeof(T),                \
+                                  (size_t)bigger * sizeof(T), site);                          \
+            xs->capacity = bigger;                                                            \
+        }                                                                                     \
+        xs->items[xs->length++] = value;                                                      \
+    }                                                                                         \
+                                                                                              \
+    T L##_get(const L *xs, int64_t index, int site) {                                         \
+        return xs->items[rt_index(index, xs->length, RT_INDEX, site)];                        \
+    }                                                                                         \
+                                                                                              \
+    void L##_set(L *xs, int64_t index, T value, int site) {                                   \
+        RT_CHECK_FROZEN(xs, site);                                                            \
+        xs->items[rt_index(index, xs->length, RT_INDEX, site)] = value;                       \
+    }                                                                                         \
+                                                                                              \
+    /* xs.pop(i); xs.pop() is index -1 */                                                     \
+    T L##_pop(L *xs, int64_t index, int site) {                                               \
+        RT_CHECK_FROZEN(xs, site);                                                            \
+        if (xs->length == 0)                                                                  \
+            rt_fail(site, RT_POP_EMPTY, NULL);                                                \
+        int64_t at = rt_index(index, xs->length, RT_POP_INDEX, site);                         \
+        T value = xs->items[at];                                                              \
+        memmove(xs->items + at, xs->items + at + 1,                                           \
+                (size_t)(xs->length - at - 1) * sizeof(T));                                   \
+        xs->length--;                                                                         \
+        return value;                                                                         \
+    }                                                                                         \
+                                                                                              \
+    /* a new, changeable list with the same items */                                          \
+    L *L##_copy(const L *xs, int site) {                                                      \
+        L *result = L##_new(site);                                                            \
+        if (xs->length > 0) {                                                                 \
+            size_t size = (size_t)xs->length * sizeof(T);                                     \
+            result->items = rt_alloc(size, site);                                             \
+            memcpy(result->items, xs->items, size);                                           \
+            result->length = result->capacity = xs->length;                                   \
+        }                                                                                     \
+        return result;                                                                        \
+    }                                                                                         \
+                                                                                              \
+    /* `let`: a deep copy with every list in it frozen. A list that is already frozen can    \
+     * never change, so it is shared (SPEC.md section 6). */                                  \
+    L *L##_freeze(L *xs, int site) {                                                          \
+        if (xs->frozen)                                                                       \
+            return xs;                                                                        \
+        L *result = L##_copy(xs, site);                                                       \
+        for (int64_t i = 0; i < result->length; i++)                                          \
+            result->items[i] = FREEZE(result->items[i], site);                                \
+        result->frozen = true;                                                                \
+        return result;                                                                        \
+    }                                                                                         \
+                                                                                              \
+    /* no shortcut for the same list: a list with a nan in it is not equal to itself */       \
+    bool L##_eq(const L *a, const L *b) {                                                     \
+        if (a->length != b->length)                                                           \
+            return false;                                                                     \
+        for (int64_t i = 0; i < a->length; i++)                                               \
+            if (!EQ(a->items[i], b->items[i]))                                                \
+                return false;                                                                 \
+        return true;                                                                          \
+    }                                                                                         \
+                                                                                              \
+    void L##_show(rt_buf *b, const L *xs) {                                                   \
+        rt_buf_add(b, "[", 1);                                                                \
+        for (int64_t i = 0; i < xs->length; i++) {                                            \
+            if (i > 0)                                                                        \
+                rt_buf_add(b, ", ", 2);                                                       \
+            SHOW(b, xs->items[i]);                                                            \
+        }                                                                                     \
+        rt_buf_add(b, "]", 1);                                                                \
+    }
+
 /* ----- start and end ----- */
+
+#ifdef _WIN32
+static UINT rt_old_code_page;
+
+static void rt_restore_console(void) {
+    SetConsoleOutputCP(rt_old_code_page);
+}
+#endif
 
 static inline void rt_start(const rt_program *program) {
 #ifndef _WIN32
     /* `program | head -1` ends the program quietly, also when its parent ignores the signal */
     signal(SIGPIPE, SIG_DFL);
+#else
+    /* our text is UTF-8: tell the console, and put its old setting back at the end */
+    rt_old_code_page = GetConsoleOutputCP();
+    if (rt_old_code_page != 0 && SetConsoleOutputCP(CP_UTF8))
+        atexit(rt_restore_console);
 #endif
     rt_prog = program;
     rt_depth = 0;
+    rt_blocks_made = rt_blocks_freed = rt_bytes_used = 0;
+    rt_report_memory = getenv("RAMEN_MEMORY_REPORT") != NULL;
+    for (int c = 0; c < 128; c++) {
+        rt_ascii_text[c][0] = (char)c;
+        rt_ascii[c].chars = rt_ascii[c].bytes = 1;
+        rt_ascii[c].data = rt_ascii_text[c];
+        rt_ascii[c].table = NULL;
+    }
     rt_console = isatty(fileno(stdout)) != 0;
     if (!rt_console)
         setvbuf(stdout, NULL, _IOFBF, 1 << 16);
@@ -549,6 +1040,7 @@ static inline void rt_start(const rt_program *program) {
 
 static inline int rt_finish(void) {
     fflush(stdout);
+    rt_memory_report();
     return 0;
 }
 
