@@ -14,9 +14,14 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.join(ROOT, "runtime", "ramen_rt.h")
 
-INSTALL_HINT = ("Install zig: type `winget install -e --id zig.zig` in a terminal (or download "
-                "the zip from ziglang.org/download and put its folder on your PATH), then open a "
-                "new terminal. Or set RAMEN_ZIG to the full path of zig.exe.")
+if os.name == "nt":
+    INSTALL_HINT = ("Install zig: type `winget install -e --id zig.zig` in a terminal (or download "
+                    "the zip from ziglang.org/download and put its folder on your PATH), then open "
+                    "a new terminal. Or set RAMEN_ZIG to the full path of zig.exe.")
+else:
+    INSTALL_HINT = ("Install zig: download the archive for your system from ziglang.org/download, "
+                    "unpack it and put its folder on your PATH, then open a new terminal. Or set "
+                    "RAMEN_ZIG to the full path of the zig program.")
 
 # CBACKEND.md section 5b. No fast-math and no contraction: a fused a*b+c or reordered float
 # maths would change the last bit, and the output would differ from Python.
@@ -54,7 +59,20 @@ def find_zig():
     return None
 
 
-TARGETS = {"windows": [], "linux": ["-target", "x86_64-linux-musl"]}  # windows: the host
+# What `ramen build` makes without --target: a program for the system it runs on.
+HOST_TARGET = "windows" if os.name == "nt" else "linux"
+
+# On Windows a Windows build is zig's own default; elsewhere zig must be told to cross-compile,
+# or it would quietly make a program for this system.
+TARGETS = {"windows": [] if os.name == "nt" else ["-target", "x86_64-windows-gnu"],
+           "linux": ["-target", "x86_64-linux-musl"]}
+
+
+# zig on Windows sometimes cannot open one of its own library files for a moment, and the build
+# fails although nothing is wrong with the program (RESEARCH_LOG H12). The same command works
+# when run again, so this one message, and no other, is tried again.
+ZIG_PASSING_ERROR = "checking cache failed: file_open Unexpected"
+ZIG_ATTEMPTS = 3
 
 
 def compile_c(c_path, exe_path, extra=(), target="windows"):
@@ -64,9 +82,13 @@ def compile_c(c_path, exe_path, extra=(), target="windows"):
         raise ZigMissing(INSTALL_HINT)
     c_path, exe_path = os.path.abspath(c_path), os.path.abspath(exe_path)
     command = [zig, "cc", *TARGETS[target], *FLAGS, *extra, c_path, "-o", exe_path]
-    done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", cwd=os.path.dirname(c_path))
-    return done.returncode == 0, (done.stdout + done.stderr).strip()
+    for _ in range(ZIG_ATTEMPTS):
+        done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", cwd=os.path.dirname(c_path))
+        messages = (done.stdout + done.stderr).strip()
+        if done.returncode == 0 or ZIG_PASSING_ERROR not in messages:
+            break
+    return done.returncode == 0, messages
 
 
 def copy_runtime(folder):

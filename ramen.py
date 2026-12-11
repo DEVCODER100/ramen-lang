@@ -7,7 +7,7 @@
     ramen check file.rmn --native  list which functions a future compiler could handle
     ramen ir file.rmn [--json] [--verify]  show the IR of the functions that can be lowered
     ramen run --ir file.rmn     run `main` through the IR interpreter (a check of the IR)
-    ramen build file.rmn [-o out.exe] [--emit-c] [--run] [--target linux]
+    ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux]
                                 compile to a real program with zig (int, float, bool only)
     ramen test [folder]         run every test_*.rmn file
     ramen fmt files-or-folders  make the code look the same everywhere
@@ -34,7 +34,7 @@ from parser import parse, parse_all
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.5.0"  # keep the same as in pyproject.toml
+VERSION = "0.5.1"  # keep the same as in pyproject.toml
 
 # `ramen build` flags for speed measurements only (CBACKEND.md section 5g): flag -> C macro
 BENCH = {"--bench-no-overflow": ("RAMEN_NO_OVERFLOW_CHECKS", "overflow checks are off"),
@@ -385,8 +385,10 @@ def build_problem(kind, message, fix):
 
 
 def parse_build(arguments):
-    """`file.rmn [-o out] [--target windows|linux]` -> (path, output, target), or a problem."""
-    path, output, target = None, None, "windows"
+    """`file.rmn [-o out] [--target windows|linux]` -> (path, output, target), or a problem.
+    Without --target the program is for the system `ramen` runs on."""
+    import ctools
+    path, output, target = None, None, ctools.HOST_TARGET
     rest = list(arguments)
     while rest:
         word = rest.pop(0)

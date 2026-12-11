@@ -1,4 +1,4 @@
-# RAMEN v0.5.0
+# RAMEN v0.5.1
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
@@ -8,7 +8,67 @@ default). It is written in Python, using only the standard library.
 
 ## Setup
 
-You need Python 3.10 or newer (developed and tested on 3.12, on Windows).
+You need Python 3.10 or newer (developed on Linux Mint with 3.12; tested on Linux and Windows
+with 3.12).
+
+### Linux
+
+Tools: `git`, `python3` with `venv` (on Ubuntu or Mint, if `venv` is missing:
+`sudo apt install python3-venv`), and zig 0.17.1 (only for `ramen build` and its tests).
+
+Install zig: get `zig-x86_64-linux-0.17.1.tar.xz` from
+[ziglang.org/download](https://ziglang.org/download/), compare its checksum with the one shown
+there, then:
+
+```bash
+sha256sum zig-x86_64-linux-0.17.1.tar.xz
+```
+
+```bash
+mkdir -p ~/.local/zig-0.17.1 ~/.local/bin
+```
+
+```bash
+tar -xJf zig-x86_64-linux-0.17.1.tar.xz -C ~/.local/zig-0.17.1 --strip-components=1
+```
+
+```bash
+ln -s ~/.local/zig-0.17.1/zig ~/.local/bin/zig
+```
+
+If `zig version` says "command not found", add this line to `~/.bashrc` and open a new terminal:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Then, in the project folder:
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -e . setuptools wheel pytest pyflakes llvmlite numpy requests
+```
+
+```bash
+ramen run hello.rmn
+```
+
+Run all the tests (about 3 minutes):
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+```bash
+python compare.py
+```
 
 ### Type `ramen` (Windows, nothing to install)
 
@@ -35,19 +95,19 @@ environment and tries all three.
 
 ### Build a real program (`ramen build`)
 
-```powershell
+```bash
 ramen build tests/native/fib.rmn --run
 ```
 
-This turns the program into C and compiles it with `zig cc` (install zig once: `winget install
--e --id zig.zig`). For now only `int`, `float` and `bool` programs can be built (strings and
-lists come later). `ramen build file.rmn -o out.exe` chooses the name, `--emit-c` keeps the C
-file, `--target linux` makes a Linux program.
+This turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
+`winget install -e --id zig.zig`). For now only `int`, `float` and `bool` programs can be built
+(strings and lists come later). You get a program for the system you are on: `fib` on Linux,
+`fib.exe` on Windows. `-o name` chooses the name, `--emit-c` keeps the C file, and
+`--target linux` or `--target windows` builds for the other system.
 
 **Windows with Smart App Control:** Windows may refuse to start a program you just compiled
 ("an Application Control policy has blocked this file"). Build with `--target linux` and run
-it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you. On Linux, `ramen build`
-works the same way, and `--target linux` programs run directly.
+it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you.
 
 ### Optional extras
 
@@ -68,7 +128,7 @@ works the same way, and `--target linux` programs run directly.
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
 | `ramen ir file.rmn [--json] [--verify]` | Show the IR (flat, typed form) of every function that can be lowered, and why the others cannot |
 | `ramen run --ir file.rmn` | Run `main` through the IR interpreter (the same output and errors as `ramen run`) |
-| `ramen build file.rmn [-o out.exe] [--emit-c] [--run] [--target linux]` | Compile to a real program with C and `zig cc` (int, float and bool only, for now). Needs zig |
+| `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows\|linux]` | Compile to a real program with C and `zig cc` (int, float and bool only, for now). Needs zig |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |

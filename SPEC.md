@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.5.0)
+# RAMEN language specification (v0.5.1)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -623,8 +623,9 @@ and every function it calls: IR (`cbackend.py`) -> one C file + `runtime/ramen_r
   and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
   like CPython, `int()` and `round()` of nan, inf and too big floats, the 1,000,000 range limit,
   the 100-deep call limit, and float text exactly like Python's `repr`.
-- **Targets:** a Windows `.exe` by default; `--target linux` makes a static Linux program
-  (`x86_64-linux-musl`) that runs in WSL. Windows Smart App Control (when on) refuses to start
+- **Targets:** by default a program for the system `ramen` runs on. `--target linux` makes a
+  static Linux program (`x86_64-linux-musl`; on Windows it runs in WSL), `--target windows` a
+  Windows `.exe`. Windows Smart App Control (when on) refuses to start
   programs that are not signed, so on such a PC the tests run the Linux build.
 - **Benchmark-only flags** (`--bench-no-overflow`, `--bench-no-positions`, `--bench-no-frozen`)
   turn checks off for speed measurements and print a warning; they are never on by default.

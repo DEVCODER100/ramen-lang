@@ -22,13 +22,17 @@ jobs:
       # Windows checkouts must not turn \n into \r\n: tests compare bytes
       - name: Keep line endings as they are
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.17.1
+      # zig from PyPI (the official zig build, packed as a Python package). The setup-zig action
+      # still runs on Node.js 20, which GitHub is retiring.
+      - name: Install zig
+        shell: bash
+        run: |
+          python -m pip install ziglang==0.17.1
+          python -c "import os, ziglang; print(os.path.dirname(ziglang.__file__))" >> "$GITHUB_PATH"
       # setuptools and wheel: the packaging test builds a wheel without network access
       - run: python -m pip install setuptools wheel
       - run: zig version

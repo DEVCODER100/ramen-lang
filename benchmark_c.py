@@ -1,12 +1,12 @@
 """Speed of the C backend against the three Python engines (STEP4A_REPORT.md, speed table).
 
-    python benchmark_c.py          (needs zig, and WSL with python3 for the Linux build)
+    python benchmark_c.py          (needs zig; on Windows also WSL with python3)
 
 Three programs: fib(30), a 10-million-round while loop, and counting the primes below 200,000.
-The tree walker, the VM and the IR interpreter run on Windows (`python ramen.py run ...`, one
-run each: they are slow). The compiled program is the Linux build (`ramen build --target
-linux`), timed INSIDE WSL (best of 20), because starting wsl.exe alone costs about 0.1 s, more
-than the programs themselves. Also: the benchmark-only builds (--bench-no-overflow,
+The tree walker, the VM and the IR interpreter run on this system (`python ramen.py run ...`,
+one run each: they are slow). The compiled program is the Linux build (`ramen build --target
+linux`), best of 20: directly on Linux, and on Windows timed INSIDE WSL, because starting wsl.exe
+alone costs about 0.1 s, more than the programs themselves. Also: the benchmark-only builds (--bench-no-overflow,
 --bench-no-positions) and how long `ramen build` takes. Every engine must print the same.
 """
 
@@ -63,7 +63,7 @@ main()
 BUILDS = {"checked": [], "no overflow checks": ["--bench-no-overflow"],
           "no positions": ["--bench-no-positions"]}
 
-# runs inside WSL: best of 20 for each compiled program, and an empty program for comparison
+# runs where the Linux programs run: best of 20 for each compiled program, and an empty program for comparison
 INNER = """import subprocess, sys, time
 def best(command):
     times = []
@@ -106,7 +106,8 @@ def main():
                                             os.path.join(folder, exe), *flags])
                 builds[name, label] = seconds
                 outputs[name].add(ctools.run_in_wsl(["./" + exe], folder)[0].decode().strip())
-            seconds, _ = timed(ramen + ["build", path, "-o", os.path.join(folder, name + ".exe")])
+            seconds, _ = timed(ramen + ["build", path, "--target", "windows", "-o",
+                                        os.path.join(folder, name + ".exe")])
             builds[name, "windows"] = seconds
         with open(os.path.join(folder, "inner.py"), "w", encoding="utf-8") as file:
             file.write(INNER)
@@ -114,7 +115,8 @@ def main():
         out, err, _ = ctools.run_in_wsl(["python3", "inner.py", *exes], folder)
         compiled = dict(line.split() for line in out.decode().split("\n") if line.strip())
 
-    print(f"\nStarting an empty Linux program (/bin/true) in WSL: "
+    where = " in WSL" if ctools.ON_WINDOWS else ""
+    print(f"\nStarting an empty Linux program (/bin/true){where}: "
           f"{float(compiled['start']) * 1000:.2f} ms\n")
     print("| Program | Tree walker | VM | IR interpreter | Compiled | IR / compiled | "
           "Compiled, no overflow checks | Compiled, no positions |")
@@ -125,7 +127,7 @@ def main():
               f"{rows[name, 'IR interpreter']:.2f} s | {c['checked'] * 1000:.1f} ms | "
               f"{rows[name, 'IR interpreter'] / c['checked']:.0f}x | "
               f"{c['no overflow checks'] * 1000:.1f} ms | {c['no positions'] * 1000:.1f} ms |")
-    print("\n| Program | ramen build --target linux | ramen build (Windows .exe) |")
+    print("\n| Program | ramen build --target linux | ramen build --target windows |")
     print("|---|---|---|")
     for name in PROGRAMS:
         print(f"| {name} | {builds[name, 'checked']:.2f} s | {builds[name, 'windows']:.2f} s |")

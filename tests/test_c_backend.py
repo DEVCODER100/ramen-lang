@@ -8,8 +8,10 @@ message. The differential tests (same output as `ramen run --ir`) are further be
 import glob
 import os
 import re
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import cbackend
 import ctools
@@ -129,6 +131,33 @@ def ramen(arguments, cwd=ROOT, env=None):
 OVERFLOW = "fn main() -> None:\n    let mut x = 9223372036854775807\n    x += 1\n    print(x)\n\nmain()\n"
 
 
+class ZigRetryTests(unittest.TestCase):
+    """RESEARCH_LOG H12: zig's passing "cannot open my own file" error is tried again."""
+
+    PASSING = ("error: sub-compilation of libzigc failed\n"
+               "    note: checking cache failed: file_open Unexpected C:\\zig\\lib\\isinf.zig\n")
+
+    def compile_with(self, *results):
+        """compile_c while zig answers with `results` (exit code, messages), one per run."""
+        runs = [subprocess.CompletedProcess([], code, "", messages) for code, messages in results]
+        with mock.patch.object(ctools, "find_zig", return_value="zig"), \
+                mock.patch.object(ctools.subprocess, "run", side_effect=runs) as run:
+            ok, messages = ctools.compile_c("x.c", "x.exe")
+        return ok, messages, run.call_count
+
+    def test_the_passing_error_is_tried_again(self):
+        self.assertEqual(self.compile_with((1, self.PASSING), (0, "")), (True, "", 2))
+
+    def test_it_gives_up_after_three_runs(self):
+        ok, messages, runs = self.compile_with(*[(1, self.PASSING)] * 3)
+        self.assertEqual((ok, runs), (False, 3))
+        self.assertIn("file_open Unexpected", messages)
+
+    def test_a_real_compile_error_is_not_tried_again(self):
+        self.assertEqual(self.compile_with((1, "x.c:1:1: error: expected ';'")),
+                         (False, "x.c:1:1: error: expected ';'", 1))
+
+
 class BuildCommandTests(unittest.TestCase):
     """`ramen build` (CBACKEND.md section 5)."""
 
@@ -152,12 +181,28 @@ class BuildCommandTests(unittest.TestCase):
 
     def test_default_name_and_emit_c(self):
         fib = os.path.join(ROOT, "tests", "native", "fib.rmn")
+        name = "fib.exe" if os.name == "nt" else "fib"  # without --target: this system
         out, err, code = ramen(["build", fib, "--emit-c"], cwd=self.folder)
-        self.assertEqual((out, err, code), ("built fib.exe\n", "", 0))
-        self.assertTrue(os.path.isfile(os.path.join(self.folder, "fib.exe")))
+        self.assertEqual((out, err, code), (f"built {name}\n", "", 0))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, name)))
         self.assertTrue(os.path.isfile(os.path.join(self.folder, "fib.c")))
-        out, err, code = ramen(["build", fib, "--target", "linux"], cwd=self.folder)
-        self.assertEqual((out, code), ("built fib\n", 0))
+
+    def test_each_target_makes_its_own_kind_of_program(self):
+        fib = os.path.join(ROOT, "tests", "native", "fib.rmn")
+        for target, name, magic in (("linux", "fib", b"\x7fELF"), ("windows", "fib.exe", b"MZ")):
+            with self.subTest(target):
+                out, err, code = ramen(["build", fib, "--target", target], cwd=self.folder)
+                self.assertEqual((out, err, code), (f"built {name}\n", "", 0))
+                with open(os.path.join(self.folder, name), "rb") as file:
+                    self.assertEqual(file.read(len(magic)), magic)
+
+    def test_run_without_a_target(self):
+        fib = os.path.join(ROOT, "tests", "native", "fib.rmn")
+        out, err, code = ramen(["build", fib, "--run"], cwd=self.folder)
+        if "Windows refused to start the program" in err:
+            self.skipTest("Windows blocked this .exe (Smart App Control)")
+        self.assertEqual((err, code), ("", 0))
+        self.assertIn("2880067194370816120\n", out)
 
     def test_run_a_linux_build(self):
         self.need_wsl()
@@ -190,7 +235,12 @@ class BuildCommandTests(unittest.TestCase):
                                 "-o", os.path.join(self.folder, "f.exe")], env=env)
         self.assertEqual(code, 1)
         self.assertIn("BuildError: zig is not installed", err)
-        self.assertIn("winget install -e --id zig.zig", err)
+        # the way to install it is the one for this system
+        if os.name == "nt":
+            self.assertIn("winget install -e --id zig.zig", err)
+        else:
+            self.assertIn("ziglang.org/download", err)
+            self.assertNotIn("winget", err)
 
     def test_c_compiler_failure_keeps_the_c_file(self):
         from unittest import mock
