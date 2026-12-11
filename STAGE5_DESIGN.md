@@ -1,7 +1,7 @@
 # Stage 5 design: strings and lists in native code (version 0.6.0)
 
-Status: **waiting for Dev's review**. Written 2026-12-11. No Stage 5 code has been written.
-The questions for you are in section 10.
+Status: **approved by Dev** (2026-12-11), with both recommendations and three conditions
+(section 10). Written 2026-12-11.
 
 ## 1. The goal
 
@@ -67,14 +67,17 @@ typedef struct {
     int64_t chars;           /* length in characters: what len() gives */
     int64_t bytes;           /* length in UTF-8 bytes */
     const char *data;        /* the UTF-8 bytes (may contain a 0 byte) */
-    const uint32_t *table;   /* byte position of characters 0, 64, 128, ...; NULL if ASCII */
+    uint32_t *table;         /* byte position of characters 0, 64, 128, ...; NULL until needed */
 } rt_str;
 ```
 
-- A RAMEN `str` is a `const rt_str *`. Strings never change, so sharing one is always safe.
-- A new string is **one** memory block (header, bytes, table), built completely before use.
-- A literal in the source (`"hello"`) is a constant inside the program, its table included
-  (made by `cbackend.py`). It allocates nothing.
+- A RAMEN `str` is an `rt_str *`. Its text never changes, so sharing one is always safe.
+- A new string is **one** memory block (header and bytes).
+- The table is built **only when a non-ASCII string is first indexed** (Dev's condition), as a
+  second block that is kept for the next time. Most strings never need one. An ASCII string
+  (`bytes == chars`) never does.
+- A literal in the source (`"hello"`) is a fixed value inside the program. It allocates nothing
+  (unless it is not ASCII and gets indexed: then its table, once).
 - `s[i]` that gives an ASCII character returns one of 128 ready-made strings, so a loop over
   ASCII text allocates nothing.
 
@@ -171,8 +174,11 @@ As `MEMORY.md` recommends, and as your prompt expects:
   program writes these numbers to stderr when it ends. Stage 6 must bring "made minus freed" to 0.
 - The one thing given back: when a list grows, its old item block (nothing else points to it).
 - There is a **cap**, 1 GB by default, changed with `ramen build --memory-limit MB`. Past it the
-  program stops with a normal RAMEN error, `out of memory: the program used more than 1024 MB`,
-  exit code 1. See question 1.
+  program stops with a normal RAMEN runtime error: stdout is flushed first, then the traceback,
+  a message that gives the cap and says that compiled programs are limited until Stage 6 adds
+  freeing, a `Fix:` line that says how to raise the cap, and exit code 1. `SPEC.md` lists it in
+  Known gaps as "until Stage 6". The tests check that no test program and no random program comes
+  near the cap.
 
 ## 6. IR change: one new instruction, `list.copy`
 
@@ -192,18 +198,18 @@ is translated to a C "this cannot happen" stop.
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Too much memory? | A C-only `out of memory` error, exit code 1. **Please confirm** (question 1 below) |
-| 2 | The cap? | 1 GB, changeable at build time. **Please confirm** |
+| 1 | Too much memory? | A C-only `out of memory` error, exit code 1 (approved, section 10) |
+| 2 | The cap? | 1 GB, changeable at build time (approved) |
 | 3 | How do values look in C? | One C type per RAMEN type (section 4) |
 | 4 | How are strings stored? | UTF-8. **Changed:** a position table instead of only an "all ASCII" flag, because the flag alone makes non-ASCII loops quadratic (section 3) |
 | 5 | May `freeze` skip a copy nobody can see? | Yes. Stage 5 skips it only for an already frozen list. The fresh-literal case can wait until a measurement says it matters |
 | 6 | Add `list.copy`? | Yes (section 6) |
 | 7 | `s += x` in a loop is quadratic | Accept in Stage 5, measure, decide in Stage 6 |
 | 8 | The memory check for Stage 6? | Counter ends at 0, plus a mode that overwrites freed blocks. The counter is built now |
-| 9 | Order of work | strings, `list[int]`, `list[float]`, `list[str]`, nested lists. `Option`/`Result`: see question 2 |
+| 9 | Order of work | strings, `list[int]`, `list[float]`, `list[str]`, nested lists. `Option`/`Result` in Stage 7 (section 10) |
 | 10 | Compiled programs use more memory than the interpreter, until Stage 6? | Yes, written in `SPEC.md` |
 
-After your review I record these in `RESEARCH_LOG.md` (starting at D46).
+These are recorded in `RESEARCH_LOG.md` as D46 to D56.
 
 ## 8. How it will be tested
 
@@ -231,19 +237,13 @@ Each step ends with the full tests and a commit, on branch `stage5-strings-lists
 5. Differential and random tests.
 6. Speed table, `STAGE5_REPORT.md`, `SPEC.md` and `CBACKEND.md`, merge, tag `v0.6.0`, CI green.
 
-## 10. Questions for you
+## 10. Dev's answers (2026-12-11)
 
-**Question 1. May a compiled program stop with "out of memory" where the interpreter would
-finish?** Because Stage 5 frees nothing, this can happen to an ordinary program: `s += "a"`
-50,000 times leaves behind about 1.25 GB of old strings, so with a 1 GB cap the compiled program
-stops, while `ramen run --ir` finishes the same program in 0.3 seconds using 30 MB. Stage 6
-removes the problem for programs like this.
-*Recommendation: yes, with the 1 GB cap and `--memory-limit` to raise it.* It protects your
-computer, and it lasts only until Stage 6.
-
-**Question 2. `Option` and `Result` in Stage 5 or Stage 7?** Your prompt puts them in Stage 7,
-but the Stage 5 list also mentions "lists inside Option/Result".
-*Recommendation: Stage 7, all of it.* Stage 5 is already large, and the per-type design above
-extends to them without rework. The cost: 4 of the 50 test programs wait until then.
-
-If both recommendations are fine, just say "go".
+1. **A compiled program may stop with "out of memory"**: yes, 1 GB cap, `--memory-limit` to
+   raise it. Conditions: the error is a clean RAMEN runtime error that says compiled programs are
+   limited until Stage 6 adds freeing, gives the cap, and says how to raise it at build time; exit
+   code 1; stdout flushed first; a test; an entry in `SPEC.md` Known gaps "until Stage 6"; no
+   normal test or random program may hit the cap.
+2. **`Option` and `Result` stay in Stage 7.**
+3. **The position table is built only when a non-ASCII string is first indexed**, not for every
+   string (section 3 was changed for this).
