@@ -1173,6 +1173,137 @@ static inline void rt_bool_release(bool v) { (void)v; }
         rt_buf_add(b, "]", 1);                                                                \
     }
 
+/* RT_OPTION(O, T, EQ, SHOW, FREEZE, RETAIN, RELEASE) makes the type O, an Option of T, and its
+ * functions; RT_RESULT(R, T, E, <the five of T>, <the five of E>) makes a Result. The five are
+ * those of T (and E), as for RT_LIST. A value is a small struct passed by value (STAGE7_DESIGN.md
+ * section 3): the tag, and the value of the active side; the other side is all zero bits.
+ *
+ * Counting: the struct has no count of its own. A slot that holds it owns one count on the
+ * counted thing inside its active side (a string, a list, or a struct that has one). So O_retain
+ * and O_release only pass the call on, and for a type with nothing counted inside they do
+ * nothing. O_some, O_none, R_ok and R_err take over the count of what they are given. Not
+ * `static`, like RT_LIST (RESEARCH_LOG H13). */
+#define RT_OPTION(O, T, EQ, SHOW, FREEZE, RETAIN, RELEASE)                                    \
+    typedef struct {                                                                          \
+        bool some;                                                                            \
+        T value;                                                                              \
+    } O;                                                                                      \
+                                                                                              \
+    O O##_some(T value) {                                                                     \
+        O o = {0};                                                                            \
+        o.some = true;                                                                        \
+        o.value = value;                                                                      \
+        return o;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    O O##_none(void) {                                                                        \
+        O o = {0};                                                                            \
+        return o;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    O O##_retain(O o) {                                                                       \
+        if (o.some)                                                                           \
+            (void)RETAIN(o.value);                                                            \
+        return o;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    void O##_release(O o) {                                                                   \
+        if (o.some)                                                                           \
+            RELEASE(o.value);                                                                 \
+    }                                                                                         \
+                                                                                              \
+    O O##_move(O old, O value) {                                                              \
+        O##_release(old);                                                                     \
+        return value;                                                                         \
+    }                                                                                         \
+                                                                                              \
+    /* `let`: the same side with the inside frozen; the answer is counted for the caller */   \
+    O O##_freeze(O o, int site) {                                                             \
+        if (o.some)                                                                           \
+            o.value = FREEZE(o.value, site);                                                  \
+        return o;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    bool O##_eq(O a, O b) {                                                                   \
+        return a.some == b.some && (!a.some || EQ(a.value, b.value));                         \
+    }                                                                                         \
+                                                                                              \
+    void O##_show(rt_buf *b, O o) {                                                           \
+        if (!o.some) {                                                                        \
+            rt_buf_add(b, "None", 4);                                                         \
+            return;                                                                           \
+        }                                                                                     \
+        rt_buf_add(b, "Some(", 5);                                                            \
+        SHOW(b, o.value);                                                                     \
+        rt_buf_add(b, ")", 1);                                                                \
+    }
+
+#define RT_RESULT(R, T, E, TEQ, TSHOW, TFREEZE, TRETAIN, TRELEASE, EEQ, ESHOW, EFREEZE,       \
+                  ERETAIN, ERELEASE)                                                          \
+    typedef struct {                                                                          \
+        bool ok;                                                                              \
+        T value;                                                                              \
+        E error;                                                                              \
+    } R;                                                                                      \
+                                                                                              \
+    R R##_ok(T value) {                                                                       \
+        R r = {0};                                                                            \
+        r.ok = true;                                                                          \
+        r.value = value;                                                                      \
+        return r;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    R R##_err(E error) {                                                                      \
+        R r = {0};                                                                            \
+        r.error = error;                                                                      \
+        return r;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    R R##_retain(R r) {                                                                       \
+        if (r.ok)                                                                             \
+            (void)TRETAIN(r.value);                                                           \
+        else                                                                                  \
+            (void)ERETAIN(r.error);                                                           \
+        return r;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    void R##_release(R r) {                                                                   \
+        if (r.ok)                                                                             \
+            TRELEASE(r.value);                                                                \
+        else                                                                                  \
+            ERELEASE(r.error);                                                                \
+    }                                                                                         \
+                                                                                              \
+    R R##_move(R old, R value) {                                                              \
+        R##_release(old);                                                                     \
+        return value;                                                                         \
+    }                                                                                         \
+                                                                                              \
+    R R##_freeze(R r, int site) {                                                             \
+        if (r.ok)                                                                             \
+            r.value = TFREEZE(r.value, site);                                                 \
+        else                                                                                  \
+            r.error = EFREEZE(r.error, site);                                                 \
+        return r;                                                                             \
+    }                                                                                         \
+                                                                                              \
+    bool R##_eq(R a, R b) {                                                                   \
+        if (a.ok != b.ok)                                                                     \
+            return false;                                                                     \
+        return a.ok ? TEQ(a.value, b.value) : EEQ(a.error, b.error);                          \
+    }                                                                                         \
+                                                                                              \
+    void R##_show(rt_buf *b, R r) {                                                           \
+        if (r.ok) {                                                                           \
+            rt_buf_add(b, "Ok(", 3);                                                          \
+            TSHOW(b, r.value);                                                                \
+        } else {                                                                              \
+            rt_buf_add(b, "Err(", 4);                                                         \
+            ESHOW(b, r.error);                                                                \
+        }                                                                                     \
+        rt_buf_add(b, ")", 1);                                                                \
+    }
+
 /* ----- start and end ----- */
 
 #ifdef _WIN32

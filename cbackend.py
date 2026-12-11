@@ -16,8 +16,9 @@ or list in it. Writing a slot releases what was there; leaving a function releas
 except the value it gives back. A parameter is the exception: the caller's slot holds the value
 for the whole call, so it is only counted when the function writes to it.
 
-Translated: int (i64), float (f64), bool, unit, str and list<T>. Option and Result give
-`Unsupported`: "the C backend does not support Option yet (in find, line 7)".
+Translated: int (i64), float (f64), bool, unit, str, list<T>, option<T> and result<T, E>
+(STAGE7_DESIGN.md). An Option or a Result is a small C struct passed by value; the slot that
+holds one owns one count on the string or list inside it, so the rule above is the same.
 """
 
 import functools
@@ -33,8 +34,7 @@ C_TYPES = {I64: "int64_t", F64: "double", BOOL: "bool", STR: "rt_str *", UNIT: "
 # what the runtime calls each simple type in the names of its helpers (rt_i64_show, ...)
 SHORT = {I64: "i64", F64: "f64", BOOL: "bool", STR: "str"}
 
-# what each type that is not translated is called in a "does not support" message
-TYPE_WORDS = {"option": "Option", "result": "Result"}
+CONTAINERS = ("list", "option", "result")  # the types made of other types
 
 CHECKED_INT = {"add.i": "rt_add_i", "sub.i": "rt_sub_i", "mul.i": "rt_mul_i",
                "floordiv.i": "rt_floordiv_i", "mod.i": "rt_mod_i", "truediv.i": "rt_truediv_i",
@@ -43,9 +43,10 @@ PLAIN_FLOAT = {"add.f": "+", "sub.f": "-", "mul.f": "*"}
 COMPARE = {"lt": "<", "le": "<=", "gt": ">", "ge": ">=", "eq": "==", "ne": "!="}
 LIST_OPS = {"list.new", "list.push", "list.get", "list.set", "list.pop", "list.len",
             "list.is_frozen", "list.copy", "freeze"}
+VARIANT_OPS = {"some", "none", "ok", "err", "is_some", "is_ok", "unwrap", "unwrap_err"}
 SUPPORTED_OPS = ({"copy", "i2f", "f2i", "round", "neg.i", "neg.f", "not", "call", "print",
                   "range.len", "str.concat", "str.len", "str.get", "tostr", "eq", "ne"}
-                 | set(CHECKED_INT) | set(PLAIN_FLOAT) | LIST_OPS
+                 | set(CHECKED_INT) | set(PLAIN_FLOAT) | LIST_OPS | VARIANT_OPS
                  | {f"{c}.{t}" for c in ("lt", "le", "gt", "ge") for t in ("i", "f", "s")})
 
 # the trap kinds of ramen_rt.h, in its order
@@ -83,45 +84,86 @@ def depth(kind):
 
 
 def supported(kind):
-    return innermost(kind) in C_TYPES
+    """Can the backend translate this type? (Every type of the IR but `unit` inside another.)"""
+    if kind.name in CONTAINERS:
+        return all(supported(part) for part in kind.args)
+    return kind in C_TYPES
 
 
 def type_word(kind):
-    inside = innermost(kind)
-    return TYPE_WORDS.get(inside.name, str(inside))
+    return str(kind)
 
 
-def list_name(kind):
-    """The C name of a list type: list<i64> -> list_i64, list<list<str>> -> list_list_str."""
-    n, base = depth(kind), SHORT[innermost(kind)]
-    return "list_" * n + base if n <= 4 else f"list{n}_{base}"
+def type_name(kind):
+    """The C name of a list, option or result type, built from its parts, inner types first:
+    list<i64> -> list_i64, list<list<str>> -> list_list_str, option<list<i64>> -> opt_list_i64,
+    result<i64, str> -> res_i64_str, list<option<i64>> -> list_opt_i64. (The part of a name
+    can always be read back: every type has a known number of parts.)"""
+    if kind.name == "list":
+        n, base = depth(kind), type_name(innermost(kind)) if innermost(kind).name in (
+            "option", "result") else SHORT[innermost(kind)]
+        return "list_" * n + base if n <= 4 else f"list{n}_{base}"
+    if kind.name == "option":
+        return "opt_" + part_name(kind.args[0])
+    if kind.name == "result":
+        return "res_" + part_name(kind.args[0]) + "_" + part_name(kind.args[1])
+    return SHORT[kind]
+
+
+def part_name(kind):
+    return type_name(kind) if kind.name in CONTAINERS else SHORT[kind]
+
+
+list_name = type_name  # the old name, for lists
 
 
 def c_type(kind):
-    return f"{list_name(kind)} *" if kind.name == "list" else C_TYPES[kind]
+    """The C type: a list is a pointer, an option or a result is a struct, the rest is simple."""
+    if kind.name == "list":
+        return f"{type_name(kind)} *"
+    if kind.name in CONTAINERS:
+        return type_name(kind)
+    return C_TYPES[kind]
+
+
+def zero(kind):
+    """What a slot of this type starts as."""
+    return "{0}" if kind.name in ("option", "result") else "0"
 
 
 def counted(kind):
-    """Is a value of this type reference counted (so a slot must retain and release it)?"""
+    """Is a value of this type reference counted (so a slot must retain and release it)? A
+    string and a list are; an option or a result is if something inside it is."""
+    if kind.name in ("option", "result"):
+        return any(counted(part) for part in kind.args)
     return kind == STR or kind.name == "list"
 
 
 def helper(kind, what):
     """The function that does `eq`, `show`, `freeze`, `retain`, `release` or `move` for values
     of this type."""
-    return f"{list_name(kind)}_{what}" if kind.name == "list" else f"rt_{SHORT[kind]}_{what}"
+    return f"{type_name(kind)}_{what}" if kind.name in CONTAINERS else f"rt_{SHORT[kind]}_{what}"
 
 
-def list_types(functions):
-    """Every list type the functions use, inner types first."""
+def container_types(functions):
+    """Every list, option and result type the functions use, inner types first, each once."""
     found = {}
+
+    def visit(kind):
+        if kind.name in CONTAINERS:
+            for part in kind.args:
+                visit(part)
+            found.setdefault(type_name(kind), kind)
+
     for function in functions:
-        kinds = [function.returns] + [k for _, k in function.params + function.locals]
-        for kind in kinds:
-            while kind.name == "list":
-                found[list_name(kind)] = kind
-                kind = kind.args[0]
-    return sorted(found.values(), key=depth)
+        for kind in [function.returns] + [k for _, k in function.params + function.locals]:
+            visit(kind)
+    return list(found.values())
+
+
+def holds_string(kind):
+    """Is there a string anywhere inside this type (it is then shown with quotes)?"""
+    return kind == STR or any(holds_string(part) for part in kind.args)
 
 
 # ----- which functions, and can they be translated? -----
@@ -409,7 +451,7 @@ class FunctionWriter:
         out.append(self.signature() + " {")
         for name, kind in function.locals:
             if kind != UNIT:
-                out.append(f"    {c_type(kind)} {self.names[name]} = 0;")
+                out.append(f"    {c_type(kind)} {self.names[name]} = {zero(kind)};")
         for name, kind in function.params:
             # a parameter nobody reads must not make the C compiler warn
             out.append(f"    (void){self.names[name]};")
@@ -458,7 +500,7 @@ class FunctionWriter:
             self.emit(f"{dst} = -({args[0]});")
         elif op in ("eq", "ne"):
             kind = self.kind_of(instr.args[0])
-            if kind == STR or kind.name == "list":  # by what is in them, not by the pointer
+            if kind == STR or kind.name in CONTAINERS:  # by what is in them, not by the pointer
                 no = "!" if op == "ne" else ""
                 self.emit(f"{dst} = {no}{helper(kind, 'eq')}({args[0]}, {args[1]});")
             else:
@@ -488,6 +530,8 @@ class FunctionWriter:
             self.to_string(instr, args[0])
         elif op in LIST_OPS:
             self.list_instruction(instr, args)
+        elif op in VARIANT_OPS:
+            self.variant_instruction(instr, args)
         elif op == "call":
             site = self.site(instr, instr.callee)
             call = f"{c_name('r_', instr.callee)}({', '.join(args)})"
@@ -518,12 +562,29 @@ class FunctionWriter:
             self.emit(f"{helper(kind, 'show')}(&rt_text, {value});")
             self.store(instr, f"rt_text_string({site})")
 
+    def variant_instruction(self, instr, args):
+        """Option and Result (STAGE7_DESIGN.md section 6). A new struct takes a count of its
+        own on what it is given, so `some x` retains `x`; `unwrap` gives the struct's own
+        inside, which the slot then retains."""
+        op, kind = instr.op, self.slots[instr.dst]
+        if op in ("some", "ok", "err"):
+            given = self.kind_of(instr.args[0])
+            value = f"{helper(given, 'retain')}({args[0]})" if counted(given) else args[0]
+            self.store(instr, f"{type_name(kind)}_{op}({value})")
+        elif op == "none":
+            self.store(instr, f"{type_name(kind)}_none()")
+        elif op in ("is_some", "is_ok"):
+            self.emit(f"{self.names[instr.dst]} = {args[0]}.{op[3:]};")
+        else:  # unwrap, unwrap_err
+            side = "value" if op == "unwrap" else "error"
+            self.store(instr, f"{args[0]}.{side}", new=False)
+
     def list_instruction(self, instr, args):
         op = instr.op
         if op == "freeze":
             kind = self.kind_of(instr.args[0])
-            if kind.name == "list":
-                self.store(instr, f"{list_name(kind)}_freeze({args[0]}, {self.site(instr)})",
+            if kind.name in CONTAINERS:
+                self.store(instr, f"{helper(kind, 'freeze')}({args[0]}, {self.site(instr)})",
                            line=instr.line)
             else:  # nothing in a number or a string can change
                 self.store(instr, args[0], new=False)
@@ -557,7 +618,7 @@ class FunctionWriter:
                 self.emit("rt_print_sp();")
             kind = self.kind_of(operand)
             value = self.operand(operand)
-            if kind.name == "list":
+            if kind.name in CONTAINERS:
                 self.emit(f"rt_text_start({self.site(instr)});", instr.line)
                 self.emit(f"{helper(kind, 'show')}(&rt_text, {value});")
                 self.emit("rt_text_print();")
@@ -606,14 +667,17 @@ class FunctionWriter:
 # ----- the whole program -----
 
 def generate(program, path_in_program, source, main_call=(None, None), function_lines=None,
-             file_name=None, prefix=""):
+             file_name=None, prefix="", everything=False):
     """The C text of `main` and what it calls. `path_in_program`: the full path the program
     shows in its errors (Windows or WSL form). `source`: the text of the .rmn file (for the
     lines shown under an error). `main_call`: (line, column) of the top-level `main()`.
     `prefix` (for the batched random tests) makes every C name of this program unique and
-    turns the C `main` into `<prefix>run`. Raises Unsupported."""
+    turns the C `main` into `<prefix>run`. `everything` translates every function of the
+    program, not only `main` and what it calls (the coverage test of Stage 7 uses it: "compilable
+    but not buildable" is about functions), and then a program without `main` is allowed.
+    Raises Unsupported."""
     function_lines = function_lines or {}
-    functions = reachable(program)
+    functions = list(program.functions) if everything else reachable(program)
     if not functions:
         raise Unsupported("a program without `fn main`", "main", None)
     check_supported(functions, function_lines)
@@ -624,14 +688,14 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
     for function in functions:
         writer = FunctionWriter(function, texts, function_lines.get(function.name), literals)
         bodies.append("\n".join(writer.write()))
-    types = list_types(functions)
+    types = container_types(functions)
     declarations = [FunctionWriter(f, texts, None).signature() + ";" for f in functions]
 
     def rename(text):
         return re.sub(r"\b(r_|v_|L_)", lambda m: m.group(1) + prefix, text) if prefix else text
 
     parts = message_parts()
-    quoted = any(innermost(kind) == STR for kind in types)  # a string shown inside a list
+    quoted = any(holds_string(kind) for kind in types)  # a string shown inside another type
     name = file_name or path_in_program
     table = [
         f"static const rt_site {prefix}SITES[] = {{",
@@ -667,9 +731,8 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
         *(rename(b) + "\n" for b in bodies),
         f"{entry} {{",
         f"    rt_start(&{prefix}PROGRAM);",
-        "    rt_push(0);",
-        f"    {rename(c_name('r_', 'main'))}();",
-        "    rt_pop();",
+        *(["    rt_push(0);", f"    {rename(c_name('r_', 'main'))}();", "    rt_pop();"]
+          if program.function("main") else []),
         *literals.cleanup(),
         "    return rt_finish();",
         "}",
@@ -684,13 +747,15 @@ def once(name, lines):
 
 
 def type_definitions(types):
-    """One RT_LIST line for each list type (the runtime has the code)."""
+    """One RT_LIST, RT_OPTION or RT_RESULT line for each type (the runtime has the code)."""
     out = []
     for kind in types:
-        name, item = list_name(kind), kind.args[0]
-        helpers = ", ".join(helper(item, what)
+        name = type_name(kind)
+        parts = [part for item in kind.args for part in (c_type(item),)]
+        helpers = ", ".join(helper(item, what) for item in kind.args
                             for what in ("eq", "show", "freeze", "retain", "release"))
-        out += once(name, [f"RT_LIST({name}, {c_type(item)}, {helpers})"])
+        macro = {"list": "RT_LIST", "option": "RT_OPTION", "result": "RT_RESULT"}[kind.name]
+        out += once(name, [f"{macro}({name}, {', '.join(parts)}, {helpers})"])
     return out
 
 
