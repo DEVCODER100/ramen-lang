@@ -41,8 +41,8 @@ class ListFuzz(unittest.TestCase):
         self.assertEqual(summary["count"], len(SEEDS))
         kinds = summary["kinds"]
         self.assertGreater(kinds.get("ok", 0), summary["count"] // 2, kinds)
-        # the interpreter has no memory limit, so a program that reached it would already be
-        # a disagreement; this says so by name
+        # the interpreter never runs out of memory here, so a compiled program that did would
+        # already be a disagreement; this says so by name
         self.assertFalse([kind for kind in kinds if "out of memory" in kind], kinds)
         # the common ways to stop (the rare ones have their own tests in
         # test_c_strings_lists.py)

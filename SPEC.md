@@ -1,4 +1,4 @@
-# RAMEN language specification (v0.6.0)
+# RAMEN language specification (v0.7.0)
 
 This file is the single source of truth for what RAMEN programs mean. The tree walker
 (`interpreter.py`), the bytecode VM (`vm.py`) and the native backend (`native.py`) must all
@@ -611,8 +611,8 @@ check that on the tree walker, the VM and the IR interpreter.
 
 `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]`
 compiles `main` and every function it calls: IR (`cbackend.py`) -> one C file +
-`runtime/ramen_rt.h` -> `zig cc` -> a program. The design is in `CBACKEND.md` and, for strings
-and lists, `STAGE5_DESIGN.md`.
+`runtime/ramen_rt.h` -> `zig cc` -> a program. The design is in `CBACKEND.md`; for strings
+and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DESIGN.md`.
 
 - **What it compiles:** `int`, `float`, `bool`, `None`, `str` and `list[T]` (also lists of
   lists), with every IR instruction for them. `Option` and `Result` are not compiled yet: such
@@ -624,7 +624,7 @@ and lists, `STAGE5_DESIGN.md`.
   `ramen.py` does. Checked by `tests/test_c_differential.py` (every program of `tests/native/`
   that can be built), `tests/test_c_strings_lists.py` (each way a string or list operation can
   stop a program) and thousands of random programs (`tests/test_c_fuzz*.py`). There is one
-  difference on purpose: the memory limit below.
+  difference on purpose: a program built with `--memory-limit` (below).
 - **Rules kept exactly:** checked int arithmetic (no undefined behaviour in C), floor division
   and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
   like CPython, `int()` and `round()` of nan, inf and too big floats, the 1,000,000 range limit,
@@ -632,8 +632,11 @@ and lists, `STAGE5_DESIGN.md`.
   indexes count characters, not bytes; `+` stops above 10,000,000 characters; a string printed
   inside a list is quoted exactly like Python's `repr` (which characters are written as escapes
   comes from the Python that builds the program); `let` freezes a copy, deeply.
-- **Memory, until Stage 6:** a compiled program never gives memory back, and stops with a
-  runtime error when it has taken 1024 MB. `--memory-limit MB` builds it with another limit.
+- **Memory:** strings and lists are reference counted, so a compiled program frees each one
+  as soon as nothing can use it any more, and holds nothing when it reaches its end. It has no
+  memory limit unless you ask for one: with `--memory-limit MB` it stops with the runtime error
+  `out of memory: this compiled program reached its limit of MB MB` when it holds more than that
+  at one time.
 - **Targets:** by default a program for the system `ramen` runs on. `--target linux` makes a
   static Linux program (`x86_64-linux-musl`; on Windows it runs in WSL), `--target windows` a
   Windows `.exe`. Windows Smart App Control (when on) refuses to start
@@ -722,8 +725,8 @@ compilation (`--native` refuses `-> None` and everything else it did not support
   postponed until after Stage 5 (strings and lists in native code), because both need strings
   and lists. Today `fn main() -> None:` takes nothing and a compiled program exits with 0, or 1
   after a runtime error.
-- **Strings, lists, `Option` and `Result` in compiled programs** (Stage 5); how their memory is
-  managed is a design question written up in `MEMORY.md`.
+- **`Option`, `Result` and `match` on them in compiled programs.** (Strings and lists are
+  compiled since 0.6.0, and their memory is freed since 0.7.0.)
 
 ## 15. Known gaps
 
@@ -735,12 +738,6 @@ compilation (`--native` refuses `-> None` and everything else it did not support
 These are bugs or surprises that are written down so that nobody is confused by them. They
 are not part of the language contract and may change.
 
-- **Until Stage 6, compiled programs have a memory limit.** They never free memory, so a
-  program that keeps making new strings or lists, even one that holds only a few at a time,
-  reaches 1024 MB and stops with `RuntimeError: out of memory: this compiled program reached
-  its limit of 1024 MB`, where `ramen run` would go on. `ramen build file.rmn
-  --memory-limit 4096` raises the limit. For the same reason `s += x` in a long loop is slow
-  and memory-hungry in a compiled program: every step keeps the old string.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
 - `json.parse` of a number with 4300 or more digits leaks Python's own message text.

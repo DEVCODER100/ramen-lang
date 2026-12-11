@@ -1,4 +1,4 @@
-# RAMEN v0.6.0
+# RAMEN v0.7.0
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
@@ -14,7 +14,8 @@ with 3.12).
 ### Linux
 
 Tools: `git`, `python3` with `venv` (on Ubuntu or Mint, if `venv` is missing:
-`sudo apt install python3-venv`), and zig 0.17.1 (only for `ramen build` and its tests).
+`sudo apt install python3-venv`), and zig 0.17.1 (only for `ramen build` and its tests). With
+`gcc` installed too, the tests also check compiled programs for memory mistakes.
 
 Install zig: get `zig-x86_64-linux-0.17.1.tar.xz` from
 [ziglang.org/download](https://ziglang.org/download/), compare its checksum with the one shown

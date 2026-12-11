@@ -17,8 +17,7 @@ About a third of the programs are `risky`: they may also use an index that is ou
 an empty list, change a frozen list, give one to a `let mut` name, or call 150 deep. Such a
 program stops with an error, which the compiled program must print exactly like the interpreter.
 
-Every loop and recursion is bounded, so no program comes near the memory limit of compiled
-programs (1024 MB). If one did, it would show as a disagreement: the interpreter has no limit.
+Every loop and recursion is bounded, so no program needs much memory.
 """
 
 import random
