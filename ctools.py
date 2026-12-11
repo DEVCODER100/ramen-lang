@@ -59,7 +59,13 @@ def find_zig():
     return None
 
 
-TARGETS = {"windows": [], "linux": ["-target", "x86_64-linux-musl"]}  # windows: the host
+# What `ramen build` makes without --target: a program for the system it runs on.
+HOST_TARGET = "windows" if os.name == "nt" else "linux"
+
+# On Windows a Windows build is zig's own default; elsewhere zig must be told to cross-compile,
+# or it would quietly make a program for this system.
+TARGETS = {"windows": [] if os.name == "nt" else ["-target", "x86_64-windows-gnu"],
+           "linux": ["-target", "x86_64-linux-musl"]}
 
 
 # zig on Windows sometimes cannot open one of its own library files for a moment, and the build
