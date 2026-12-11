@@ -539,7 +539,10 @@ static inline int64_t rt_mod_i(int64_t a, int64_t b, int site) {
     return r;
 }
 
-static inline int rt_bit_length(unsigned __int128 v) {
+/* 128-bit numbers are not in standard C; both compilers we use have them */
+__extension__ typedef unsigned __int128 rt_u128;
+
+static inline int rt_bit_length(rt_u128 v) {
     int n = 0;
     while (v != 0) {
         v >>= 1;
@@ -562,12 +565,12 @@ static inline double rt_truediv_i(int64_t a, int64_t b, int site) {
     if (ua == 0)  /* the long division below needs a > 0; 0 / b keeps the sign of b */
         return b < 0 ? -0.0 : 0.0;
     int shift_in = 127 - rt_bit_length(ua);
-    unsigned __int128 numerator = (unsigned __int128)ua << shift_in;
-    unsigned __int128 q = numerator / ub;
+    rt_u128 numerator = (rt_u128)ua << shift_in;
+    rt_u128 q = numerator / ub;
     bool sticky = numerator % ub != 0;
     int extra = rt_bit_length(q) - 53;  /* at least 63 - 53 = 10 */
-    unsigned __int128 half = (unsigned __int128)1 << (extra - 1);
-    unsigned __int128 rest = q & (((unsigned __int128)1 << extra) - 1);
+    rt_u128 half = (rt_u128)1 << (extra - 1);
+    rt_u128 rest = q & (((rt_u128)1 << extra) - 1);
     uint64_t mantissa = (uint64_t)(q >> extra);
     if (rest > half || (rest == half && (sticky || (mantissa & 1))))
         mantissa++;
@@ -729,15 +732,20 @@ static inline rt_str *rt_str_retain(rt_str *s) {
     return s;
 }
 
+/* The last holder let go. Not inline: freeing is the rare path (and where gcc can see that a
+ * literal is released, it warns about freeing it, not seeing that its count of 0 stops that). */
+__attribute__((noinline, unused)) static void rt_str_destroy(rt_str *s) {
+    rt_str_forget_table(s);
+    rt_free(s, sizeof *s + (size_t)s->room + 1);
+}
+
 /* one holder less; NULL is a variable that has no value yet */
 static inline void rt_str_release(rt_str *s) {
     if (s == NULL)
         return;
     RT_CHECK_ALIVE(s->refs, 0);
-    if (s->refs != 0 && --s->refs == 0) {
-        rt_str_forget_table(s);
-        rt_free(s, sizeof *s + (size_t)s->room + 1);
-    }
+    if (s->refs != 0 && --s->refs == 0)
+        rt_str_destroy(s);
 }
 
 /* a variable that held `old` now gets `value`, which is already counted for it */
@@ -818,8 +826,10 @@ static inline rt_str *rt_str_concat(const rt_str *a, const rt_str *b, int site) 
 /* `s = s + more`: takes over the variable's count on `s` and gives back a counted string. When
  * that variable is the only holder, nobody can see whether the string is new or made longer, so
  * it is made longer, with spare room that doubles: a loop of `+=` does not copy everything
- * every time. */
-static inline rt_str *rt_str_append(rt_str *s, const rt_str *more, int site) {
+ * every time. (Not inline, for the same reason as rt_str_destroy: gcc would warn that a literal
+ * could be resized.) */
+__attribute__((noinline, unused)) static rt_str *rt_str_append(rt_str *s, const rt_str *more,
+                                                              int site) {
     if (s->refs != 1 || s == more) {
         rt_str *result = rt_str_concat(s, more, site);
         rt_str_release(s);
