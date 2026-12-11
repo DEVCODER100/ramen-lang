@@ -770,6 +770,18 @@ def check_literal(node, wanted, who, line, env, signatures):
             check_item(pair[2], inside[1], f"the value of pair {number}")
 
 
+def vouch_for_lists(node, wanted):
+    """The type written in a typed let also says what the lists inside lists hold, so one that
+    cannot tell by itself, such as [[1], []] inside [[[1], []], [[2, 3]]], is fine. Their items
+    are still checked one by one (check_literal)."""
+    if node[0] == "list" and head(wanted) == "list" and arguments_of(wanted):
+        inner = arguments_of(wanted)[0]
+        for item in node[1:]:
+            if item[0] == "list" and head(inner) == "list":
+                UNKNOWN_OK[id(item)] = item
+                vouch_for_lists(item, inner)
+
+
 def check_assignable(node, wanted, got, line, env, signatures, problem, who):
     """Can the value 'node' (of type 'got') go where 'wanted' is expected?
     'problem' is the message to give if not; 'who' starts the message that
@@ -785,10 +797,8 @@ def check_assignable(node, wanted, got, line, env, signatures, problem, who):
 
 def refine_literal(node, wanted):
     """Give a list or dict literal (and the ones inside it) the type it was declared as,
-    but only where it was not already known better, e.g. [] or [[], [1]]."""
-    if TYPED.type_of(node) not in (None, "list", "dict") and not (
-            head(TYPED.type_of(node)) == node[0] and "any" in arguments_of(
-                TYPED.type_of(node))):
+    but only where it was not already known better, e.g. [] or [[], [1]] or [[], []]."""
+    if not unknown(TYPED.type_of(node)):
         return
     TYPED.refine(node, wanted)
     inside = arguments_of(wanted)
@@ -1055,6 +1065,7 @@ def check_statement(statement, env, signatures, return_type):
         keyword, name = label.split()
         if keyword != "set" and children[2]:  # a typed let vouches for what it is given
             UNKNOWN_OK[id(children[0])] = children[0]
+            vouch_for_lists(children[0], children[2])
         try:
             got = type_of(children[0], env, signatures)
         except RamenTypeError:

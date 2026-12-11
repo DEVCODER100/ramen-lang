@@ -1,0 +1,19 @@
+# An empty list deep inside a list that is written out: the written type says what it holds.
+
+fn main() -> None:
+    let g: list[list[list[int]]] = [[[1], []], [[2, 3]]]
+    print(g, len(g[0][1]))
+    let mut h: list[list[list[int]]] = [[], [[]], [[4], []]]
+    h[0].append([5])
+    h[1][0].append(6)
+    h[2][1].append(7)
+    print(h)
+    let both: list[list[list[int]]] = [[[], [1]], [[], [2]]]
+    let again: list[list[list[int]]] = [[[], [1]], [[], [2]]]
+    print(both, both == again)
+    let mut deep: list[list[list[list[str]]]] = [[[["a"], []], []], []]
+    deep[1].append([["b"]])
+    deep[0][0][1].append("c")
+    print(deep)
+
+main()

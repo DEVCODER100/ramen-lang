@@ -674,6 +674,9 @@ functions only; the errors are ordinary `TypeError`s with a line, a column and a
      `let n: int = untyped_fn()`. The value is checked when the line runs, on both engines;
      for `list[T]`, `dict[K, V]`, `Option[T]` and `Result[T, E]` it looks at every item.
      This also works for file-level lets (`let FILE: str = os.env("F", "x")`).
+     It also vouches for the lists inside a list written out: in
+     `let g: list[list[list[int]]] = [[[1], []], [[2, 3]]]` the part `[[1], []]` cannot say
+     what it holds by itself, and the written type does. Every item is still checked.
    - Allowed to be unknown on their own, because the place they stand in decides: a bare
      `return`, `None`, `[]`, `{}`, `Some(x)`, `Ok(x)`, `Err(e)`, and a call on its own line
      whose result is thrown away (its arguments are still checked).
