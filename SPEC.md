@@ -730,8 +730,12 @@ are not part of the language contract and may change.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
   `None` at run time.
-- Freezing and copying a value that is nested very deeply (about 1000 levels or more) is a
-  runtime error `the program is nested too deeply`, not a crash.
+- Freezing and copying a value that is nested very deeply is a runtime error `the program is
+  nested too deeply`, not a crash. Unlike RAMEN's other limits, which are fixed, **this nesting
+  limit currently depends on the platform and the engine**: on the tree walker and the VM it is
+  about 1,000 levels on Windows (Python 3.12) and about 5,000 on Linux (Python 3.14); the IR
+  interpreter stops at a different depth. Planned: a fixed, documented nesting limit that is the
+  same on every platform and every engine, including compiled code.
 - The frozen-value rule (section 6) is checked only at run time.
   `check` accepts `let xs = [1]` followed by `xs[0] = 5`.
 - `check` does not look inside imported files. Their errors appear when `run` loads them.

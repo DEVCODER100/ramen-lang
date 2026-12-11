@@ -161,8 +161,10 @@ class FrozenValues(ProgramHelpers):
             ["[1] [2, 3]", "[]"])
 
     def test_very_deep_values_give_a_ramen_error_not_a_crash(self):
+        # How deep is too deep depends on the system (Linux copes with 3000, Windows does not),
+        # so go far past every limit (RESEARCH_LOG H10).
         output, problem = self.run_both(self.write(
-            "deep.rmn", "let mut n = []\nfor i in range(3000):\n    n = [n]\nlet x = n\n"))
+            "deep.rmn", "let mut n = []\nfor i in range(100000):\n    n = [n]\nlet x = n\n"))
         self.assertEqual(problem["type"], "RuntimeError")
         self.assertIn("nested too deeply", problem["message"])
 
