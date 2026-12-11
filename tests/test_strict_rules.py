@@ -35,6 +35,23 @@ class UnknownTypeTests(StrictHelpers):
         self.assertTrue(problem["message"].startswith("its type is unknown: "), problem)
         self.assertNotIn("None:", problem["message"])
 
+    def test_a_written_type_vouches_for_an_empty_list_deep_inside(self):
+        """RESEARCH_LOG D64: `[[1], []]` one level down cannot say what it holds by itself."""
+        self.prints("fn f() -> None:\n    let g: list[list[list[int]]] = [[[1], []], [[2, 3]]]\n"
+                    "    print(g)\nf()", "[[[1], []], [[2, 3]]]")
+        self.prints("fn f() -> None:\n    let mut g: list[list[list[int]]] = [[[], [1]], [[]]]\n"
+                    "    g[1][0].append(2)\n    print(g)\nf()", "[[[], [1]], [[2]]]")
+
+    def test_the_items_deep_inside_are_still_checked(self):
+        self.strict_error("fn f() -> None:\n    let g: list[list[list[int]]] = "
+                          "[[[1], []], [[\"a\"]]]\nf()", "item 1 is str", 2)
+        self.strict_error("fn f() -> None:\n    let g: list[list[int]] = [[1, [2]]]\nf()",
+                          "item 2 is list[int]", 2)
+
+    def test_without_a_written_type_it_is_still_unknown(self):
+        self.strict_error("fn f() -> None:\n    let g = [[[1], []], [[2, 3]]]\nf()",
+                          "its type is unknown", 2)
+
     def test_an_untyped_function_result_is_unknown(self):
         problem = self.strict_error(UNTYPED + "fn f() -> int:\n    let n = untyped()\n"
                                     "    return 1\nf()", "its type is unknown", 5 - 1)
