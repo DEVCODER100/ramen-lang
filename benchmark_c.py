@@ -2,12 +2,16 @@
 
     python benchmark_c.py          (needs zig; on Windows also WSL with python3)
 
-Three programs: fib(30), a 10-million-round while loop, and counting the primes below 200,000.
+Numbers: fib(30), a 10-million-round while loop, and counting the primes below 200,000.
+Lists and strings (STAGE5_REPORT.md): a sieve over a list of a million bools, an insertion sort of
+2,000 ints, reading a string with accented letters one character at a time, and 20,000 `+=` on
+one string.
 The tree walker, the VM and the IR interpreter run on this system (`python ramen.py run ...`,
 one run each: they are slow). The compiled program is the Linux build (`ramen build --target
 linux`), best of 20: directly on Linux, and on Windows timed INSIDE WSL, because starting wsl.exe
 alone costs about 0.1 s, more than the programs themselves. Also: the benchmark-only builds (--bench-no-overflow,
---bench-no-positions) and how long `ramen build` takes. Every engine must print the same.
+--bench-no-positions, --bench-no-frozen), how long `ramen build` takes, and how much memory the
+compiled program took. Every engine must print the same.
 """
 
 import os
@@ -58,10 +62,71 @@ fn main() -> None:
 
 main()
 """,
+    "sieve": """fn main() -> None:
+    let mut prime: list[bool] = []
+    for i in range(1000000):
+        prime.append(i >= 2)
+    let mut i = 2
+    let mut j = 0
+    while i * i < 1000000:
+        if prime[i]:
+            j = i * i
+            while j < 1000000:
+                prime[j] = False
+                j += i
+        i += 1
+    let mut count = 0
+    for p in prime:
+        if p:
+            count += 1
+    print(count)
+
+main()
+""",
+    "sort": """fn main() -> None:
+    let mut xs: list[int] = []
+    let mut seed = 1
+    for i in range(2000):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        xs.append(seed % 10000)
+    let mut j = 0
+    let mut value = 0
+    for i in range(1, len(xs)):
+        value = xs[i]
+        j = i - 1
+        while j >= 0 and xs[j] > value:
+            xs[j + 1] = xs[j]
+            j -= 1
+        xs[j + 1] = value
+    print(xs[0], xs[1000], xs[-1])
+
+main()
+""",
+    "letters": """fn main() -> None:
+    let mut text = ""
+    for i in range(200):
+        text += "héllo wörld, "
+    let mut count = 0
+    for turn in range(200):
+        for i in range(len(text)):
+            if text[i] == "l" or text[i] == "ö":
+                count += 1
+    print(len(text), count)
+
+main()
+""",
+    "concat": """fn main() -> None:
+    let mut s = ""
+    for i in range(20000):
+        s += "a"
+    print(len(s))
+
+main()
+""",
 }
 
 BUILDS = {"checked": [], "no overflow checks": ["--bench-no-overflow"],
-          "no positions": ["--bench-no-positions"]}
+          "no positions": ["--bench-no-positions"], "no frozen checks": ["--bench-no-frozen"]}
 
 # runs where the Linux programs run: best of 20 for each compiled program, and an empty program for comparison
 INNER = """import subprocess, sys, time
@@ -114,19 +179,29 @@ def main():
         exes = [f"{n}_{label.replace(' ', '_')}" for n in PROGRAMS for label in BUILDS]
         out, err, _ = ctools.run_in_wsl(["python3", "inner.py", *exes], folder)
         compiled = dict(line.split() for line in out.decode().split("\n") if line.strip())
+        memory = {}
+        for name in PROGRAMS:
+            _, report, _ = ctools.run_in_wsl(["env", "RAMEN_MEMORY_REPORT=1", f"./{name}_checked"],
+                                             folder)
+            memory[name] = report.decode().strip().replace("ramen memory: ", "")
 
     where = " in WSL" if ctools.ON_WINDOWS else ""
     print(f"\nStarting an empty Linux program (/bin/true){where}: "
           f"{float(compiled['start']) * 1000:.2f} ms\n")
     print("| Program | Tree walker | VM | IR interpreter | Compiled | IR / compiled | "
-          "Compiled, no overflow checks | Compiled, no positions |")
-    print("|---|---|---|---|---|---|---|---|")
+          "Compiled, no overflow checks | Compiled, no positions | Compiled, no frozen checks |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for name in PROGRAMS:
         c = {label: float(compiled[f"{name}_{label.replace(' ', '_')}"]) for label in BUILDS}
         print(f"| {name} | {rows[name, 'tree walker']:.2f} s | {rows[name, 'VM']:.2f} s | "
               f"{rows[name, 'IR interpreter']:.2f} s | {c['checked'] * 1000:.1f} ms | "
               f"{rows[name, 'IR interpreter'] / c['checked']:.0f}x | "
-              f"{c['no overflow checks'] * 1000:.1f} ms | {c['no positions'] * 1000:.1f} ms |")
+              f"{c['no overflow checks'] * 1000:.1f} ms | {c['no positions'] * 1000:.1f} ms | "
+              f"{c['no frozen checks'] * 1000:.1f} ms |")
+    print("\n| Program | Memory the compiled program took |")
+    print("|---|---|")
+    for name in PROGRAMS:
+        print(f"| {name} | {memory[name]} |")
     print("\n| Program | ramen build --target linux | ramen build --target windows |")
     print("|---|---|---|")
     for name in PROGRAMS:
