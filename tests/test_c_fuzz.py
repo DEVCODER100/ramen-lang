@@ -106,7 +106,7 @@ class CFuzzTests(unittest.TestCase):
                 c_path = os.path.join(folder, f"batch{start // BATCH}.c")
                 with open(c_path, "w", encoding="utf-8", newline="\n") as file:
                     file.write(batch_source(parts[start:start + BATCH]))
-                ok, messages = ctools.compile_c(c_path, c_path[:-2], target="linux")
+                ok, messages = ctools.compile_c(c_path, c_path[:-2], ctools.CHECK_MEMORY, "linux")
                 self.assertTrue(ok, messages)
                 self.assertEqual(messages, "")
                 exes.append(c_path[:-2])

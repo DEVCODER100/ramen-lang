@@ -1,6 +1,10 @@
 """Speed of the C backend against the three Python engines (STEP4A_REPORT.md, speed table).
 
     python benchmark_c.py          (needs zig; on Windows also WSL with python3)
+    python benchmark_c.py --against ../ramen-0.6.0      (Linux only; STAGE6_REPORT.md)
+
+With --against, only compiled programs: this checkout against another one (an older version),
+the best of 30 runs each, turn about, with the most memory each process used.
 
 Numbers: fib(30), a 10-million-round while loop, and counting the primes below 200,000.
 Lists and strings (STAGE5_REPORT.md): a sieve over a list of a million bools, an insertion sort of
@@ -12,6 +16,9 @@ linux`), best of 20: directly on Linux, and on Windows timed INSIDE WSL, because
 alone costs about 0.1 s, more than the programs themselves. Also: the benchmark-only builds (--bench-no-overflow,
 --bench-no-positions, --bench-no-frozen), how long `ramen build` takes, and how much memory the
 compiled program took. Every engine must print the same.
+
+Three more programs are about memory (Stage 6): reading a list of lists (`grid`), sorting a
+list of strings (`words`), and making a million short-lived lists (`churn`).
 """
 
 import os
@@ -123,6 +130,50 @@ main()
 
 main()
 """,
+    "grid": """fn main() -> None:
+    let mut grid: list[list[int]] = []
+    for i in range(300):
+        let mut row: list[int] = []
+        for j in range(300):
+            row.append(i + j)
+        grid.append(row)
+    let mut total = 0
+    for turn in range(100):
+        for i in range(300):
+            for j in range(300):
+                total = (total + grid[i][j]) % 1000003
+    print(total)
+
+main()
+""",
+    "words": """fn main() -> None:
+    let mut words: list[str] = []
+    let mut seed = 1
+    for i in range(3000):
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        words.append("w" + str(seed % 10000))
+    let mut j = 0
+    let mut value = ""
+    for i in range(1, len(words)):
+        value = words[i]
+        j = i - 1
+        while j >= 0 and words[j] > value:
+            words[j + 1] = words[j]
+            j -= 1
+        words[j + 1] = value
+    print(words[0], words[1500], words[-1])
+
+main()
+""",
+    "churn": """fn main() -> None:
+    let mut total = 0
+    for i in range(1000000):
+        let row = [i, i + 1, i + 2]
+        total += row[1] % 7
+    print(total)
+
+main()
+""",
 }
 
 BUILDS = {"checked": [], "no overflow checks": ["--bench-no-overflow"],
@@ -149,7 +200,49 @@ def timed(command, cwd=None):
     return time.perf_counter() - start, done.stdout.decode().strip()
 
 
+def most_memory(program):
+    """Run a program; the most memory its process had at one time, in MB (Linux)."""
+    child = os.fork()
+    if child == 0:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        os.execv(program, [program])
+    _, _, usage = os.wait4(child, 0)
+    return usage.ru_maxrss / 1024
+
+
+def against(other):
+    """The compiled programs of the checkout in `other` against those of this one."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as folder:
+        print("| Program | Before | Now | Time | Memory before | Memory now |")
+        print("|---|---|---|---|---|---|")
+        for name, source in PROGRAMS.items():
+            path = os.path.join(folder, name + ".rmn")
+            with open(path, "w", encoding="utf-8") as file:
+                file.write(source)
+            programs = []
+            for number, root in enumerate((os.path.abspath(other), here)):
+                programs.append(os.path.join(folder, f"{name}_{number}"))
+                subprocess.run([sys.executable, os.path.join(root, "ramen.py"), "build", path,
+                                "--target", "linux", "-o", programs[-1]], check=True,
+                               capture_output=True)
+            best, outputs = [float("inf")] * 2, set()
+            for _ in range(30):
+                for number, program in enumerate(programs):
+                    seconds, out = timed([program])
+                    best[number] = min(best[number], seconds)
+                    outputs.add(out)
+            before, now = (most_memory(program) for program in programs)
+            same = "" if len(outputs) == 1 else f" DIFFERENT OUTPUT {outputs}"
+            print(f"| {name} | {best[0] * 1000:.1f} ms | {best[1] * 1000:.1f} ms | "
+                  f"{(best[1] / best[0] - 1) * 100:+.0f}% | {before:.0f} MB | {now:.0f} MB |{same}",
+                  flush=True)
+
+
 def main():
+    if sys.argv[1:2] == ["--against"]:
+        against(sys.argv[2])
+        return
     here = os.path.dirname(os.path.abspath(__file__))
     ramen = [sys.executable, os.path.join(here, "ramen.py")]
     # WSL can keep the folder open for a moment after the last run: do not fail on clean-up

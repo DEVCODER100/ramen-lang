@@ -300,7 +300,7 @@ ramen build file.rmn -o name          choose the name
 ramen build file.rmn --emit-c         also keep file.c, the C code ramen made
 ramen build file.rmn --run            build it, then run it
 ramen build file.rmn --target linux   make a Linux program (also: --target windows)
-ramen build file.rmn --memory-limit 4096   let the program use up to 4096 MB
+ramen build file.rmn --memory-limit 500    stop the program if it needs more than 500 MB
 ```
 
 - You need zig (Linux: unpack it from ziglang.org/download; Windows:
@@ -315,8 +315,8 @@ ramen build file.rmn --memory-limit 4096   let the program use up to 4096 MB
 - A program that uses something else says what and where: `the C backend does not support
   Option yet (in find, line 7)` (the line is the exact line of the statement). Only `main` and
   the functions it calls are compiled.
-- **Memory, for now:** a compiled program does not free memory yet. A program that makes very
-  many strings or lists stops with `out of memory` at 1024 MB; `--memory-limit` raises that.
+- **Memory:** a compiled program frees strings and lists by itself; there is nothing you need
+  to write. There is no limit unless you set one with `--memory-limit`.
 - For speed tests only: `--bench-no-overflow` (int maths wraps around instead of stopping),
   `--bench-no-positions` (an error shows only its message, line and column),
   `--bench-no-frozen` (changing a frozen list is not noticed). ramen prints a warning when you

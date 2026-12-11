@@ -1,5 +1,5 @@
-"""The C backend: the IR of numbers, strings and lists -> one C file (CBACKEND.md and, for
-strings and lists, STAGE5_DESIGN.md).
+"""The C backend: the IR of numbers, strings and lists -> one C file (CBACKEND.md; for
+strings and lists STAGE5_DESIGN.md, for their memory STAGE6_DESIGN.md).
 
 `main` and every function it calls become C functions; basic blocks become labels and
 `goto`s; each IR slot becomes a typed C local. The rules (checked arithmetic, floor division,
@@ -10,6 +10,11 @@ the program uses, the string literals, and the table of error texts.
 The error texts are made here, at build time, with the same rules as ramen.print_problem, so a
 compiled program prints exactly what `ramen run --ir` prints. Only the file name (relative to
 the folder the program runs in) and the numbers inside some messages are filled in at run time.
+
+Memory is reference counted, and one rule says where: every slot holds one count on the string
+or list in it. Writing a slot releases what was there; leaving a function releases every slot
+except the value it gives back. A parameter is the exception: the caller's slot holds the value
+for the whole call, so it is only counted when the function writes to it.
 
 Translated: int (i64), float (f64), bool, unit, str and list<T>. Option and Result give
 `Unsupported`: "the C backend does not support Option yet (in find, line 7)".
@@ -96,8 +101,14 @@ def c_type(kind):
     return f"{list_name(kind)} *" if kind.name == "list" else C_TYPES[kind]
 
 
+def counted(kind):
+    """Is a value of this type reference counted (so a slot must retain and release it)?"""
+    return kind == STR or kind.name == "list"
+
+
 def helper(kind, what):
-    """The function that does `eq`, `show` or `freeze` for values of this type."""
+    """The function that does `eq`, `show`, `freeze`, `retain`, `release` or `move` for values
+    of this type."""
     return f"{list_name(kind)}_{what}" if kind.name == "list" else f"rt_{SHORT[kind]}_{what}"
 
 
@@ -228,6 +239,11 @@ class Literals:
     def operand(self, text):
         return f"(&{self.prefix}S{self.numbers.setdefault(text, len(self.numbers))})"
 
+    def cleanup(self):
+        """C that frees the position tables the literals may have got while the program ran."""
+        return [f"    rt_str_forget_table(&{self.prefix}S{number});"
+                for text, number in self.numbers.items() if not text.isascii()]
+
     def definitions(self):
         out = []
         for text, number in self.numbers.items():
@@ -237,7 +253,9 @@ class Literals:
             else:
                 out.append(byte_array(f"{name}_bytes", data))
                 source = f"(const char *){name}_bytes"
-            out.append(f"static rt_str {name} = {{{len(text)}, {len(data)}, {source}, NULL}};")
+            # the first 0: never counted, never freed; the second: no room to grow
+            out.append(f"static rt_str {name} = {{0, {len(text)}, {len(data)}, 0, {source}, "
+                       "NULL};")
         return out
 
 
@@ -353,6 +371,10 @@ class FunctionWriter:
         self.names = {}
         for name in self.slots:
             self.names[name] = c_name("v_", name)
+        written = {i.dst for b in function.blocks for i in b.instrs if i.dst}
+        # the slots that hold a count of their own (a parameter only if it is written to)
+        self.owned = [name for name, kind in function.params + function.locals
+                      if counted(kind) and (name in written or name not in dict(function.params))]
         self.out = []
 
     def operand(self, operand):
@@ -388,8 +410,11 @@ class FunctionWriter:
         for name, kind in function.locals:
             if kind != UNIT:
                 out.append(f"    {c_type(kind)} {self.names[name]} = 0;")
-        for name, _ in function.params:  # a parameter nobody reads must not make the C compiler warn
+        for name, kind in function.params:
+            # a parameter nobody reads must not make the C compiler warn
             out.append(f"    (void){self.names[name]};")
+            if name in self.owned:
+                out.append(f"    {helper(kind, 'retain')}({self.names[name]});")
         for block in function.blocks:
             out.append(f"{c_name('L_', block.label)}:;")
             for instr in block.instrs:
@@ -401,11 +426,22 @@ class FunctionWriter:
     def emit(self, text, line=None):
         self.out.append(f"    {text}" + (f"  /* line {line} */" if line else ""))
 
+    def store(self, instr, value, new=True, line=None):
+        """`dst = value`. For a string or list: `new` says the value is already counted for
+        this slot (a new one, or one a list or call handed over); otherwise it is someone
+        else's and is retained. Then the slot's old value is released."""
+        kind, dst = self.slots[instr.dst], self.names[instr.dst]
+        if counted(kind):
+            if not new:
+                value = f"{helper(kind, 'retain')}({value})"
+            value = f"{helper(kind, 'move')}({dst}, {value})"
+        self.emit(f"{dst} = {value};", line)
+
     def instruction(self, instr):
         op, args = instr.op, [self.operand(a) for a in instr.args]
         dst = self.names.get(instr.dst) if instr.dst else None
         if op == "copy":
-            self.emit(f"{dst} = {args[0]};")
+            self.store(instr, args[0], new=False)
         elif op == "i2f":
             self.emit(f"{dst} = (double){args[0]};")
         elif op in ("f2i", "round"):
@@ -437,71 +473,83 @@ class FunctionWriter:
             self.emit(f"{dst} = rt_range_len({args[0]}, {args[1]}, {args[2]}, "
                       f"{self.site(instr)});", instr.line)
         elif op == "str.concat":
-            self.emit(f"{dst} = rt_str_concat({args[0]}, {args[1]}, {self.site(instr)});",
-                      instr.line)
+            if instr.args[0] == Local(instr.dst):  # `s += x`: may make s longer in place
+                self.emit(f"{dst} = rt_str_append({args[0]}, {args[1]}, {self.site(instr)});",
+                          instr.line)
+            else:
+                self.store(instr, f"rt_str_concat({args[0]}, {args[1]}, {self.site(instr)})",
+                           line=instr.line)
         elif op == "str.len":
             self.emit(f"{dst} = {args[0]}->chars;")
         elif op == "str.get":
-            self.emit(f"{dst} = rt_str_get({args[0]}, {args[1]}, {self.site(instr)});",
-                      instr.line)
+            self.store(instr, f"rt_str_get({args[0]}, {args[1]}, {self.site(instr)})",
+                       line=instr.line)
         elif op == "tostr":
-            self.to_string(instr, dst, args[0])
+            self.to_string(instr, args[0])
         elif op in LIST_OPS:
-            self.list_instruction(instr, dst, args)
+            self.list_instruction(instr, args)
         elif op == "call":
             site = self.site(instr, instr.callee)
             call = f"{c_name('r_', instr.callee)}({', '.join(args)})"
             self.emit(f"rt_push({site});", instr.line)
-            self.emit(f"{dst} = {call};" if dst else f"{call};")
+            if dst:  # what a function gives back is already counted for the caller
+                self.store(instr, call)
+            else:
+                self.emit(f"{call};")
             self.emit("rt_pop();")
         elif op == "print":
             self.print_values(instr)
         else:  # check_supported refuses everything else first
             raise AssertionError(f"not a translated instruction: {op}")
 
-    def to_string(self, instr, dst, value):
+    def to_string(self, instr, value):
         """str(x): the text print shows."""
         kind = self.kind_of(instr.args[0])
         if kind == STR:
-            self.emit(f"{dst} = {value};")
+            self.store(instr, value, new=False)
         elif kind == BOOL:
-            self.emit(f"{dst} = rt_bool_tostr({value});")
+            self.store(instr, f"rt_bool_tostr({value})")
         elif kind in (I64, F64):
-            self.emit(f"{dst} = rt_{SHORT[kind]}_tostr({value}, {self.site(instr)});", instr.line)
+            self.store(instr, f"rt_{SHORT[kind]}_tostr({value}, {self.site(instr)})",
+                       line=instr.line)
         else:
             site = self.site(instr)
             self.emit(f"rt_text_start({site});", instr.line)
             self.emit(f"{helper(kind, 'show')}(&rt_text, {value});")
-            self.emit(f"{dst} = rt_text_string({site});")
+            self.store(instr, f"rt_text_string({site})")
 
-    def list_instruction(self, instr, dst, args):
+    def list_instruction(self, instr, args):
         op = instr.op
         if op == "freeze":
             kind = self.kind_of(instr.args[0])
             if kind.name == "list":
-                self.emit(f"{dst} = {list_name(kind)}_freeze({args[0]}, {self.site(instr)});",
-                          instr.line)
+                self.store(instr, f"{list_name(kind)}_freeze({args[0]}, {self.site(instr)})",
+                           line=instr.line)
             else:  # nothing in a number or a string can change
-                self.emit(f"{dst} = {args[0]};")
+                self.store(instr, args[0], new=False)
             return
         if op == "list.new":
-            self.emit(f"{dst} = {list_name(self.slots[instr.dst])}_new({self.site(instr)});",
-                      instr.line)
+            self.store(instr, f"{list_name(self.slots[instr.dst])}_new({self.site(instr)})",
+                       line=instr.line)
             return
         name = list_name(self.kind_of(instr.args[0]))
         if op == "list.len":
-            self.emit(f"{dst} = {args[0]}->length;")
+            self.store(instr, f"{args[0]}->length")
         elif op == "list.is_frozen":
-            self.emit(f"{dst} = {args[0]}->frozen;")
-        elif op in ("list.get", "list.copy"):
+            self.store(instr, f"{args[0]}->frozen")
+        elif op in ("list.get", "list.copy"):  # get gives the list's own item, copy a new list
             what = op.split(".")[1]
-            self.emit(f"{dst} = {name}_{what}({', '.join(args)}, {self.site(instr)});", instr.line)
+            self.store(instr, f"{name}_{what}({', '.join(args)}, {self.site(instr)})",
+                       new=op == "list.copy", line=instr.line)
         else:  # a change: its site holds the "frozen" message, with the variable's name
             site = self.site(instr, message=irinterp.MESSAGES["frozen"](instr.name))
             if op == "list.pop" and len(args) == 1:
                 args = [*args, "-1"]
             call = f"{name}_{op.split('.')[1]}({', '.join(args)}, {site})"
-            self.emit(f"{dst} = {call};" if dst else f"{call};", instr.line)
+            if instr.dst:  # pop: the list's count on the item comes with it
+                self.store(instr, call, line=instr.line)
+            else:
+                self.emit(f"{call};", instr.line)
 
     def print_values(self, instr):
         for position, operand in enumerate(instr.args):
@@ -526,8 +574,7 @@ class FunctionWriter:
             self.emit(f"if ({self.operand(term.cond)}) goto {c_name('L_', term.then)}; "
                       f"else goto {c_name('L_', term.otherwise)};")
         elif isinstance(term, Ret):
-            self.emit("return;" if term.value is None or self.function.returns == UNIT
-                      else f"return {self.operand(term.value)};")
+            self.leave(term)
         elif isinstance(term, Trap):
             if term.kind == "internal":  # after a match that cannot miss: never reached
                 self.emit("rt_internal();")
@@ -538,6 +585,22 @@ class FunctionWriter:
             else:
                 site = self.texts.add(term.line, term.column, self.function.name)
                 self.emit(f"rt_fail({site}, {C_KINDS[term.kind]}, NULL);", term.line)
+
+    def leave(self, term):
+        """`ret`: release every slot's count, but give the returned value's to the caller."""
+        returns = self.function.returns
+        value = None if term.value is None or returns == UNIT else self.operand(term.value)
+        keep = None
+        if value is not None and counted(returns):
+            if isinstance(term.value, Local) and term.value.name in self.owned:
+                keep = term.value.name  # this slot's count goes to the caller
+            else:  # a parameter or a literal: count it once for the caller
+                self.emit(f"{helper(returns, 'retain')}({value});")
+        slots = self.slots
+        for name in self.owned:
+            if name != keep:
+                self.emit(f"{helper(slots[name], 'release')}({self.names[name]});")
+        self.emit("return;" if value is None else f"return {value};")
 
 
 # ----- the whole program -----
@@ -607,6 +670,7 @@ def generate(program, path_in_program, source, main_call=(None, None), function_
         "    rt_push(0);",
         f"    {rename(c_name('r_', 'main'))}();",
         "    rt_pop();",
+        *literals.cleanup(),
         "    return rt_finish();",
         "}",
         "",
@@ -624,7 +688,8 @@ def type_definitions(types):
     out = []
     for kind in types:
         name, item = list_name(kind), kind.args[0]
-        helpers = ", ".join(helper(item, what) for what in ("eq", "show", "freeze"))
+        helpers = ", ".join(helper(item, what)
+                            for what in ("eq", "show", "freeze", "retain", "release"))
         out += once(name, [f"RT_LIST({name}, {c_type(item)}, {helpers})"])
     return out
 

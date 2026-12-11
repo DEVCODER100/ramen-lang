@@ -1,6 +1,8 @@
 """Runs many programs inside WSL in one go, for the random differential tests of the C backend.
 
 Reads JSON from stdin: a list of jobs {"ir": path or null, "exe": [program, args...] or null}.
+A job may also have "sanitized": true: the program was built with AddressSanitizer, and it is
+checked for leaks only if `ramen run --ir` ended well (tests/asan.py says why).
 For each job it runs
   * `ramen run --ir path`: ramen.main in a forked child whose stdout and stderr are files, so
     the bytes and the exit code are exactly what the command line gives, without starting
@@ -51,8 +53,8 @@ def run_ir(path, folder):
     return [out.decode("latin-1"), err.decode("latin-1"), os.waitstatus_to_exitcode(status)]
 
 
-def run_exe(arguments):
-    done = subprocess.run(arguments, capture_output=True)
+def run_exe(arguments, environment=None):
+    done = subprocess.run(arguments, capture_output=True, env=environment)
     return [done.stdout.decode("latin-1"), done.stderr.decode("latin-1"), done.returncode]
 
 
@@ -62,8 +64,13 @@ def main():
     results = []
     with tempfile.TemporaryDirectory() as folder:
         for job in jobs:
-            results.append({"ir": run_ir(job["ir"], folder) if job.get("ir") else None,
-                            "exe": run_exe(job["exe"]) if job.get("exe") else None})
+            ir = run_ir(job["ir"], folder) if job.get("ir") else None
+            environment = None
+            if job.get("sanitized"):
+                leaks = int(ir is not None and ir[2] == 0)
+                environment = dict(os.environ, ASAN_OPTIONS=f"detect_leaks={leaks}")
+            results.append({"ir": ir, "exe": run_exe(job["exe"], environment)
+                            if job.get("exe") else None})
     json.dump(results, sys.stdout)
 
 

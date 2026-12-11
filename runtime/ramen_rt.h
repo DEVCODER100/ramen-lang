@@ -11,10 +11,14 @@
  * The generated C file defines RAMEN_MAX_DEPTH, RAMEN_MAX_RANGE and RAMEN_MAX_LENGTH (from
  * interpreter.py) before it includes this file, then gives rt_start() its table of error texts.
  *
- * Strings and lists live on the heap. Until Stage 6 nothing is freed; every block is counted,
- * and a program may use RAMEN_MEMORY_LIMIT_MB megabytes at most (default 1024; `ramen build
- * --memory-limit`). With the environment variable RAMEN_MEMORY_REPORT set, the counts are
- * written to stderr when the program ends (STAGE5_DESIGN.md section 5).
+ * Strings and lists live on the heap and are reference counted (STAGE6_DESIGN.md): each one
+ * knows how many variables and lists hold it, and is freed when that reaches 0. Every block is
+ * counted; with the environment variable RAMEN_MEMORY_REPORT set, the counts are written to
+ * stderr when the program ends. A program built with RAMEN_MEMORY_LIMIT_MB may use that many
+ * megabytes at most (`ramen build --memory-limit`); otherwise there is no limit.
+ *
+ * For the tests: RAMEN_CHECK_MEMORY makes a program that stops with exit code 70 if it ends
+ * while it still holds memory, and overwrites freed memory so that a late use of it is noticed.
  *
  * Benchmark-only switches (CBACKEND.md section 5g), all off by default:
  *   RAMEN_NO_OVERFLOW_CHECKS  add/sub/mul/neg of ints wrap around instead of trapping
@@ -48,10 +52,12 @@
 #error "define RAMEN_MAX_DEPTH, RAMEN_MAX_RANGE and RAMEN_MAX_LENGTH before including ramen_rt.h"
 #endif
 
-#ifndef RAMEN_MEMORY_LIMIT_MB
-#define RAMEN_MEMORY_LIMIT_MB 1024
-#endif
+#ifdef RAMEN_MEMORY_LIMIT_MB
 #define RT_MEMORY_LIMIT ((uint64_t)(RAMEN_MEMORY_LIMIT_MB) * 1024 * 1024)
+#else
+#define RAMEN_MEMORY_LIMIT_MB 0  /* no limit (it is only used in the message of one) */
+#define RT_MEMORY_LIMIT UINT64_MAX
+#endif
 
 #define RT_NORETURN __attribute__((noreturn, cold, noinline))
 
@@ -96,15 +102,34 @@ static bool rt_console;  /* stdout is a terminal: flush after every line, like P
 
 /* ----- memory: how much has been taken (STAGE5_DESIGN.md section 5) ----- */
 
-static uint64_t rt_blocks_made, rt_blocks_freed, rt_bytes_used;
+static uint64_t rt_blocks_made, rt_blocks_freed, rt_bytes_used, rt_bytes_most;
 static bool rt_report_memory;
 
 static void rt_memory_report(void) {
     if (rt_report_memory)
-        fprintf(stderr, "ramen memory: %llu blocks made, %llu freed, %llu bytes in use\n",
+        fprintf(stderr, "ramen memory: %llu blocks made, %llu freed, %llu bytes in use, "
+                        "%llu at most\n",
                 (unsigned long long)rt_blocks_made, (unsigned long long)rt_blocks_freed,
-                (unsigned long long)rt_bytes_used);
+                (unsigned long long)rt_bytes_used, (unsigned long long)rt_bytes_most);
 }
+
+/* A value's count must be at least `lowest` while somebody can still use it. Freed memory is
+ * overwritten with 0xDD bytes (rt_free), which reads as a negative count. */
+#ifdef RAMEN_CHECK_MEMORY
+__attribute__((noreturn, cold, noinline, unused)) static void rt_used_after_free(void) {
+    fflush(stdout);
+    fputs("InternalError: memory was used after it was freed (a bug in ramen, not in your "
+          "program)\n", stderr);
+    exit(70);
+}
+#define RT_CHECK_ALIVE(refs, lowest)                                                          \
+    do {                                                                                      \
+        if ((refs) < (lowest))                                                                \
+            rt_used_after_free();                                                             \
+    } while (0)
+#else
+#define RT_CHECK_ALIVE(refs, lowest) ((void)0)
+#endif
 
 /* ----- printing ----- */
 
@@ -381,15 +406,13 @@ RT_NORETURN static void rt_no_memory(int site, bool limit) {
     char message[256], fix[512];
     if (limit) {
         snprintf(message, sizeof message,
-                 "out of memory: this compiled program reached its limit of %llu MB "
-                 "(until Stage 6 adds freeing, compiled programs never give memory back)",
+                 "out of memory: this compiled program reached its limit of %llu MB",
                  (unsigned long long)(RAMEN_MEMORY_LIMIT_MB));
         snprintf(fix, sizeof fix, "Build it with a higher limit: ramen build %s --memory-limit %llu",
                  rt_prog->file, 2 * (unsigned long long)(RAMEN_MEMORY_LIMIT_MB));
     } else {
         snprintf(message, sizeof message,
-                 "out of memory: the computer could not give this compiled program more memory "
-                 "(until Stage 6 adds freeing, compiled programs never give memory back)");
+                 "out of memory: the computer could not give this compiled program more memory");
         snprintf(fix, sizeof fix, "Close other programs, or make this one create fewer values.");
     }
     rt_stop(site, message, NULL, "", fix);
@@ -399,17 +422,38 @@ RT_NORETURN static void rt_no_memory(int site, bool limit) {
 static inline void *rt_resize(void *old, size_t old_size, size_t size, int site) {
     if (size > old_size && size - old_size > RT_MEMORY_LIMIT - rt_bytes_used)
         rt_no_memory(site, true);
+#ifdef RAMEN_CHECK_MEMORY
+    void *block = malloc(size);  /* always a new place, so a pointer to the old one is caught */
+    if (block != NULL && old != NULL) {
+        memcpy(block, old, old_size < size ? old_size : size);
+        memset(old, 0xDD, old_size);
+        free(old);
+    }
+#else
     void *block = realloc(old, size);
+#endif
     if (block == NULL)
         rt_no_memory(site, false);
     if (old == NULL)
         rt_blocks_made++;
     rt_bytes_used = rt_bytes_used - old_size + size;
+    if (rt_bytes_used > rt_bytes_most)
+        rt_bytes_most = rt_bytes_used;
     return block;
 }
 
 static inline void *rt_alloc(size_t size, int site) {
     return rt_resize(NULL, 0, size, site);
+}
+
+/* Give a block back. `size` is what was asked for it. */
+static inline void rt_free(void *block, size_t size) {
+#ifdef RAMEN_CHECK_MEMORY
+    memset(block, 0xDD, size);
+#endif
+    free(block);
+    rt_blocks_freed++;
+    rt_bytes_used -= size;
 }
 
 /* ----- calls: the caller records the call site (CBACKEND.md section 1) ----- */
@@ -495,7 +539,10 @@ static inline int64_t rt_mod_i(int64_t a, int64_t b, int site) {
     return r;
 }
 
-static inline int rt_bit_length(unsigned __int128 v) {
+/* 128-bit numbers are not in standard C; both compilers we use have them */
+__extension__ typedef unsigned __int128 rt_u128;
+
+static inline int rt_bit_length(rt_u128 v) {
     int n = 0;
     while (v != 0) {
         v >>= 1;
@@ -518,12 +565,12 @@ static inline double rt_truediv_i(int64_t a, int64_t b, int site) {
     if (ua == 0)  /* the long division below needs a > 0; 0 / b keeps the sign of b */
         return b < 0 ? -0.0 : 0.0;
     int shift_in = 127 - rt_bit_length(ua);
-    unsigned __int128 numerator = (unsigned __int128)ua << shift_in;
-    unsigned __int128 q = numerator / ub;
+    rt_u128 numerator = (rt_u128)ua << shift_in;
+    rt_u128 q = numerator / ub;
     bool sticky = numerator % ub != 0;
     int extra = rt_bit_length(q) - 53;  /* at least 63 - 53 = 10 */
-    unsigned __int128 half = (unsigned __int128)1 << (extra - 1);
-    unsigned __int128 rest = q & (((unsigned __int128)1 << extra) - 1);
+    rt_u128 half = (rt_u128)1 << (extra - 1);
+    rt_u128 rest = q & (((rt_u128)1 << extra) - 1);
     uint64_t mantissa = (uint64_t)(q >> extra);
     if (rest > half || (rest == half && (sticky || (mantissa & 1))))
         mantissa++;
@@ -631,11 +678,14 @@ static inline int64_t rt_range_len(int64_t start, int64_t stop, int64_t step, in
 
 #define RT_STRIDE 64  /* the position table has every 64th character */
 
-/* Its text never changes. `table` is made only when a character far into a non-ASCII string
- * is first asked for, and kept. */
+/* The text a holder sees never changes (rt_str_append changes a string only when its caller
+ * is the one holder). `table` is made only when a character far into a non-ASCII string is first
+ * asked for, and kept. */
 typedef struct {
+    int64_t refs;      /* how many holders; 0: part of the program itself, never freed */
     int64_t chars;     /* length in characters (code points): what len() gives */
     int64_t bytes;     /* length in UTF-8 bytes; the same as `chars` for ASCII text */
+    int64_t room;      /* how many bytes fit in its block (0 when it is part of the program) */
     const char *data;  /* the UTF-8 bytes; a 0 byte may be among them */
     uint32_t *table;   /* byte position of characters 0, 64, 128, ...; NULL until needed */
 } rt_str;
@@ -643,20 +693,65 @@ typedef struct {
 static char rt_ascii_text[128][2];
 static rt_str rt_ascii[128];  /* the 128 one-character ASCII strings, ready made */
 
-static rt_str rt_true_text = {4, 4, "True", NULL};
-static rt_str rt_false_text = {5, 5, "False", NULL};
+static rt_str rt_true_text = {0, 4, 4, 0, "True", NULL};
+static rt_str rt_false_text = {0, 5, 5, 0, "False", NULL};
 
 /* A new string of this size; the caller fills in *data. */
 static inline rt_str *rt_str_alloc(int64_t chars, int64_t bytes, char **data, int site) {
     rt_str *s = rt_alloc(sizeof *s + (size_t)bytes + 1, site);
     char *text = (char *)(s + 1);
     text[bytes] = '\0';
+    s->refs = 1;
     s->chars = chars;
     s->bytes = bytes;
+    s->room = bytes;
     s->data = text;
     s->table = NULL;
     *data = text;
     return s;
+}
+
+static inline size_t rt_str_table_size(const rt_str *s) {
+    return (size_t)((s->chars - 1) / RT_STRIDE + 1) * sizeof(uint32_t);
+}
+
+/* Free the position table, if there is one. (A literal can have one too: the program frees
+ * those just before it ends.) */
+static inline void rt_str_forget_table(rt_str *s) {
+    if (s->table != NULL) {
+        rt_free(s->table, rt_str_table_size(s));
+        s->table = NULL;
+    }
+}
+
+/* one more holder */
+static inline rt_str *rt_str_retain(rt_str *s) {
+    RT_CHECK_ALIVE(s->refs, 0);
+    if (s->refs != 0)
+        s->refs++;
+    return s;
+}
+
+/* The last holder let go. Not inline: freeing is the rare path (and where gcc can see that a
+ * literal is released, it warns about freeing it, not seeing that its count of 0 stops that). */
+__attribute__((noinline, unused)) static void rt_str_destroy(rt_str *s) {
+    rt_str_forget_table(s);
+    rt_free(s, sizeof *s + (size_t)s->room + 1);
+}
+
+/* one holder less; NULL is a variable that has no value yet */
+static inline void rt_str_release(rt_str *s) {
+    if (s == NULL)
+        return;
+    RT_CHECK_ALIVE(s->refs, 0);
+    if (s->refs != 0 && --s->refs == 0)
+        rt_str_destroy(s);
+}
+
+/* a variable that held `old` now gets `value`, which is already counted for it */
+static inline rt_str *rt_str_move(rt_str *old, rt_str *value) {
+    rt_str_release(old);
+    return value;
 }
 
 static inline int rt_utf8_width(unsigned char lead) {
@@ -675,8 +770,7 @@ static inline rt_str *rt_str_of(const char *text, int64_t bytes, int site) {
 }
 
 static inline void rt_str_make_table(rt_str *s, int site) {
-    size_t entries = (size_t)((s->chars - 1) / RT_STRIDE + 1);
-    uint32_t *table = rt_alloc(entries * sizeof *table, site);
+    uint32_t *table = rt_alloc(rt_str_table_size(s), site);
     int64_t at = 0;
     for (int64_t i = 0; i < s->chars; i++) {
         if (i % RT_STRIDE == 0)
@@ -726,6 +820,36 @@ static inline rt_str *rt_str_concat(const rt_str *a, const rt_str *b, int site) 
     rt_str *s = rt_str_alloc(a->chars + b->chars, a->bytes + b->bytes, &data, site);
     memcpy(data, a->data, (size_t)a->bytes);
     memcpy(data + a->bytes, b->data, (size_t)b->bytes);
+    return s;
+}
+
+/* `s = s + more`: takes over the variable's count on `s` and gives back a counted string. When
+ * that variable is the only holder, nobody can see whether the string is new or made longer, so
+ * it is made longer, with spare room that doubles: a loop of `+=` does not copy everything
+ * every time. (Not inline, for the same reason as rt_str_destroy: gcc would warn that a literal
+ * could be resized.) */
+__attribute__((noinline, unused)) static rt_str *rt_str_append(rt_str *s, const rt_str *more,
+                                                              int site) {
+    if (s->refs != 1 || s == more) {
+        rt_str *result = rt_str_concat(s, more, site);
+        rt_str_release(s);
+        return result;
+    }
+    if (s->chars + more->chars > RAMEN_MAX_LENGTH)
+        rt_fail(site, RT_TOO_BIG, NULL);
+    int64_t bytes = s->bytes + more->bytes;
+    rt_str_forget_table(s);  /* before the length changes */
+    if (bytes > s->room) {
+        int64_t room = 2 * s->room > bytes ? 2 * s->room : bytes;
+        s = rt_resize(s, sizeof *s + (size_t)s->room + 1, sizeof *s + (size_t)room + 1, site);
+        s->room = room;
+        s->data = (char *)(s + 1);
+    }
+    char *text = (char *)(s + 1);
+    memcpy(text + s->bytes, more->data, (size_t)more->bytes);
+    text[bytes] = '\0';
+    s->chars += more->chars;
+    s->bytes = bytes;
     return s;
 }
 
@@ -893,7 +1017,14 @@ static inline bool rt_bool_eq(bool a, bool b) { return a == b; }
 static inline int64_t rt_i64_freeze(int64_t v, int site) { (void)site; return v; }
 static inline double rt_f64_freeze(double v, int site) { (void)site; return v; }
 static inline bool rt_bool_freeze(bool v, int site) { (void)site; return v; }
-static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s; }
+static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return rt_str_retain(s); }
+/* numbers and bools have no count */
+static inline int64_t rt_i64_retain(int64_t v) { return v; }
+static inline double rt_f64_retain(double v) { return v; }
+static inline bool rt_bool_retain(bool v) { return v; }
+static inline void rt_i64_release(int64_t v) { (void)v; }
+static inline void rt_f64_release(double v) { (void)v; }
+static inline void rt_bool_release(bool v) { (void)v; }
 
 #ifdef RAMEN_NO_FROZEN_CHECKS
 #define RT_CHECK_FROZEN(xs, site) ((void)(xs), (void)(site))
@@ -905,12 +1036,18 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
     } while (0)
 #endif
 
-/* RT_LIST(L, T, EQ, SHOW, FREEZE) makes the type L, a list of T, and its functions. EQ, SHOW
- * and FREEZE are those of T; for a list of lists they are the inner list's L##_eq and so on, so
- * the inner type is made first. The functions are not `static`, on purpose (RESEARCH_LOG H13).
- * A frozen list holds only frozen lists, and never changes. */
-#define RT_LIST(L, T, EQ, SHOW, FREEZE)                                                       \
+/* RT_LIST(L, T, EQ, SHOW, FREEZE, RETAIN, RELEASE) makes the type L, a list of T, and its
+ * functions. The last five are those of T; for a list of lists they are the inner list's L##_eq
+ * and so on, so the inner type is made first. The functions are not `static`, on purpose
+ * (RESEARCH_LOG H13). A frozen list holds only frozen lists, and never changes.
+ *
+ * Counting: a list holds one count on each of its items. new, copy, freeze and pop give back a
+ * value that is already counted for the caller; get does not (the caller retains it if it
+ * keeps it). push and set retain what they put in. A list can never hold itself (the types do
+ * not allow it, tests/test_no_cycles.py), so every count reaches 0. */
+#define RT_LIST(L, T, EQ, SHOW, FREEZE, RETAIN, RELEASE)                                      \
     typedef struct {                                                                          \
+        int64_t refs; /* how many holders */                                                  \
         int64_t length;                                                                       \
         int64_t capacity;                                                                     \
         bool frozen;                                                                          \
@@ -919,11 +1056,37 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
                                                                                               \
     L *L##_new(int site) {                                                                    \
         L *xs = rt_alloc(sizeof *xs, site);                                                   \
+        xs->refs = 1;                                                                         \
         xs->length = 0;                                                                       \
         xs->capacity = 0;                                                                     \
         xs->frozen = false;                                                                   \
         xs->items = NULL;                                                                     \
         return xs;                                                                            \
+    }                                                                                         \
+                                                                                              \
+    L *L##_retain(L *xs) {                                                                    \
+        RT_CHECK_ALIVE(xs->refs, 1);                                                          \
+        xs->refs++;                                                                           \
+        return xs;                                                                            \
+    }                                                                                         \
+                                                                                              \
+    /* one holder less; the last one frees the list and lets go of its items */               \
+    void L##_release(L *xs) {                                                                 \
+        if (xs == NULL)                                                                       \
+            return;                                                                           \
+        RT_CHECK_ALIVE(xs->refs, 1);                                                          \
+        if (--xs->refs != 0)                                                                  \
+            return;                                                                           \
+        for (int64_t i = 0; i < xs->length; i++)                                              \
+            RELEASE(xs->items[i]);                                                            \
+        if (xs->items != NULL)                                                                \
+            rt_free(xs->items, (size_t)xs->capacity * sizeof(T));                             \
+        rt_free(xs, sizeof *xs);                                                              \
+    }                                                                                         \
+                                                                                              \
+    L *L##_move(L *old, L *value) {                                                           \
+        L##_release(old);                                                                     \
+        return value;                                                                         \
     }                                                                                         \
                                                                                               \
     void L##_push(L *xs, T value, int site) {                                                 \
@@ -934,7 +1097,7 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
                                   (size_t)bigger * sizeof(T), site);                          \
             xs->capacity = bigger;                                                            \
         }                                                                                     \
-        xs->items[xs->length++] = value;                                                      \
+        xs->items[xs->length++] = RETAIN(value);                                              \
     }                                                                                         \
                                                                                               \
     T L##_get(const L *xs, int64_t index, int site) {                                         \
@@ -943,10 +1106,13 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
                                                                                               \
     void L##_set(L *xs, int64_t index, T value, int site) {                                   \
         RT_CHECK_FROZEN(xs, site);                                                            \
-        xs->items[rt_index(index, xs->length, RT_INDEX, site)] = value;                       \
+        int64_t at = rt_index(index, xs->length, RT_INDEX, site);                             \
+        T kept = RETAIN(value); /* first: it may be the item that is there now */             \
+        RELEASE(xs->items[at]);                                                               \
+        xs->items[at] = kept;                                                                 \
     }                                                                                         \
                                                                                               \
-    /* xs.pop(i); xs.pop() is index -1 */                                                     \
+    /* xs.pop(i); xs.pop() is index -1. The list's count on the item goes to the caller. */   \
     T L##_pop(L *xs, int64_t index, int site) {                                               \
         RT_CHECK_FROZEN(xs, site);                                                            \
         if (xs->length == 0)                                                                  \
@@ -963,9 +1129,9 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
     L *L##_copy(const L *xs, int site) {                                                      \
         L *result = L##_new(site);                                                            \
         if (xs->length > 0) {                                                                 \
-            size_t size = (size_t)xs->length * sizeof(T);                                     \
-            result->items = rt_alloc(size, site);                                             \
-            memcpy(result->items, xs->items, size);                                           \
+            result->items = rt_alloc((size_t)xs->length * sizeof(T), site);                   \
+            for (int64_t i = 0; i < xs->length; i++)                                          \
+                result->items[i] = RETAIN(xs->items[i]);                                      \
             result->length = result->capacity = xs->length;                                   \
         }                                                                                     \
         return result;                                                                        \
@@ -975,10 +1141,14 @@ static inline rt_str *rt_str_freeze(rt_str *s, int site) { (void)site; return s;
      * never change, so it is shared (SPEC.md section 6). */                                  \
     L *L##_freeze(L *xs, int site) {                                                          \
         if (xs->frozen)                                                                       \
-            return xs;                                                                        \
-        L *result = L##_copy(xs, site);                                                       \
-        for (int64_t i = 0; i < result->length; i++)                                          \
-            result->items[i] = FREEZE(result->items[i], site);                                \
+            return L##_retain(xs);                                                            \
+        L *result = L##_new(site);                                                            \
+        if (xs->length > 0) {                                                                 \
+            result->items = rt_alloc((size_t)xs->length * sizeof(T), site);                   \
+            for (int64_t i = 0; i < xs->length; i++)                                          \
+                result->items[i] = FREEZE(xs->items[i], site);                                \
+            result->length = result->capacity = xs->length;                                   \
+        }                                                                                     \
         result->frozen = true;                                                                \
         return result;                                                                        \
     }                                                                                         \
@@ -1025,10 +1195,11 @@ static inline void rt_start(const rt_program *program) {
 #endif
     rt_prog = program;
     rt_depth = 0;
-    rt_blocks_made = rt_blocks_freed = rt_bytes_used = 0;
+    rt_blocks_made = rt_blocks_freed = rt_bytes_used = rt_bytes_most = 0;
     rt_report_memory = getenv("RAMEN_MEMORY_REPORT") != NULL;
     for (int c = 0; c < 128; c++) {
         rt_ascii_text[c][0] = (char)c;
+        rt_ascii[c].refs = rt_ascii[c].room = 0;
         rt_ascii[c].chars = rt_ascii[c].bytes = 1;
         rt_ascii[c].data = rt_ascii_text[c];
         rt_ascii[c].table = NULL;
@@ -1038,9 +1209,23 @@ static inline void rt_start(const rt_program *program) {
         setvbuf(stdout, NULL, _IOFBF, 1 << 16);
 }
 
+/* The normal end of a program: by now every value must have been released. (A program that
+ * stops with an error does not come here; the system takes its memory back.) */
 static inline int rt_finish(void) {
     fflush(stdout);
+    free(rt_text.data);  /* the text buffer of print and str() */
+    rt_text.data = NULL;
+    rt_text.length = rt_text.capacity = 0;
     rt_memory_report();
+#ifdef RAMEN_CHECK_MEMORY
+    if (rt_blocks_made != rt_blocks_freed || rt_bytes_used != 0) {
+        fprintf(stderr, "InternalError: memory leak: %llu blocks made, %llu freed, %llu bytes "
+                        "still in use (a bug in ramen, not in your program)\n",
+                (unsigned long long)rt_blocks_made, (unsigned long long)rt_blocks_freed,
+                (unsigned long long)rt_bytes_used);
+        return 70;
+    }
+#endif
     return 0;
 }
 

@@ -34,6 +34,9 @@ FLAGS = ["-std=c11", "-O2", "-mcpu=baseline", "-ffp-contract=off", "-fno-fast-ma
 
 # For the tests: any undefined behaviour stops the program at once (no runtime library needed).
 SANITIZE = ["-fsanitize=undefined", "-fsanitize-trap=undefined"]
+# For the tests: a program that ends while it still holds memory stops with exit code 70, and
+# freed memory is overwritten, so that a late use of it is noticed (STAGE6_DESIGN.md section 9).
+CHECK_MEMORY = ["-DRAMEN_CHECK_MEMORY"]
 
 
 class ZigMissing(Exception):

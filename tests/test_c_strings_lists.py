@@ -1,8 +1,9 @@
 """Strings and lists in compiled programs (STAGE5_DESIGN.md): the corners.
 
 `tests/native/` has the ordinary programs. Here: each way a string or list operation can stop a
-program (the compiled program must print exactly what `ramen run --ir` prints), the memory
-limit of compiled programs, and the build options that go with them.
+program (the compiled program must print exactly what `ramen run --ir` prints), the optional
+memory limit of compiled programs, the memory report, and the build options that go with them.
+The programs that end well must also free everything (ctools.CHECK_MEMORY).
 """
 
 import os
@@ -76,15 +77,23 @@ FINE = {
                             "print(s + s == s, xs == xs)\nfor x in xs:\n    print(x)"),
 }
 
-# each of these takes more than 1 MB, in its own way
+# a program that holds a copy of the list at every level of a recursion
+DEEPER = """fn deeper(xs: list[int], n: int) -> None:
+    for x in xs:
+        if n > 0:
+            deeper(xs, n - 1)
+        break
+
+"""
+
+# each of these holds more than 1 MB at one time, in its own way
 HUNGRY = {
-    "strings": program('let mut s = ""\nfor i in range(100000):\n    if i % 500 == 0:\n'
-                       '        print(i)\n    s += "a"\nprint("not reached")'),
+    "strings": program('let mut s = ""\nlet mut kept: list[str] = []\nfor i in range(100000):\n'
+                       '    if i % 500 == 0:\n        print(i)\n    s += "a"\n'
+                       '    kept.append(s)\nprint("not reached")'),
     "list": program("print(0)\nlet mut xs: list[int] = []\nfor i in range(1000000):\n"
                     "    xs.append(i)\nprint(len(xs))"),
-    "copies": program("print(0)\nlet xs = range(20000)\nfor i in range(100):\n"
-                      "    let mut ys: list[int] = []\n    for x in xs:\n        ys.append(x)\n"
-                      "        break\nprint(1)"),
+    "copies": program("print(0)\nlet xs = range(20000)\ndeeper(xs, 10)\nprint(1)", DEEPER),
     "str_of_a_list": program("print(0)\nlet xs = range(90000)\nprint(len(str(xs)))"),
     "printing_a_list": program("print(0)\nlet xs = range(90000)\nprint(xs)"),
 }
@@ -116,7 +125,8 @@ class Built(unittest.TestCase):
         c_path = os.path.join(self.folder, name + ".c")
         with open(c_path, "w", encoding="utf-8", newline="\n") as file:
             file.write(cbackend.c_from_file(c_path[:-2] + ".rmn", "linux"))
-        ok, messages = ctools.compile_c(c_path, c_path[:-2], [*ctools.SANITIZE, *extra], "linux")
+        flags = [*ctools.SANITIZE, *ctools.CHECK_MEMORY, *extra]
+        ok, messages = ctools.compile_c(c_path, c_path[:-2], flags, "linux")
         self.assertTrue(ok, messages)
         self.assertEqual(messages, "")
 
@@ -148,8 +158,9 @@ class SameAsTheInterpreter(Built):
 
 
 class MemoryLimit(Built):
-    """Until Stage 6 nothing is freed, so a compiled program has a memory limit (Dev's
-    conditions, STAGE5_DESIGN.md section 10)."""
+    """`ramen build --memory-limit MB`: the program stops with a clean runtime error when it
+    holds more than that at one time. (Until Stage 6 nothing was freed and every program had a
+    limit of 1024 MB; now there is none unless you ask for one.)"""
 
     def test_reaching_the_limit_is_a_clean_runtime_error(self):
         self.build("hungry", HUNGRY["strings"], ["-DRAMEN_MEMORY_LIMIT_MB=1"])
@@ -157,11 +168,10 @@ class MemoryLimit(Built):
         self.assertEqual((out, code), (b"0\n500\n1000\n", 1))
         self.assertEqual(err.decode(), (
             "Traceback (most recent call last):\n"
-            '  File "hungry.rmn", line 9, in <program>\n'
+            '  File "hungry.rmn", line 11, in <program>\n'
             "    main()\n"
-            "RuntimeError: out of memory: this compiled program reached its limit of 1 MB "
-            "(until Stage 6 adds freeing, compiled programs never give memory back)\n"
-            "  --> hungry.rmn, line 6, column 11 (in main)\n"
+            "RuntimeError: out of memory: this compiled program reached its limit of 1 MB\n"
+            "  --> hungry.rmn, line 7, column 11 (in main)\n"
             '            s += "a"\n'
             "              ^\n"
             "Fix: Build it with a higher limit: ramen build hungry.rmn --memory-limit 2\n"))
@@ -187,9 +197,22 @@ class MemoryLimit(Built):
         self.write("free", HUNGRY["list"])
         self.assertEqual(self.run_ir("free"), (b"0\n1000000\n", b"", 0))
 
-    def test_the_same_program_runs_with_the_default_limit(self):
+    def test_the_same_program_runs_without_a_limit(self):
         self.build("enough", HUNGRY["list"])
         self.assertEqual(self.run_built("enough"), (b"0\n1000000\n", b"", 0))
+
+    def test_what_is_thrown_away_does_not_count(self):
+        """These two stopped at 1 MB in Stage 5. Now each old value is freed."""
+        for name, source, printed in (
+                ("one_string", program('let mut s = ""\nfor i in range(100000):\n    s += "a"\n'
+                                       "print(len(s))"), b"100000\n"),
+                ("one_copy", program("let xs = range(20000)\nlet mut n = 0\n"
+                                     "for i in range(100):\n    for x in xs:\n        n += 1\n"
+                                     "        break\nprint(n)"), b"100\n"),
+        ):
+            with self.subTest(name):
+                self.build(name, source, ["-DRAMEN_MEMORY_LIMIT_MB=1"])
+                self.assertEqual(self.run_built(name), (printed, b"", 0))
 
     def test_ramen_build_takes_the_limit(self):
         path = self.write("raise_it", HUNGRY["list"])
@@ -210,13 +233,14 @@ class MemoryLimit(Built):
                 self.assertTrue(err.startswith("UsageError: "), err)
 
     def test_the_memory_report(self):
-        """Every block is counted, so Stage 6 can show that all of them are freed."""
+        """Every block is counted, and all of them are freed."""
         self.build("counted", program('let mut xs: list[str] = []\nxs.append("a" + "b")\n'
                                       "print(xs)"))
         out, err, code = self.run_built("counted", ["RAMEN_MEMORY_REPORT=1"])
         self.assertEqual((out, code), (b"['ab']\n", 0))
         # three blocks: the list, its items, the joined string. A literal takes none.
-        self.assertRegex(err, rb"^ramen memory: 3 blocks made, 0 freed, \d+ bytes in use\n$")
+        self.assertRegex(err, rb"^ramen memory: 3 blocks made, 3 freed, 0 bytes in use, "
+                              rb"\d+ at most\n$")
 
     def test_ascii_indexing_takes_no_memory(self):
         self.build("ascii", program('let s = "abcdefgh"\nlet mut n = 0\nfor i in range(1000):\n'
@@ -240,7 +264,8 @@ class MemoryLimit(Built):
                 _, err, code = self.run_built(name, ["RAMEN_MEMORY_REPORT=1"])
                 self.assertEqual(code, 0, err)
                 # each é that s[i] gives back is one new string; the table is one more block
-                self.assertIn(f"ramen memory: {blocks} blocks made".encode(), err)
+                self.assertIn(f"ramen memory: {blocks} blocks made, {blocks} freed, "
+                              "0 bytes in use".encode(), err)
 
 
 class FrozenFlag(Built):
