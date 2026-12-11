@@ -27,6 +27,14 @@ class StrictHelpers(ProgramHelpers):
 
 
 class UnknownTypeTests(StrictHelpers):
+    def test_an_error_without_a_line_does_not_say_line_none(self):
+        """RESEARCH_LOG H16: a `print` of literals has no line in the tree."""
+        path = self.write("main.rmn", "fn main() -> None:\n    print([[], [1]])\n\nmain()\n")
+        _, problem = self.run_both(path)
+        self.assertEqual((problem["type"], problem["line"]), ("TypeError", None))
+        self.assertTrue(problem["message"].startswith("its type is unknown: "), problem)
+        self.assertNotIn("None:", problem["message"])
+
     def test_an_untyped_function_result_is_unknown(self):
         problem = self.strict_error(UNTYPED + "fn f() -> int:\n    let n = untyped()\n"
                                     "    return 1\nf()", "its type is unknown", 5 - 1)

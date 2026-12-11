@@ -105,7 +105,9 @@ def uniform(types):
 
 
 def fail(line, message):
-    raise RamenTypeError(f"Line {line}: {message}")
+    """`line` is None where the tree has none (a `print` of literals only): say nothing about
+    the line then, never "Line None"."""
+    raise RamenTypeError(f"Line {line}: {message}" if line is not None else message)
 
 
 def ancestors(name, signatures):
