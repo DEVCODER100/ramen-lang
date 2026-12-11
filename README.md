@@ -129,7 +129,7 @@ it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you.
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
 | `ramen ir file.rmn [--json] [--verify]` | Show the IR (flat, typed form) of every function that can be lowered, and why the others cannot |
 | `ramen run --ir file.rmn` | Run `main` through the IR interpreter (the same output and errors as `ramen run`) |
-| `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows\|linux] [--memory-limit MB]` | Compile to a real program with C and `zig cc` (numbers, strings and lists; not yet `Option`/`Result`). Needs zig |
+| `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows\|linux] [--memory-limit MB]` | Compile to a real program with C and `zig cc` (numbers, strings, lists, `Option`, `Result` and `match`). Needs zig |
 | `ramen test [folder]` | Run every `test_*.rmn` file |
 | `ramen fmt [--check] [files or folders]` | Format code the same way everywhere |
 | `ramen install <github-url>` | Download a package into `packages/` |

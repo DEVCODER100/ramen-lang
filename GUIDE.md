@@ -289,10 +289,10 @@ ramen run --ir file.rmn      run `main` through the IR interpreter
 ## Building a real program (`ramen build`)
 
 `ramen build` turns a program into C, compiles it with `zig cc`, and gives you a program that
-runs without Python. It handles `int`, `float`, `bool`, `str` and `list[T]`, `-> None`
-functions, `if`/`while`/`for` over `range` or a list, calls (also recursion), `print`, `len`,
-`str() int() float() abs() min() max() round(x)`, and `append` / `pop`. `Option`, `Result` and
-`match` on them come in a later stage. Design: `CBACKEND.md`.
+runs without Python. It handles `int`, `float`, `bool`, `str`, `list[T]`, `Option[T]` and
+`Result[T, E]`, `-> None` functions, `if`/`while`/`for` over `range` or a list, `match` on
+`Some` / `None` / `Ok` / `Err` and on literals, calls (also recursion), `print`, `len`,
+`str() int() float() abs() min() max() round(x)`, and `append` / `pop`. Design: `CBACKEND.md`.
 
 ```text
 ramen build file.rmn                  make a program: file on Linux, file.exe on Windows

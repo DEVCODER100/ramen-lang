@@ -1,0 +1,4 @@
+True True False True
+False False True True
+Err("it's") Some(None) Ok(2) Err([1])
+True True False

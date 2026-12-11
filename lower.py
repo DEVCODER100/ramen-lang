@@ -96,6 +96,25 @@ def printable(kind):
     return None
 
 
+def merged(first, second):
+    """The one source type that two untyped values can both have, or None. `Err(5)` is
+    `Result[any, int]` and `Ok("a")` is `Result[str, any]`: both are `Result[str, int]`. A bare
+    `Option` (from `None`) takes whatever the other side knows."""
+    if first in (None, "any"):
+        return second
+    if second in (None, "any") or first == second:
+        return first
+    (name, inside), (other, others) = checker.split_type(first), checker.split_type(second)
+    if name != other:
+        return None
+    if not inside or not others:
+        return first if inside else second
+    if len(inside) != len(others):
+        return None
+    parts = [merged(a, b) for a, b in zip(inside, others)]
+    return None if None in parts else f"{name}[{', '.join(parts)}]"
+
+
 def holds_list(kind):
     """Does a value of this IR type have a list in it (so `let` must freeze it)?"""
     return kind.name == "list" or any(holds_list(part) for part in kind.args)
@@ -363,8 +382,9 @@ class FunctionLowerer:
             try:
                 second = self.kind(right)
             except NotLowered:  # `Err("a") == Err("a")`: the unknown side never holds a value
-                second = printable(self.typed.type_of(right))
-                if second is None or printable(self.typed.type_of(left)) != second:
+                both = merged(self.typed.type_of(left), self.typed.type_of(right))
+                second = printable(both) if both else None
+                if second is None:
                     raise
             return self.kind_or(left, second), second
         return first, self.kind_or(right, first)

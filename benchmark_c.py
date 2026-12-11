@@ -1,7 +1,7 @@
 """Speed of the C backend against the three Python engines (STEP4A_REPORT.md, speed table).
 
     python benchmark_c.py          (needs zig; on Windows also WSL with python3)
-    python benchmark_c.py --against ../ramen-0.6.0      (Linux only; STAGE6_REPORT.md)
+    python benchmark_c.py --against ../ramen-0.7.0      (Linux only; STAGE6_REPORT.md)
 
 With --against, only compiled programs: this checkout against another one (an older version),
 the best of 30 runs each, turn about, with the most memory each process used.
@@ -18,7 +18,8 @@ alone costs about 0.1 s, more than the programs themselves. Also: the benchmark-
 compiled program took. Every engine must print the same.
 
 Three more programs are about memory (Stage 6): reading a list of lists (`grid`), sorting a
-list of strings (`words`), and making a million short-lived lists (`churn`).
+list of strings (`words`), and making a million short-lived lists (`churn`). Three more are about
+Option and Result (Stage 7): `options`, `option_str` and `results`.
 """
 
 import os
@@ -165,6 +166,60 @@ main()
 
 main()
 """,
+    "options": """fn half(n: int) -> Option[int]:
+    if n % 2 == 0:
+        return Some(n // 2)
+    return None
+
+fn main() -> None:
+    let mut total = 0
+    for turn in range(3):
+        for i in range(1000000):
+            match half(i):
+                case Some(v):
+                    total += v % 7
+                case None:
+                    total += 1
+    print(total)
+
+main()
+""",
+    "option_str": """fn pick(words: list[str], i: int) -> Option[str]:
+    if i % 3 == 0:
+        return None
+    return Some(words[i % len(words)])
+
+fn main() -> None:
+    let words = ["ramen", "udon", "soba", "pho"]
+    let mut total = 0
+    for i in range(1000000):
+        match pick(words, i):
+            case Some(w):
+                total += len(w)
+            case None:
+                total += 1
+    print(total)
+
+main()
+""",
+    "results": """fn safe_div(a: int, b: int) -> Result[int, str]:
+    if b == 0:
+        return Err("zero")
+    return Ok(a // b)
+
+fn main() -> None:
+    let mut total = 0
+    for turn in range(2):
+        for i in range(1000000):
+            match safe_div(i, i % 5):
+                case Ok(v):
+                    total += v % 11
+                case Err(e):
+                    total += len(e)
+    print(total)
+
+main()
+""",
     "churn": """fn main() -> None:
     let mut total = 0
     for i in range(1000000):
@@ -223,15 +278,24 @@ def against(other):
             programs = []
             for number, root in enumerate((os.path.abspath(other), here)):
                 programs.append(os.path.join(folder, f"{name}_{number}"))
-                subprocess.run([sys.executable, os.path.join(root, "ramen.py"), "build", path,
-                                "--target", "linux", "-o", programs[-1]], check=True,
-                               capture_output=True)
+                built = subprocess.run([sys.executable, os.path.join(root, "ramen.py"), "build",
+                                        path, "--target", "linux", "-o", programs[-1]],
+                                       capture_output=True)
+                if built.returncode != 0 and number == 0:  # the older version cannot build it
+                    programs[-1] = None
+                else:
+                    built.check_returncode()
             best, outputs = [float("inf")] * 2, set()
             for _ in range(30):
                 for number, program in enumerate(programs):
-                    seconds, out = timed([program])
-                    best[number] = min(best[number], seconds)
-                    outputs.add(out)
+                    if program:
+                        seconds, out = timed([program])
+                        best[number] = min(best[number], seconds)
+                        outputs.add(out)
+            if programs[0] is None:
+                print(f"| {name} | cannot build | {best[1] * 1000:.1f} ms | | | "
+                      f"{most_memory(programs[1]):.0f} MB |", flush=True)
+                continue
             before, now = (most_memory(program) for program in programs)
             same = "" if len(outputs) == 1 else f" DIFFERENT OUTPUT {outputs}"
             print(f"| {name} | {best[0] * 1000:.1f} ms | {best[1] * 1000:.1f} ms | "
