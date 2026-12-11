@@ -18,10 +18,12 @@ Flags: --tree  --vm  --native  --dump-bytecode  --json  --ir  --verify
 --native compiles to machine code (needs llvmlite; integers only).
 """
 
+import errno
 import json
 import nativecheck
 import os
 import re
+import signal
 import sys
 
 import repl
@@ -551,6 +553,30 @@ class LastCharTracker:
 
 
 def main(argv=None):
+    """The command line. When whoever reads the output stops early (`| head -1`), stop
+    quietly, like other Unix tools."""
+    try:
+        try:
+            command_line(argv)
+        finally:
+            sys.stdout.flush()  # find a closed pipe here, not while Python shuts down
+    except OSError as error:
+        # Windows reports a closed pipe as "invalid argument"
+        if not (isinstance(error, BrokenPipeError)
+                or (os.name == "nt" and error.errno == errno.EINVAL)):
+            raise
+        stop_quietly()
+
+
+def stop_quietly():
+    """End now, with no message: by the signal SIGPIPE where there is one."""
+    if hasattr(signal, "SIGPIPE"):
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        signal.raise_signal(signal.SIGPIPE)
+    os._exit(1)  # Windows. A normal exit would try to write what is left, and complain
+
+
+def command_line(argv=None):
     sys.setrecursionlimit(10000)
     # Print any language, even when output goes to a pipe or a file
     sys.stdout.reconfigure(encoding="utf-8")

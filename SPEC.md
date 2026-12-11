@@ -412,6 +412,9 @@ There are three stages, and each has a type name in the message and in `--json`.
   that turns it into a RAMEN error.
 - Library failures are reported as `RuntimeError: <name> failed: <reason>`.
 - The exit code is 0 for success, 1 for any error.
+- When whoever reads the output stops early (`ramen run file.rmn | head -1`), the program ends
+  quietly, like other Unix tools: no message, exit code 141 in a shell (on Windows: 1 from
+  `ramen`; a compiled program just finishes).
 - Text format, printed to stderr: `<Type>: <message>`, then `  --> file, line L, column C`,
   the source line with a `^` under the column, and `Fix: <hint>`. Errors inside functions
   also print a stack trace.
