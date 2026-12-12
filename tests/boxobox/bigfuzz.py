@@ -38,8 +38,10 @@ def label(result):
 
 
 WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
-# One zig build of 100 programs needs about 1 GB, so they run one after the other (H20).
-BUILD_JOBS = int(os.environ.get("RAMEN_BUILD_JOBS", "1"))
+# One zig build of 100 programs needs about 1 GB, so they run one after the other (H20), except
+# on GitHub's runners, which do nothing else and keep building them side by side.
+BUILD_JOBS = int(os.environ.get("RAMEN_BUILD_JOBS")
+                 or (WORKERS if os.environ.get("GITHUB_ACTIONS") else 1))
 
 
 def translate_one(job):

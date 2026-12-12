@@ -6,15 +6,25 @@ For many more seeds run `python fuzz_long.py --seeds 20000 --kind lists`.
 """
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
 from tests.boxobox import bigfuzz, fuzzgen_lists, wsl_driver
+from tests.helpers import ROOT
 
 SEEDS = range(300)
 
 
 class ListFuzzShapes(unittest.TestCase):
+    def test_the_driver_can_be_imported_without_the_linux_only_modules(self):
+        """This file imports the driver, and it is also loaded on Windows."""
+        code = ("import sys; sys.modules['resource'] = None; "
+                "import tests.boxobox.wsl_driver")
+        done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stderr.decode())
+
     def test_a_seed_always_makes_the_same_program(self):
         for seed in (0, 1, 77, 299):
             self.assertEqual(fuzzgen_lists.program(seed), fuzzgen_lists.program(seed))
