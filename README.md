@@ -137,7 +137,7 @@ it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you.
 | `ramen run file.rmn [args]` | Run a program (bytecode VM). `ramen file.rmn` works too |
 | `ramen run file.rmn --tree` | Run with the old tree-walking interpreter |
 | `ramen run file.rmn --dump-bytecode` | Show the bytecode instead of running |
-| `ramen run file.rmn --native` | Compile integer-only programs to machine code |
+| `ramen run file.rmn --native` | Compile very small programs to machine code (integers, only `+` and `*`; see below) |
 | `ramen check file.rmn [--json]` | Find syntax and type errors without running |
 | `ramen types file.rmn [--json]` | Show the type found for every expression in annotated functions |
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
@@ -274,8 +274,9 @@ Only install packages you trust: importing runs their code.
 - Only the first error is reported when running (`check` reports several).
 - Calls can be nested at most 100 deep.
 - No debugger. VS Code support is highlighting only.
-- Native mode supports only integers, `if`, `while`, `for ... in range`,
-  functions and `print`.
+- Native mode (`--native`) supports only integers, `+`, `*`, comparisons, `if`,
+  `while`, `for ... in range`, functions and `print`. It has no `-`, `/`, `//`,
+  `%`, `and`, `or` or `not`.
 
 ## Security
 
