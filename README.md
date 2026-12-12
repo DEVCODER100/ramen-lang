@@ -300,7 +300,9 @@ python -m unittest
 ```
 
 The whole suite also runs on GitHub on every push to `master` (and by hand with "Run workflow"), on
-Linux and on Windows (`.github/workflows/tests.yml`, zig 0.17.1). `python fuzz_long.py --seeds
+Linux and on Windows, in two parts each (`.github/workflows/tests.yml`, zig 0.17.1), with a few
+hundred random programs per kind. The long random runs are a separate workflow started by hand
+(`.github/workflows/long.yml`), always before tagging a release. `python fuzz_long.py --seeds
 20000` runs many more random programs through the IR interpreter and the compiled program.
 
 ```powershell
