@@ -331,6 +331,7 @@ ramen build file.rmn --memory-limit 500    stop the program if it needs more tha
   {"type": "TypeError", "line": 2, "column": 5, "message": "...", "fix": "..."}]}
 ```
 
+- Each error also has `file`, `trace` (the calls that led to it) and `function`.
 - `errors` lists **every** problem of one kind (at most 20), each with its own
   `line`, `column`, `message` and `fix`. They come in this order: bad characters
   or unclosed strings first; if there are none, all syntax errors; if there are
