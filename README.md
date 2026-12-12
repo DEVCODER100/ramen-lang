@@ -324,6 +324,7 @@ python benchmark.py --quick
 | `lexer.py` | Text to tokens |
 | `parser.py` | Tokens to syntax tree |
 | `checker.py` | Type checks before running |
+| `typedtree.py`, `stdtypes.py`, `runtime_types.py` | The types the checker found; library types; checks while running |
 | `compiler.py`, `vm.py` | Syntax tree to bytecode, and the stack machine that runs it |
 | `interpreter.py` | The tree walker; also the shared rules of the language |
 | `values.py`, `methods.py` | Value types; methods of str, list, dict, Option, Result |
@@ -337,5 +338,7 @@ python benchmark.py --quick
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
-| `MEMORY.md` | Design notes: how strings and lists could be managed in compiled programs (no code yet) |
+| `MEMORY.md` | Old design notes: how compiled programs could manage memory (now done in BOXoBOX) |
+| `tools/run_chunked.py` | Tests in small chunks under a memory limit (Linux) |
+| `benchmark_checker.py` | How long the checker takes |
 | `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |
