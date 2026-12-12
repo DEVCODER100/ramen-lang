@@ -19,6 +19,7 @@ Flags: --tree  --vm  --native  --dump-bytecode  --json  --ir  --verify
 """
 
 import errno
+import functools
 import json
 import nativecheck
 import os
@@ -180,6 +181,23 @@ def pointer(path, problem):
     return f"    {text}\n    {' ' * (column - 1)}^"
 
 
+def too_deep(path):
+    """The problem of a file nested deeper than Python can follow (Python's RecursionError)."""
+    return fill_file(describe("RuntimeError", "the program is nested too deeply"), path)
+
+
+def unless_too_deep(function):
+    """For a function that gives (result, problems): a file that is too deep is a problem,
+    not a traceback."""
+    @functools.wraps(function)
+    def wrapped(path, *args, **kwargs):
+        try:
+            return function(path, *args, **kwargs)
+        except RecursionError:
+            return None, [too_deep(path)]
+    return wrapped
+
+
 def run_file(path, command, mode="vm", args=None, dump=False, verify=False):
     """Run or only check a program. Return None, or a description of what went wrong."""
     try:
@@ -254,16 +272,20 @@ def check_file(path):
     except (OSError, UnicodeDecodeError):
         return [run_file(path, "check")]  # run_file words this problem
     kind = "SyntaxError"
-    tokens, errors = lex_all(code)
-    if not errors:
-        tree, errors = parse_all(tokens)
-    if not errors:
-        kind = "TypeError"
-        errors = check_all(tree)
+    try:
+        tokens, errors = lex_all(code)
+        if not errors:
+            tree, errors = parse_all(tokens)
+        if not errors:
+            kind = "TypeError"
+            errors = check_all(tree)
+    except RecursionError:
+        return [too_deep(path)]
     return [fill_file(describe(kind, str(error), error), path)
             for error in errors[:MAX_ERRORS]]
 
 
+@unless_too_deep
 def native_file(path):
     """Check one file and give back (reports, problems): for every function, whether it is in
     the native subset and why not (nativecheck.py). Nothing is run. With problems in the file
@@ -278,6 +300,7 @@ def native_file(path):
     return nativecheck.analyse(tree, typed), []
 
 
+@unless_too_deep
 def lowered_file(path, verify=False):
     """Check one file and lower it: give back (lowered, problems). `lowered` has `.program`
     (the IR of every function that could be lowered) and `.skipped` (name -> why not). With
@@ -298,6 +321,7 @@ def shown_type(kind):
     return "?" if kind is None else kind
 
 
+@unless_too_deep
 def types_file(path):
     """Check one file and give back (report, problems). The report lists every annotated
     function with the type of each of its variables and expressions; it is None when the
@@ -479,7 +503,11 @@ def build_with_boxobox(arguments, flags):
             raise
         print(NO_BOXOBOX, file=sys.stderr)
         return 1
-    return build.command(arguments, flags)
+    try:
+        return build.command(arguments, flags)
+    except RecursionError:  # a later step of the build went deeper than the check did
+        print_problem("", describe("RuntimeError", "the program is nested too deeply"))
+        return 1
 
 
 def command_line(argv=None):

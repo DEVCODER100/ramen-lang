@@ -745,11 +745,9 @@ are not part of the language contract and may change.
   branch and with `let` in another passes `check`, and the wrong path stops at run time.
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
-- `json.parse` of a number with more than 4300 digits stops with a Python traceback
-  (`ValueError`), and `try` cannot catch it.
-- `check`, `types`, `ir`, `check --native` and `build` stop with a Python traceback
-  (`RecursionError`) on very deeply nested source, such as 1,000 brackets inside each other.
-  `run` reports `the program is nested too deeply`.
+- Very deeply nested source, such as 1,000 brackets inside each other, is the error
+  `the program is nested too deeply` for every command, without a line or column. How deep is
+  too deep depends on the command and the platform (see the next points).
 - `str({...})` and `str([...])` use Python-style single quotes.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
