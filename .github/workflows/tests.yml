@@ -1,6 +1,8 @@
-# Runs the whole test suite on Linux and on Windows, on every push to master and when you start it
-# by hand (the "Run workflow" button on GitHub). Not on other branches or pull requests, and the
-# long random run (fuzz_long.py) is not part of it. Both jobs compile real programs with zig and RUN them: Linux runs the Linux builds
+# Runs on every push to master and when you start it by hand. The whole test suite, on Linux and
+# on Windows, split into two parts each (tools/ci_tests.py), with SHORT random runs: a few
+# hundred programs per kind. The long random runs (thousands of programs) are in long.yml, which
+# is started by hand, and always before tagging a release.
+# Both systems compile real programs with zig and RUN them: Linux runs the Linux builds
 # directly, Windows also runs the Windows .exe files (the runners have no Smart App Control).
 # The zig version is the one used on the author's PC (`zig version`); change it in one place.
 name: tests
@@ -16,8 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [1, 2]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
+    env:
+      RAMEN_SHORT_FUZZ: "1"
     steps:
       # Windows checkouts must not turn \n into \r\n: tests compare bytes
       - name: Keep line endings as they are
@@ -26,6 +31,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      # what pip downloads (zig is one of the packages) is kept between runs
+      - name: Where pip keeps its downloads
+        run: python -c "import os; print('PIP_CACHE_DIR=' + os.path.expanduser('~/pip-downloads'), file=open(os.environ['GITHUB_ENV'], 'a'))"
+      - uses: actions/cache@v5
+        with:
+          path: ~/pip-downloads
+          key: pip-${{ runner.os }}-zig0.17.1-v1
       # zig from PyPI (the official zig build, packed as a Python package). The setup-zig action
       # still runs on Node.js 20, which GitHub is retiring.
       - name: Install zig
@@ -37,5 +49,7 @@ jobs:
       # llvmlite (native mode), numpy and requests (pyimport): without them their tests are skipped.
       - run: python -m pip install setuptools wheel llvmlite numpy requests
       - run: zig version
-      - run: python -m unittest discover -s tests -t .
-      - run: python compare.py
+      - run: python -c "import os; print(os.cpu_count(), 'processors')"
+      - run: python tools/ci_tests.py --part ${{ matrix.part }}/2
+      - if: matrix.part == 1
+        run: python compare.py
