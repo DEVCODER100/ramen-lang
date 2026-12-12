@@ -227,10 +227,16 @@ expressions and their types:
 fn add(x: int, xs: list[int]) -> int   (line 1)
   variables:
     x : int   (param, line 1)
+    xs : list[int]   (param, line 1)
     y : int   (let, line 2)
   line 2:  let y = x + xs[0]
     x + xs[0] : int
+    x : int
     xs[0] : int
+    xs : list[int]
+    0 : int
+  line 3:  return y
+    y : int
 ```
 
 - `?` means the checker could not tell the type (only a bare `return` is left in strict code).
@@ -250,6 +256,7 @@ are already inside it. It only reads the program; it does not run or build anyth
 ✗ uses_hyp: calls `hyp`, which is not compilable (line 27)
 ✗ P.init: a method of the class `P`: classes and objects are not supported yet (line 52)
 1 of 4 functions can be compiled
+entry point: ✗ there is no `fn main() -> None:`
 ```
 
 - A function is compilable when it is **annotated** (every parameter and the return have
