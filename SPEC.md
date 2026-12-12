@@ -736,17 +736,20 @@ compilation (`--native` refuses `-> None` and everything else it did not support
 
 ## 15. Known gaps
 
+These are bugs or surprises that are written down so that nobody is confused by them. They
+are not part of the language contract and may change.
+
 - Giving a new value to a name that is not `let mut` is found by `check` only inside annotated
   functions (section 14, rule 7). In loose code it is still a runtime error. Inside an annotated
   function the check is per name, not per path: a function that makes `x` with `let mut` in one
   branch and with `let` in another passes `check`, and the wrong path stops at run time.
-
-These are bugs or surprises that are written down so that nobody is confused by them. They
-are not part of the language contract and may change.
-
 - `check` passes `print(f)` for a function `f`, and the error appears only at run time as
   `variable 'f' does not exist`, which is misleading.
-- `json.parse` of a number with 4300 or more digits leaks Python's own message text.
+- `json.parse` of a number with more than 4300 digits stops with a Python traceback
+  (`ValueError`), and `try` cannot catch it.
+- `check`, `types`, `ir`, `check --native` and `build` stop with a Python traceback
+  (`RecursionError`) on very deeply nested source, such as 1,000 brackets inside each other.
+  `run` reports `the program is nested too deeply`.
 - `str({...})` and `str([...])` use Python-style single quotes.
 - The check that `append` gives no value (`let y = xs.append(1)`) works only when the checker
   knows the target is a list. With an untyped parameter it is not found, and the value is
