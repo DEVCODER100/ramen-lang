@@ -5,9 +5,11 @@
 For many more seeds run `python fuzz_long.py --seeds 20000 --kind lists`.
 """
 
+import os
+import tempfile
 import unittest
 
-from tests.boxobox import bigfuzz, fuzzgen_lists
+from tests.boxobox import bigfuzz, fuzzgen_lists, wsl_driver
 
 SEEDS = range(300)
 
@@ -17,6 +19,26 @@ class ListFuzzShapes(unittest.TestCase):
         for seed in (0, 1, 77, 299):
             self.assertEqual(fuzzgen_lists.program(seed), fuzzgen_lists.program(seed))
         self.assertNotEqual(fuzzgen_lists.program(0), fuzzgen_lists.program(1))
+
+    @unittest.skipUnless(hasattr(os, "fork"), "the driver needs fork")
+    def test_no_program_runs_away(self):
+        """H20: seed 201753 doubled a string in a loop until the computer ran out of memory."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p.rmn")
+            with open(path, "w", encoding="utf-8", newline="\n") as file:
+                file.write(fuzzgen_lists.program(201753))
+            result = wsl_driver.run_ir(path, folder)
+        self.assertIsNotNone(result, "it reached the memory or output limit")
+        self.assertLess(len(result[0]), 1 << 20)
+
+    @unittest.skipUnless(hasattr(os, "fork"), "the driver needs fork")
+    def test_the_driver_stops_a_program_that_runs_away(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p.rmn")
+            with open(path, "w", encoding="utf-8", newline="\n") as file:
+                file.write('fn main() -> None:\n    let mut b = ["ab"]\n'
+                           '    while True:\n        b[0] = str(b)\n\nmain()\n')
+            self.assertIsNone(wsl_driver.run_ir(path, folder))
 
     def test_the_programs_have_the_shapes_we_wanted(self):
         text = [fuzzgen_lists.program(seed) for seed in range(2000)]

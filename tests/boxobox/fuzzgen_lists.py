@@ -17,7 +17,9 @@ About a third of the programs are `risky`: they may also use an index that is ou
 an empty list, change a frozen list, give one to a `let mut` name, or call 150 deep. Such a
 program stops with an error, which the compiled program must print exactly like the interpreter.
 
-Every loop and recursion is bounded, so no program needs much memory.
+Every loop and recursion is bounded, and only SHORT strings are stored in a list or passed to
+a function (`short_only`), so no program needs much memory. Without that, `b[-1] = str(b)` in a
+loop doubles a string every time (H20: it used 14 GB).
 """
 
 import random
@@ -121,6 +123,11 @@ class Maker:
         if kind == 6 and self.risk(0.15):
             return f"{rng.choice(ctx['strs'])}[{rng.randint(-5, 4)}]"
         return f"({rng.choice(ctx['strs'])} + {self.text()})"
+
+    def short_only(self, value):
+        """The condition under which the string expression `value` may be stored, or "". A plain
+        literal or name is always short; anything built (it has a bracket in it) is checked."""
+        return f"len({value}) < 90" if "(" in value else ""
 
     # ----- numbers and truth -----
 
@@ -271,7 +278,9 @@ class Maker:
             return [f"{pad}if len({name}) < 40:", f"{pad}    {name}.append({self.number(2, ctx)})"]
         if kind == 1:
             name = rng.choice(["ws", "b"])
-            return [f"{pad}if len({name}) < 20:", f"{pad}    {name}.append({self.string(1, ctx)})"]
+            value = self.string(1, ctx)
+            short = " and " + self.short_only(value) if self.short_only(value) else ""
+            return [f"{pad}if len({name}) < 20{short}:", f"{pad}    {name}.append({value})"]
         if kind == 2:
             value = rng.choice(ctx["lists"] + [self.new_int_list(ctx)])
             return [f"{pad}if len(g) < 8:", f"{pad}    g.append({value})"]
@@ -292,10 +301,13 @@ class Maker:
             ("bs", self.truth(ctx)),
         ])
         op = "=" if name in ("g", "bs") or rng.random() < 0.6 else "+="
+        short = self.short_only(value) if name in ("ws", "b") else ""
         if self.risk(0.1):
-            return [f"{pad}{name}[{rng.randint(-4, 4)}] {op} {value}"]
+            line = f"{name}[{rng.randint(-4, 4)}] {op} {value}"
+            return [f"{pad}if {short}:", f"{pad}    {line}"] if short else [pad + line]
         index = rng.choice([f"n % len({name})", "0", "-1"])
         small = f" and len({name}[{index}]) < 60" if op == "+=" and name in ("ws", "b") else ""
+        small += " and " + short if short else ""
         return [f"{pad}if len({name}) > 0{small}:", f"{pad}    {name}[{index}] {op} {value}"]
 
     def pop(self, ctx, pad):
@@ -316,7 +328,10 @@ class Maker:
         if kind == 1:
             return [f"{pad}{rng.choice(['xs', 'ys'])} = {self.new_int_list(ctx)}"]
         if kind == 2:
-            return [f"{pad}ws = {self.new_word_list(ctx)}"]
+            words = self.new_word_list(ctx)
+            if "(" in words:  # the same rule as short_only, for all the words together
+                return [f"{pad}if len(str({words})) < 300:", f"{pad}    ws = {words}"]
+            return [f"{pad}ws = {words}"]
         if kind == 3:
             return [f"{pad}g = [{rng.choice(ctx['lists'])}, {rng.choice(ctx['lists'])}]"]
         if kind == 4:
@@ -367,7 +382,8 @@ class Maker:
         if self.risk(0.15):
             numbers = rng.choice(["kx", f"keep({numbers})"])
         words = rng.choice(["ws", "b"])
-        call = f"f{target}({self.string(1, ctx)}, {numbers}, {words}, d - 1)"
+        text = self.string(1, ctx)
+        call = f"f{target}({text}, {numbers}, {words}, d - 1)"
         returns = self.returns[target]
         if returns == "None":
             line = call
@@ -379,7 +395,8 @@ class Maker:
             line = f"{rng.choice(['xs', 'ys'])} = {call}"
         else:
             line = f"ws = {call}"
-        return [f"{pad}if d > 0:", f"{pad}    {line}"]
+        short = " and " + self.short_only(text) if self.short_only(text) else ""
+        return [f"{pad}if d > 0{short}:", f"{pad}    {line}"]
 
     # ----- functions and the program -----
 
