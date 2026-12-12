@@ -65,7 +65,7 @@ class WithSomethingCalledBoxobox(unittest.TestCase):
                            "def command(arguments, flags):\n"
                            "    print(arguments, sorted(flags))\n"
                            "    return 7\n"})
-        self.assertEqual((done.returncode, done.stdout), (7, "['build', 'x.rmn'] ['--run']\n"),
+        self.assertEqual((done.returncode, done.stdout), (7, "['x.rmn'] ['--run']\n"),
                          done.stderr)
 
     def test_a_leftover_empty_folder_is_not_boxobox(self):
