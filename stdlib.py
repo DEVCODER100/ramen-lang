@@ -225,6 +225,10 @@ def json_parse(source):
         return from_json_value(python_json.loads(text(source, "the text")))
     except python_json.JSONDecodeError as error:
         raise StdlibError(f"invalid JSON: {error}") from None
+    except ValueError:  # Python refuses to read a number with more than 4300 digits
+        raise StdlibError("integer overflow: the JSON number does not fit in 64 bits") from None
+    except RecursionError:
+        raise StdlibError("the JSON is nested too deeply") from None
 
 
 def json_stringify(value, indent=0):
