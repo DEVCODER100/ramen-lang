@@ -71,14 +71,14 @@ pip install -e . setuptools wheel pytest pyflakes llvmlite numpy requests
 ramen run hello.rmn
 ```
 
-Run all the tests (about 3 minutes):
+Run all the tests (under a minute):
 
 ```bash
-python -m unittest discover -s tests -t .
+python tools/run_chunked.py tests
 ```
 
 ```bash
-python compare.py
+python tools/run_chunked.py compare
 ```
 
 ### Type `ramen` (Windows, nothing to install)
