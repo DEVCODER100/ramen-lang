@@ -1,8 +1,9 @@
-"""Part 4b item 3: an INSTALLED `ramen` can run, check and build.
+"""Part 4b item 3: an INSTALLED `ramen` can run and check, and its `build` asks for BOXoBOX.
 
 The test copies the project files into a temporary folder, builds a wheel from there, installs it
 into a temporary virtual environment (no network: the package has no dependencies), and from
-another folder runs `ramen check`, `ramen run` (all three engines) and `ramen build --emit-c`
+another folder runs `ramen check`, `ramen run` (all three engines) and `ramen build`, which
+must say to install BOXoBOX (the environment has none),
 with that environment's Python. It also checks that the imports really come from the installed
 copy (not from the project folder), and that every module the project imports is in
 pyproject.toml. Skipped when setuptools or wheel is not installed (the wheel is built without
@@ -19,7 +20,6 @@ import tempfile
 import tomllib
 import unittest
 
-from boxobox import ctools
 from tests.helpers import ROOT
 
 PROGRAM = "fn main() -> None:\n    let mut total = 0\n    for i in range(5):\n        total = total + i\n    print(total)\n\nmain()\n"
@@ -56,24 +56,19 @@ class PackagingTests(unittest.TestCase):
             needed.add(name)
             todo.extend(imported_names(os.path.join(ROOT, name + ".py")) & local)
         self.assertEqual(needed - listed, set(), "modules ramen needs but pyproject.toml lacks")
-        self.assertIn("boxobox.runtime", config["tool"]["setuptools"]["packages"])
 
-    def test_installed_ramen_checks_runs_and_builds(self):
+    def test_installed_ramen_checks_and_runs(self):
         try:
             import setuptools  # noqa: F401
             import wheel  # noqa: F401
         except ImportError:
             self.skipTest("setuptools and wheel are needed to build the wheel offline")
-        if ctools.find_zig() is None:
-            self.skipTest("zig is not installed (the test also runs `ramen build`)")
         with tempfile.TemporaryDirectory() as work:
             source = os.path.join(work, "src")
             os.mkdir(source)
             for name in glob.glob(os.path.join(ROOT, "*.py")) + [
                     os.path.join(ROOT, "pyproject.toml"), os.path.join(ROOT, "README.md")]:
                 shutil.copy(name, source)
-            shutil.copytree(os.path.join(ROOT, "boxobox"), os.path.join(source, "boxobox"),
-                            ignore=shutil.ignore_patterns("*.c", "__pycache__"))
             wheels = os.path.join(work, "wheels")
             self.run_ok([sys.executable, "-m", "pip", "wheel", source, "--no-deps",
                          "--no-build-isolation", "-q", "-w", wheels], work)
@@ -99,14 +94,10 @@ class PackagingTests(unittest.TestCase):
             ramen("check", "p.rmn")
             for flag in ("--tree", "--vm", "--ir"):
                 self.assertEqual(ramen("run", flag, "p.rmn").strip(), "10", flag)
-            ramen("build", "p.rmn", "--emit-c", "-o", "p_out")
-            # the `boxobox` command is installed too, and finds its runtime header
-            self.run_ok([os.path.join(os.path.dirname(python), "boxobox"), "build", "p.rmn",
-                         "-o", "p_out2"], elsewhere)
-            c_files = glob.glob(os.path.join(elsewhere, "*.c"))
-            self.assertEqual(len(c_files), 1, os.listdir(elsewhere))
-            with open(c_files[0], encoding="utf-8") as file:
-                self.assertIn("#include", file.read())
+            done = subprocess.run([python, "-c", "import ramen; ramen.main()", "build", "p.rmn"],
+                                  cwd=elsewhere, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertIn("Install BOXoBOX to build native programs", done.stderr)
 
     def run_ok(self, command, cwd):
         done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, encoding="utf-8")

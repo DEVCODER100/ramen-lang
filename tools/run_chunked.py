@@ -2,7 +2,7 @@
 
     python tools/run_chunked.py tests                        one chunk per test file
     python tools/run_chunked.py tests --only test_frozen     only the files whose name has this
-    python tools/run_chunked.py random --seeds 2000 --kind lists [--start N] [--asan]
+    python tools/run_chunked.py random --root ../BOXoBOX --seeds 2000 --kind lists [--start N] [--asan]
     python tools/run_chunked.py compare                      compare.py
     ... --fresh            forget earlier results and run again
     ... --root DIR         another project with the same layout (BOXoBOX)
@@ -168,6 +168,9 @@ def test_chunks(root, python, folder, only):
 
 
 def random_chunks(python, arguments):
+    if not os.path.isfile(os.path.join(arguments.root, "fuzz_long.py")):
+        sys.exit("random: there is no fuzz_long.py here. The random programs test the compiler: "
+                 "add --root path/to/BOXoBOX")
     chunks = []
     end = arguments.start + arguments.seeds
     for first in range(arguments.start, end, arguments.chunk):

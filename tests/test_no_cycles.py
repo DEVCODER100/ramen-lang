@@ -2,53 +2,21 @@
 
 Reference counting depends on it: such a cycle would never reach a count of 0, so it would never
 be freed. The reason it cannot happen is the types: what a list holds always has a smaller type
-than the list itself. These tests check that from two sides: programs that try are refused, and
-the IR verifier (which every program passes before the C backend sees it) accepts no instruction
-that would put a value into a list of the same size of type or smaller.
+than the list itself. The IR verifier, which every program passes before a compiler sees it,
+accepts no instruction that would put a value into a list of the same size of type or smaller.
+(That programs which try are refused by `ramen build` is tested in BOXoBOX,
+boxtests/test_no_cycles.py.)
 
 If classes or dicts ever enter the native subset, a cycle becomes possible and this must be
 thought about again.
 """
 
 import itertools
-import os
-import tempfile
 import unittest
 
-from boxobox import cbackend
 from ir import I64, STR, Block, Function, Instr, Program, Ret, UNIT, list_of, option_of, result_of
 from irverify import verify
 from tests.ir_samples import C, L
-
-
-def program(body, helpers=""):
-    lines = "".join(f"    {line}\n" for line in body.strip("\n").split("\n"))
-    return f"{helpers}fn main() -> None:\n{lines}\nmain()\n"
-
-
-# every way I could think of to tie a list into a knot
-ATTEMPTS = {
-    "append itself": program("let mut a: list[list[int]] = []\na.append(a)"),
-    "set an item to itself": program("let mut g: list[list[int]] = [[1]]\ng[0] = g"),
-    "through a second name": program("let mut a: list[list[int]] = []\nlet mut b = a\n"
-                                     "a.append(b)"),
-    "through parameters": program("let mut a: list[list[int]] = []\ntie(a, a)",
-                                  "fn tie(x: list[list[int]], y: list[list[int]]) -> None:\n"
-                                  "    x.append(y)\n\n"),
-    "two lists, each in the other": program("let mut a: list[list[list[int]]] = []\n"
-                                            "let mut b: list[list[int]] = []\n"
-                                            "a.append(b)\nb.append(a)"),
-    "a literal around itself": program("let mut a: list[list[int]] = []\na = [a]"),
-    "joined to a list of itself": program("let mut a: list[list[int]] = []\na += [a]"),
-    "an untyped empty list": program("let mut a = []\na.append(a)"),
-    "a parameter that does not say what is inside": program(
-        "let mut a: list[list[int]] = []\ntie(a)",
-        "fn tie(x: list[list]) -> None:\n    x.append(x)\n\n"),
-    "a list of anything": program("let mut a: list[any] = []\na.append(a)"),
-    "a function without types": program("let mut a: list[list[int]] = []\ntie(a, a)",
-                                        "fn tie(x, y):\n    x.append(y)\n\n"),
-    "through Some": program("let mut a: list[Option[list[int]]] = []\na.append(Some(a))"),
-}
 
 
 def size(kind):
@@ -75,16 +43,6 @@ def stores(op, into, value):
 
 
 class NoCycles(unittest.TestCase):
-    def test_programs_that_try_are_refused(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for number, (name, source) in enumerate(ATTEMPTS.items()):
-                with self.subTest(name):
-                    path = os.path.join(folder, f"knot{number}.rmn")
-                    with open(path, "w", encoding="utf-8", newline="\n") as file:
-                        file.write(source)
-                    with self.assertRaises(cbackend.NotBuildable):
-                        cbackend.c_from_file(path, "linux")
-
     def test_the_verifier_lets_a_list_hold_only_smaller_types(self):
         """Every pair of types: whenever the verifier accepts "put V into L", V is smaller
         than L. So following the items of a list always reaches smaller and smaller types, and
