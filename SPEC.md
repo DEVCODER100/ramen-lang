@@ -757,7 +757,8 @@ are not part of the language contract and may change.
 - Freezing and copying a value that is nested very deeply is a runtime error `the program is
   nested too deeply`, not a crash. Unlike RAMEN's other limits, which are fixed, **this nesting
   limit currently depends on the platform and the engine**: on the tree walker and the VM it is
-  about 1,000 levels on Windows (Python 3.12) and about 5,000 on Linux (Python 3.14); the IR
+  about 1,000 levels on Windows (Python 3.12), about 3,300 on Linux with Python 3.12 and
+  about 5,000 on Linux with Python 3.14; the IR
   interpreter stops at a different depth. Planned: a fixed, documented nesting limit that is the
   same on every platform and every engine, including compiled code.
 - The frozen-value rule (section 6) is checked only at run time.
