@@ -111,7 +111,7 @@ v.SHOW_OBJECT = show_object
 
 def range_length(*args):
     """How many numbers range(*args) has (step not 0). Counted with plain int maths, because
-    Python's len(range(...)) fails above 2^63 - 1 numbers (RESEARCH_LOG H1)."""
+    Python's len(range(...)) fails above 2^63 - 1 numbers (bug H1)."""
     start, stop, step = (0, args[0], 1) if len(args) == 1 else (*args, 1)[:3]
     if step > 0:
         return max(0, (stop - start + step - 1) // step)

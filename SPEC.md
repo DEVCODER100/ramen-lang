@@ -612,7 +612,7 @@ check that on the tree walker, the VM and the IR interpreter.
 `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]`
 compiles `main` and every function it calls: IR (BOXoBOX's `boxobox/cbackend.py`) -> one C file +
 its `boxobox/runtime/ramen_rt.h` -> `zig cc` -> a program. The compiler is the BOXoBOX repository; its
-design is in `CBACKEND.md`; for strings
+design is in its `CBACKEND.md`; for strings
 and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DESIGN.md`.
 
 - **What it compiles:** `int`, `float`, `bool`, `None`, `str`, `list[T]`, `Option[T]` and

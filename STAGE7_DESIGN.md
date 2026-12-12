@@ -143,7 +143,7 @@ test that the verifier still refuses `list.push xs, Some(xs)` after this stage.
 - `ramen build` says in its help text "(int, float, bool only)", which has been wrong since
   Stage 5. It will say what is true, with a test (`tests/test_usage_text.py`) that the text
   does not say "only" about the types.
-- `HANDOFF.md` lists the 1,000-level nesting limit (D66) as the first thing after Stage 7. It is
+- The 1,000-level nesting limit (D66) is the first thing to do after Stage 7. It is
   **not** done in this stage.
 
 ## 9. Order of work
@@ -154,9 +154,9 @@ test that the verifier still refuses `list.push xs, Some(xs)` after this stage.
 3. Backend: types, instructions, helpers; the four programs build.
 4. Corner programs, coverage test, AddressSanitizer.
 5. The generator and its random runs.
-6. Speed table against Stage 6, long random run, documents, report, `FINAL_SUMMARY.md`,
-   `MORNING_NOTES.md`, merge into local `master`, local tag `v0.8.0`. **Nothing is pushed**
-   (Dev's instruction for this night), so CI is not checked: the report says so.
+6. Speed table against Stage 6, long random run, documents,
+   merge into local `master`, local tag `v0.8.0`. **Nothing is pushed**
+   (Dev's instruction for this night), so CI is not checked.
 
 ## 10. Decisions
 

@@ -46,7 +46,7 @@ Two other measurements: writing a 1,000-character string 100,000 times takes 4 m
 already UTF-8 and 43 ms when it must be converted from B. Building a string with `s = s + c`
 20,000 times takes 2 ms at 1 byte per character and 20 ms at 4.
 
-- **A** is what `MEMORY.md` question 4 suggested (with an "all ASCII" shortcut). The shortcut
+- **A** is what the earlier memory notes suggested (with an "all ASCII" shortcut). The shortcut
   works, but one accented letter makes a loop over the string **quadratic**: one pass over
   100,000 characters would take over a second. The interpreter does not have this problem.
 - **B** is simple and always fast to index, but uses 4x the memory (and Stage 5 frees nothing).
@@ -167,7 +167,7 @@ needed, and the question of one fixed limit for all engines stays open, unchange
 
 ## 5. Memory: never free, but count
 
-As `MEMORY.md` recommends, and as your prompt expects:
+The plan:
 
 - All heap memory comes from one function, which counts **blocks made, blocks freed** (0 in
   Stage 5) **and bytes in use**. With the environment variable `RAMEN_MEMORY_REPORT=1`, the
@@ -194,7 +194,7 @@ It cannot trap. In C it is one `memcpy`. It goes in as its own first commit with
 as before. No other IR change is needed: `trap internal` (after a `match` with no way to miss)
 is translated to a C "this cannot happen" stop.
 
-## 7. The 10 questions of MEMORY.md
+## 7. The 10 questions about memory
 
 | # | Question | Answer |
 |---|---|---|
@@ -209,7 +209,7 @@ is translated to a C "this cannot happen" stop.
 | 9 | Order of work | strings, `list[int]`, `list[float]`, `list[str]`, nested lists. `Option`/`Result` in Stage 7 (section 10) |
 | 10 | Compiled programs use more memory than the interpreter, until Stage 6? | Yes, written in `SPEC.md` |
 
-These are recorded in `RESEARCH_LOG.md` as D46 to D56.
+These are decisions D46 to D56.
 
 ## 8. How it will be tested
 
@@ -235,7 +235,7 @@ Each step ends with the full tests and a commit, on branch `stage5-strings-lists
 3. Runtime: lists, with tests.
 4. Backend: strings, then lists, then nested lists.
 5. Differential and random tests.
-6. Speed table, `STAGE5_REPORT.md`, `SPEC.md` and `CBACKEND.md`, merge, tag `v0.6.0`, CI green.
+6. Speed table, `SPEC.md` and `CBACKEND.md`, merge, tag `v0.6.0`, CI green.
 
 ## 10. Dev's answers (2026-12-11)
 

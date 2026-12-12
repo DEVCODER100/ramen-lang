@@ -1,5 +1,5 @@
 """A program must never make RAMEN print a Python traceback (SPEC.md section 9): a number in
-JSON with thousands of digits (RESEARCH_LOG H21) and files or JSON nested deeper than Python
+JSON with thousands of digits (bug H21) and files or JSON nested deeper than Python
 can follow (H22) are RAMEN errors."""
 
 import json

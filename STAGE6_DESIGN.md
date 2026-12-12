@@ -1,7 +1,6 @@
 # Stage 6 design: compiled programs free their memory (version 0.7.0)
 
-Written 2026-12-11, before any code. The method is the one `MEMORY.md` recommends and Dev's
-long-run prompt expects: **reference counting**.
+Written 2026-12-11, before any code. The method is **reference counting**.
 
 ## 1. The goal
 
@@ -176,7 +175,7 @@ same computer, one after the other, and report the difference as it is.
 
 | # | Decision | Why |
 |---|---|---|
-| D58 | The C backend writes retain and release itself; no new IR instructions | `MEMORY.md` suggested a separate IR pass. With the one rule of section 5 there is nothing to analyse, and new instructions would also need the verifier, the text form and the IR interpreter changed, for one user |
+| D58 | The C backend writes retain and release itself; no new IR instructions | The earlier memory notes suggested a separate IR pass. With the one rule of section 5 there is nothing to analyse, and new instructions would also need the verifier, the text form and the IR interpreter changed, for one user |
 | D59 | Variables own their values; parameters are borrowed unless written | The simplest rule that is easy to check by reading the C |
 | D60 | A stopped program (runtime error) frees nothing | The process ends; unwinding would add code to every error path for no gain |
 | D61 | `s += x` changes the string in place when nobody else holds it | Invisible to the program, and turns a quadratic loop into a fast one (D52 asked to decide now) |

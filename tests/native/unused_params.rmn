@@ -1,4 +1,4 @@
-# Parameters that nobody reads: the C compiler must not warn about them (RESEARCH_LOG H11).
+# Parameters that nobody reads: the C compiler must not warn about them (bug H11).
 fn first(a: int, b: int, d: int) -> int:
     return a
 

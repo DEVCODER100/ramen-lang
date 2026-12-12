@@ -52,8 +52,7 @@ class SharedNodes(unittest.TestCase):
     """The side table is keyed by id(node), so no tuple may be used in two places."""
 
     def test_no_tuple_appears_twice_in_any_program(self):
-        patterns = ["examples/**/*.rmn", "programs/**/*.rmn", "lessons/**/*.rmn",
-                    "tests/rmn/**/*.rmn"]
+        patterns = ["examples/**/*.rmn", "programs/**/*.rmn", "tests/rmn/**/*.rmn"]
         files = sorted(f for pattern in patterns
                        for f in glob.glob(os.path.join(ROOT, pattern), recursive=True))
         self.assertTrue(files)

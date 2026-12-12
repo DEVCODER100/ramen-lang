@@ -68,7 +68,7 @@ pip install -e . setuptools wheel pytest pyflakes llvmlite numpy requests
 ```
 
 ```bash
-ramen run hello.rmn
+ramen run examples/functions.rmn
 ```
 
 Run all the tests (under a minute):
@@ -90,12 +90,12 @@ $env:Path += ";$PWD"
 ```
 
 ```powershell
-ramen run hello.rmn
+ramen run examples/functions.rmn
 ```
 
 The first line lasts only for that PowerShell window. To keep it, add this
-folder to your user `Path`. Without it, type `.\ramen run hello.rmn`.
-`python ramen.py run hello.rmn` always works, on any system.
+folder to your user `Path`. Without it, type `.\ramen run examples/functions.rmn`.
+`python ramen.py run examples/functions.rmn` always works, on any system.
 
 ### Install as a Python package (optional)
 
@@ -264,7 +264,7 @@ Only install packages you trust: importing runs their code.
 
 - [programs/todo.rmn](programs/todo.rmn): a command-line todo list saved to JSON.
 - [programs/fetch.rmn](programs/fetch.rmn): fetches a web page with `http` and `pyimport requests`.
-- [examples/](examples/): one example per lesson.
+- [examples/](examples/): small example programs.
 
 ## What RAMEN cannot do yet
 
@@ -340,10 +340,9 @@ python benchmark.py --quick
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
-| `MEMORY.md` | Old design notes: how compiled programs could manage memory (now done in BOXoBOX) |
 | `tools/run_chunked.py` | Tests in small chunks under a memory limit (Linux) |
 | `benchmark_checker.py` | How long the checker takes |
-| `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |
+| `examples/`, `programs/`, `tests/` | Examples, real programs, tests |
 
 ## License
 

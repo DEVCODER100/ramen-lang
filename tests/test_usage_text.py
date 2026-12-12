@@ -1,5 +1,5 @@
 """The usage text of `ramen build` must say what it compiles today (it said "int, float, bool
-only" long after strings and lists were added; RESEARCH_LOG H18)."""
+only" long after strings and lists were added; bug H18)."""
 
 import subprocess
 import sys

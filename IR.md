@@ -461,14 +461,13 @@ the tests, the `ramen ir` skeleton, and the SPEC.md pointer.
   division only when both ints fit in 53 bits, and an exact 128-bit long division otherwise
   (`9007199254740993 / 3` is `3002399751580331.0`, while `float(a) / 3.0` gives `...330.5`).
 - **`range.len`** must count in unsigned 64-bit arithmetic: `range(MIN, MAX)` has 2^64 - 1
-  numbers. (The three Python engines crash on that range today: RESEARCH_LOG entry H1.)
+  numbers. (The three Python engines crash on that range today: bug H1.)
 - The trap kinds and texts of section 4 are copied into the C file from `irinterp.MESSAGES`
   at build time, so there is one source of truth for the words.
 
 ### Stage 5: `list.copy`
 
-- **Added** `dst = list.copy xs` (STAGE5_DESIGN.md section 6, the Author's approval; MEMORY.md
-  question 6). **Why:** `for x in xs` needs a copy of the list, and building it took a loop of
+- **Added** `dst = list.copy xs` (STAGE5_DESIGN.md section 6, the Author's approval). **Why:** `for x in xs` needs a copy of the list, and building it took a loop of
   seven instructions in two blocks. In C it is now one allocation and one `memcpy`, and the
   reference counting of Stage 6 has one place to handle instead of a loop.
 - No program prints anything different: the copy was already there.

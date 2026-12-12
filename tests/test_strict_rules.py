@@ -28,7 +28,7 @@ class StrictHelpers(ProgramHelpers):
 
 class UnknownTypeTests(StrictHelpers):
     def test_an_error_without_a_line_does_not_say_line_none(self):
-        """RESEARCH_LOG H16: a `print` of literals has no line in the tree."""
+        """bug H16: a `print` of literals has no line in the tree."""
         path = self.write("main.rmn", "fn main() -> None:\n    print([[], [1]])\n\nmain()\n")
         _, problem = self.run_both(path)
         self.assertEqual((problem["type"], problem["line"]), ("TypeError", None))
@@ -36,7 +36,7 @@ class UnknownTypeTests(StrictHelpers):
         self.assertNotIn("None:", problem["message"])
 
     def test_a_written_type_vouches_for_an_empty_list_deep_inside(self):
-        """RESEARCH_LOG D64: `[[1], []]` one level down cannot say what it holds by itself."""
+        """decision D64: `[[1], []]` one level down cannot say what it holds by itself."""
         self.prints("fn f() -> None:\n    let g: list[list[list[int]]] = [[[1], []], [[2, 3]]]\n"
                     "    print(g)\nf()", "[[[1], []], [[2, 3]]]")
         self.prints("fn f() -> None:\n    let mut g: list[list[list[int]]] = [[[], [1]], [[]]]\n"

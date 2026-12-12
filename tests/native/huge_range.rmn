@@ -1,5 +1,5 @@
 # Ranges from the smallest to the largest int. A big step keeps the count small and runs; the
-# last loop has 2^64 - 1 numbers and must stop with RAMEN's error (RESEARCH_LOG H1).
+# last loop has 2^64 - 1 numbers and must stop with RAMEN's error (bug H1).
 fn main() -> None:
     let low = -9223372036854775807 - 1
     let high = 9223372036854775807

@@ -48,7 +48,7 @@ TRAPS = {
                                        3, 14),
     "range over the limit going down": ("for i in range(1000000, -1, -1):\n        print(i)",
                                         "range is too big (limit 1000000)", 2, 14),
-    # more than 2^63 - 1 numbers: Python's len(range(...)) cannot count them (RESEARCH_LOG H1)
+    # more than 2^63 - 1 numbers: Python's len(range(...)) cannot count them (bug H1)
     "range of 2^64 - 1 numbers": ("let lo = -9223372036854775807 - 1\n"
                                   "    for i in range(lo, 9223372036854775807):\n"
                                   "        print(i)", "range is too big (limit 1000000)", 3, 14),
@@ -97,7 +97,7 @@ class TrapTests(ProgramHelpers):
 
     def test_range_length_counts_like_python(self):
         """interpreter.range_length (used by all three engines) equals len(range(...)) wherever
-        Python can count, and goes past 2^63 - 1 where Python cannot (RESEARCH_LOG H1)."""
+        Python can count, and goes past 2^63 - 1 where Python cannot (bug H1)."""
         from interpreter import range_length
         values = [-2**63, -2**63 + 1, -2**62, -7, -3, -2, -1, 0, 1, 2, 3, 7, 2**62, 2**63 - 1]
         for start in values:

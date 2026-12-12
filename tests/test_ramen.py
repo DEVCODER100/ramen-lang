@@ -164,8 +164,8 @@ class CommandTests(unittest.TestCase):
         self.assertIn(f'version = "{version}"', package)
 
     def test_check_json_ok(self):
-        self.assertEqual(self.check_json("hello.rmn"),
-                         (0, {"ok": True, "file": "hello.rmn", "errors": []}))
+        self.assertEqual(self.check_json("examples/functions.rmn"),
+                         (0, {"ok": True, "file": "examples/functions.rmn", "errors": []}))
 
     def test_check_json_problem(self):
         code, report = self.check_json("no_such_file.rmn")
@@ -177,7 +177,7 @@ class CommandTests(unittest.TestCase):
                               cwd=ROOT, capture_output=True, text=True, input=stdin)
 
     def test_json_report_on_success_is_the_last_line(self):
-        result = self.run_json("hello.rmn")
+        result = self.run_json("examples/functions.rmn")
         self.assertEqual(result.returncode, 0)
         report = json.loads(result.stdout.strip().splitlines()[-1])
         self.assertEqual((report["ok"], report["errors"]), (True, []))
