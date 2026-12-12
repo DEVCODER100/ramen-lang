@@ -38,6 +38,8 @@ def label(result):
 
 
 WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+# One zig build of 100 programs needs about 1 GB, so they run one after the other (H20).
+BUILD_JOBS = int(os.environ.get("RAMEN_BUILD_JOBS", "1"))
 
 
 def translate_one(job):
@@ -97,7 +99,7 @@ def run_seeds(seeds, make=fuzzgen_big.program, sanitize=False):
             with open(c_path, "w", encoding="utf-8", newline="\n") as file:
                 file.write(batch_source([(k, text) for k, _, _, text in batch]))
             c_files.append((c_path, batch[0][1], sanitize))
-        with ThreadPoolExecutor(WORKERS) as pool:
+        with ThreadPoolExecutor(BUILD_JOBS) as pool:
             list(pool.map(compile_batch, c_files))
         jobs = [[{"ir": ctools.wsl_path(path), "exe": [ctools.wsl_path(c_path[:-2]), str(k)],
                   "sanitized": sanitize}
