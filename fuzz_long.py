@@ -6,13 +6,13 @@
     python fuzz_long.py --seeds 20000 --kind options
     python fuzz_long.py --seeds 2000 --kind lists --asan     (Linux, needs gcc: slower)
 
-Each seed makes one random program. `--kind numbers` (the default, tests/fuzzgen_big.py):
+Each seed makes one random program. `--kind numbers` (the default, tests/boxobox/fuzzgen_big.py):
 several functions that call each other, recursion with a depth guard, while loops with break
-and continue, nested ifs, `-> None` functions. `--kind lists` (tests/fuzzgen_lists.py):
-strings and lists, shared and frozen. `--kind options` (tests/fuzzgen_options.py): Option and
+and continue, nested ifs, `-> None` functions. `--kind lists` (tests/boxobox/fuzzgen_lists.py):
+strings and lists, shared and frozen. `--kind options` (tests/boxobox/fuzzgen_options.py): Option and
 Result, `match`, lists inside them and the other way round. It runs on `ramen run --ir` and as a compiled program (in WSL on Windows, directly
 on Linux) and the stdout, stderr and exit code must be equal byte for byte. Seeds are run in
-chunks of 2,000. The compiled programs check that they free all their memory; with --asan they
+chunks of 200. The compiled programs check that they free all their memory; with --asan they
 are built by gcc with AddressSanitizer and LeakSanitizer instead. A disagreement prints the seed and both outputs and saves the program as
 fuzz_fail_SEED.rmn, and the exit code is 1. Needs zig (and WSL on Windows). The same seeds make
 the same programs, so a failure can be repeated with `--start SEED --seeds 1`.
@@ -22,9 +22,9 @@ import argparse
 import sys
 import time
 
-from tests import asan, bigfuzz, fuzzgen_big, fuzzgen_lists, fuzzgen_options
+from tests.boxobox import asan, bigfuzz, fuzzgen_big, fuzzgen_lists, fuzzgen_options
 
-CHUNK = 2000
+CHUNK = 200
 KINDS = {"numbers": fuzzgen_big.program, "lists": fuzzgen_lists.program,
          "options": fuzzgen_options.program}
 

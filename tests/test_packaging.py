@@ -19,7 +19,7 @@ import tempfile
 import tomllib
 import unittest
 
-import ctools
+from boxobox import ctools
 from tests.helpers import ROOT
 
 PROGRAM = "fn main() -> None:\n    let mut total = 0\n    for i in range(5):\n        total = total + i\n    print(total)\n\nmain()\n"
@@ -56,7 +56,7 @@ class PackagingTests(unittest.TestCase):
             needed.add(name)
             todo.extend(imported_names(os.path.join(ROOT, name + ".py")) & local)
         self.assertEqual(needed - listed, set(), "modules ramen needs but pyproject.toml lacks")
-        self.assertIn("runtime", config["tool"]["setuptools"]["packages"])
+        self.assertIn("boxobox.runtime", config["tool"]["setuptools"]["packages"])
 
     def test_installed_ramen_checks_runs_and_builds(self):
         try:
@@ -72,7 +72,7 @@ class PackagingTests(unittest.TestCase):
             for name in glob.glob(os.path.join(ROOT, "*.py")) + [
                     os.path.join(ROOT, "pyproject.toml"), os.path.join(ROOT, "README.md")]:
                 shutil.copy(name, source)
-            shutil.copytree(os.path.join(ROOT, "runtime"), os.path.join(source, "runtime"),
+            shutil.copytree(os.path.join(ROOT, "boxobox"), os.path.join(source, "boxobox"),
                             ignore=shutil.ignore_patterns("*.c", "__pycache__"))
             wheels = os.path.join(work, "wheels")
             self.run_ok([sys.executable, "-m", "pip", "wheel", source, "--no-deps",
@@ -100,6 +100,9 @@ class PackagingTests(unittest.TestCase):
             for flag in ("--tree", "--vm", "--ir"):
                 self.assertEqual(ramen("run", flag, "p.rmn").strip(), "10", flag)
             ramen("build", "p.rmn", "--emit-c", "-o", "p_out")
+            # the `boxobox` command is installed too, and finds its runtime header
+            self.run_ok([os.path.join(os.path.dirname(python), "boxobox"), "build", "p.rmn",
+                         "-o", "p_out2"], elsewhere)
             c_files = glob.glob(os.path.join(elsewhere, "*.c"))
             self.assertEqual(len(c_files), 1, os.listdir(elsewhere))
             with open(c_files[0], encoding="utf-8") as file:

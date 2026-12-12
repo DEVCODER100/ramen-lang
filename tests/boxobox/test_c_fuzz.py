@@ -16,8 +16,8 @@ import random
 import tempfile
 import unittest
 
-import cbackend
-import ctools
+from boxobox import cbackend
+from boxobox import ctools
 from interpreter import MAX_DEPTH, MAX_LENGTH, MAX_RANGE
 from tests.helpers import ROOT
 from tests.test_ir_fuzz import BIG, SMALL_FLOATS, bool_expr, float_expr, int_expr, loop_lines
@@ -71,7 +71,7 @@ class CFuzzTests(unittest.TestCase):
             self.skipTest(problem)
         paths = [f"tests/native/{name}.rmn" for name in ("div_zero", "fib", "call_site_second",
                                                          "float_specials", "deep_recursion")]
-        out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+        out, err, code = ctools.run_in_wsl(["python3", "tests/boxobox/wsl_driver.py"], ROOT,
                                            json.dumps([{"ir": p} for p in paths]).encode())
         self.assertEqual((err, code), (b"", 0))
         for path, result in zip(paths, json.loads(out)):
@@ -113,7 +113,7 @@ class CFuzzTests(unittest.TestCase):
             for k, (name, path) in enumerate(names):
                 jobs.append({"ir": ctools.wsl_path(path),
                              "exe": [ctools.wsl_path(exes[k // BATCH]), str(k)]})
-            out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+            out, err, code = ctools.run_in_wsl(["python3", "tests/boxobox/wsl_driver.py"], ROOT,
                                                json.dumps(jobs).encode(), timeout=1800)
             self.assertEqual((err, code), (b"", 0), err.decode("utf-8", "replace")[-2000:])
             results = json.loads(out)

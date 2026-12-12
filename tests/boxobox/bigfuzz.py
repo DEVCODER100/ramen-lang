@@ -16,11 +16,11 @@ import os
 import tempfile
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
-import cbackend
-import ctools
-from tests import asan, fuzzgen_big
+from boxobox import cbackend
+from boxobox import ctools
+from tests.boxobox import asan, fuzzgen_big
 from tests.helpers import ROOT
-from tests.test_c_fuzz import BATCH, batch_source
+from tests.boxobox.test_c_fuzz import BATCH, batch_source
 
 
 def problem_here():
@@ -38,6 +38,8 @@ def label(result):
 
 
 WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))
+# One zig build of 100 programs needs about 1 GB, so they run one after the other (H20).
+BUILD_JOBS = int(os.environ.get("RAMEN_BUILD_JOBS", "1"))
 
 
 def translate_one(job):
@@ -68,7 +70,7 @@ def compile_batch(job):
 
 def drive(chunk):
     """Run a list of jobs with tests/wsl_driver.py; the results, in the same order."""
-    out, err, code = ctools.run_in_wsl(["python3", "tests/wsl_driver.py"], ROOT,
+    out, err, code = ctools.run_in_wsl(["python3", "tests/boxobox/wsl_driver.py"], ROOT,
                                        json.dumps(chunk).encode(), timeout=3000)
     if (err, code) != (b"", 0):
         raise AssertionError(err.decode("utf-8", "replace")[-2000:])
@@ -97,7 +99,7 @@ def run_seeds(seeds, make=fuzzgen_big.program, sanitize=False):
             with open(c_path, "w", encoding="utf-8", newline="\n") as file:
                 file.write(batch_source([(k, text) for k, _, _, text in batch]))
             c_files.append((c_path, batch[0][1], sanitize))
-        with ThreadPoolExecutor(WORKERS) as pool:
+        with ThreadPoolExecutor(BUILD_JOBS) as pool:
             list(pool.map(compile_batch, c_files))
         jobs = [[{"ir": ctools.wsl_path(path), "exe": [ctools.wsl_path(c_path[:-2]), str(k)],
                   "sanitized": sanitize}

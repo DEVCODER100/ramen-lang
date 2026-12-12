@@ -18,10 +18,10 @@ import sys
 import tempfile
 import unittest
 
-import cbackend
-import ctools
+from boxobox import cbackend
+from boxobox import ctools
 from tests.helpers import ROOT
-from tests.test_c_backend import core_programs
+from tests.boxobox.test_c_backend import core_programs
 
 
 def relative(path):

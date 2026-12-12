@@ -12,8 +12,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-import cbackend
-import ctools
+from boxobox import cbackend
+from boxobox import ctools
 from tests.helpers import ROOT
 
 NATIVE = sorted(glob.glob(os.path.join(ROOT, "tests", "native", "*.rmn")))
@@ -246,7 +246,7 @@ class BuildCommandTests(unittest.TestCase):
     def test_c_compiler_failure_keeps_the_c_file(self):
         from unittest import mock
 
-        import ramen as command
+        from boxobox import build as command
         output = os.path.join(self.folder, "broken.exe")
         with mock.patch.object(cbackend, "c_from_file", return_value="this is not C\n"):
             problem = command.build_file(os.path.join(ROOT, "tests", "native", "fib.rmn"),

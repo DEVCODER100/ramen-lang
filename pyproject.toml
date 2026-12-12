@@ -15,14 +15,13 @@ native = ["llvmlite"]
 
 [project.scripts]
 ramen = "ramen:main"
+boxobox = "boxobox.cli:main"
 
 [tool.setuptools]
 # every module `ramen` needs to run, check and build (a test installs the package and tries them)
 py-modules = [
-    "cbackend",
     "checker",
     "compiler",
-    "ctools",
     "formatter",
     "interpreter",
     "ir",
@@ -48,8 +47,9 @@ py-modules = [
     "values",
     "vm",
 ]
-# `runtime` is a package only so that runtime/ramen_rt.h is installed next to ctools.py
-packages = ["runtime"]
+# BOXoBOX, the compiler (`ramen build`, `boxobox build`). `boxobox.runtime` is a package only so
+# that boxobox/runtime/ramen_rt.h is installed next to ctools.py
+packages = ["boxobox", "boxobox.runtime"]
 
 [tool.setuptools.package-data]
-runtime = ["ramen_rt.h"]
+"boxobox.runtime" = ["ramen_rt.h"]

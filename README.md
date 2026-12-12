@@ -100,12 +100,14 @@ environment and tries all three.
 ramen build tests/native/fib.rmn --run
 ```
 
-This turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
+This is BOXoBOX, the RAMEN compiler (the `boxobox/` folder; it will also live in its own repo). It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
 `winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str`, `list`,
 `Option`, `Result` and `match` can be built; classes, dicts and the rest of the language cannot yet
 (`ramen check --native` says which functions can). You get a program for the system you are on: `fib` on Linux,
 `fib.exe` on Windows. `-o name` chooses the name, `--emit-c` keeps the C file, and
 `--target linux` or `--target windows` builds for the other system.
+`boxobox build tests/native/fib.rmn --run` does the same (same flags). If BOXoBOX is not installed,
+`ramen build` says so and every other command still works.
 
 **Windows with Smart App Control:** Windows may refuse to start a program you just compiled
 ("an Application Control policy has blocked this file"). Build with `--target linux` and run
@@ -278,6 +280,21 @@ Only run RAMEN code, and only install packages, that you trust.
 
 ## Development
 
+**On Linux, run anything heavy through the chunked runner**, never as one big process:
+
+```bash
+python tools/run_chunked.py tests
+python tools/run_chunked.py compare
+python tools/run_chunked.py random --seeds 2000 --kind lists
+```
+
+It runs one chunk at a time (one test file, or 200 random programs), each in its own process
+and its own systemd scope with a hard 4 GB limit and no swap. A chunk that runs out of memory
+fails, and only that chunk is stopped. Results are kept in `.chunk_results/`: a restart skips
+the chunks already finished for the same code, and `--fresh` starts over.
+
+On Windows, and on GitHub, the suite runs the plain way:
+
 ```powershell
 python -m unittest
 ```
@@ -304,7 +321,7 @@ python benchmark.py --quick
 | `nativecheck.py` | `ramen check --native`: which functions are in the native subset |
 | `ir.py`, `irverify.py`, `irprint.py` | The IR: data, verifier, text/JSON form and parser (design in `IR.md`) |
 | `lower.py`, `irinterp.py` | Typed tree to IR (`ramen ir`), and the IR interpreter (`ramen run --ir`) |
-| `cbackend.py`, `ctools.py`, `runtime/ramen_rt.h` | `ramen build`: IR to C, running `zig cc` (and WSL), and the C runtime (design in `CBACKEND.md`) |
+| `boxobox/` | **BOXoBOX, the compiler** (`ramen build`, `boxobox build`): `cbackend.py` (IR to C), `ctools.py` (running `zig cc`), `build.py` and `cli.py` (the commands), `runtime/ramen_rt.h` (the C runtime). It imports the language; the language imports it only to run `ramen build`. Design in `CBACKEND.md`; its tests are in `tests/boxobox/` |
 | `pymodules.py` | The old `import py` allow list |
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |

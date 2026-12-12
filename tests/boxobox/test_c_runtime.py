@@ -14,8 +14,8 @@ import struct
 import tempfile
 import unittest
 
-import cbackend
-import ctools
+from boxobox import cbackend
+from boxobox import ctools
 from interpreter import MAX_RANGE
 from values import INT_MAX, INT_MIN
 
