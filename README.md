@@ -100,7 +100,8 @@ environment and tries all three.
 ramen build tests/native/fib.rmn --run
 ```
 
-This is BOXoBOX, the RAMEN compiler (the `boxobox/` folder; it will also live in its own repo). It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
+This needs BOXoBOX, the RAMEN compiler, which lives [in its own repository](https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-). Get it next
+to this folder and install it (`pip install -e ../BOXoBOX --no-deps`). It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
 `winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str`, `list`,
 `Option`, `Result` and `match` can be built; classes, dicts and the rest of the language cannot yet
 (`ramen check --native` says which functions can). You get a program for the system you are on: `fib` on Linux,
@@ -300,10 +301,8 @@ python -m unittest
 ```
 
 The whole suite also runs on GitHub on every push to `master` (and by hand with "Run workflow"), on
-Linux and on Windows, in two parts each (`.github/workflows/tests.yml`, zig 0.17.1), with a few
-hundred random programs per kind. The long random runs are a separate workflow started by hand
-(`.github/workflows/long.yml`), always before tagging a release. `python fuzz_long.py --seeds
-20000` runs many more random programs through the IR interpreter and the compiled program.
+Linux and on Windows (`.github/workflows/tests.yml`). The compiler has its own tests and long random
+runs in the BOXoBOX repository; run those against this one before tagging a release.
 
 ```powershell
 python benchmark.py --quick
@@ -323,11 +322,9 @@ python benchmark.py --quick
 | `nativecheck.py` | `ramen check --native`: which functions are in the native subset |
 | `ir.py`, `irverify.py`, `irprint.py` | The IR: data, verifier, text/JSON form and parser (design in `IR.md`) |
 | `lower.py`, `irinterp.py` | Typed tree to IR (`ramen ir`), and the IR interpreter (`ramen run --ir`) |
-| `boxobox/` | **BOXoBOX, the compiler** (`ramen build`, `boxobox build`): `cbackend.py` (IR to C), `ctools.py` (running `zig cc`), `build.py` and `cli.py` (the commands), `runtime/ramen_rt.h` (the C runtime). It imports the language; the language imports it only to run `ramen build`. Design in `CBACKEND.md`; its tests are in `tests/boxobox/` |
 | `pymodules.py` | The old `import py` allow list |
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
-| `fuzz_long.py` | A long random test of the C backend (`--seeds N`) |
 | `MEMORY.md` | Design notes: how strings and lists could be managed in compiled programs (no code yet) |
 | `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |

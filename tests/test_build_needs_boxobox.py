@@ -4,6 +4,7 @@ itself (everything but `build`) must not need BOXoBOX at all."""
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from tests.helpers import ROOT
@@ -39,9 +40,44 @@ class WithoutBoxobox(unittest.TestCase):
                 text = file.read()
             for line in text.splitlines():
                 if "boxobox" in line and ("import" in line):
-                    # ramen.py may look for the package (find_spec) and import `build` inside
-                    # the one function that runs `ramen build`
-                    self.assertIn(name, ("ramen.py", "fuzz_long.py", "benchmark_c.py"), line)
+                    # only ramen.py, and only inside the one function that runs `ramen build`
+                    self.assertEqual(name, "ramen.py", line)
+
+
+class WithSomethingCalledBoxobox(unittest.TestCase):
+    """A `boxobox` made in a temporary folder stands in for the installed one."""
+
+    def build(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "boxobox"))
+            for name, text in files.items():
+                with open(os.path.join(folder, "boxobox", name), "w", encoding="utf-8") as file:
+                    file.write(text)
+            code = ("import sys\n"
+                    f"sys.path.insert(0, {folder!r})\n"
+                    "import ramen\n"
+                    "ramen.main()\n")
+            return subprocess.run([sys.executable, "-c", code, "build", "x.rmn", "--run"],
+                                  cwd=ROOT, capture_output=True, text=True)
+
+    def test_build_is_handed_to_the_installed_boxobox(self):
+        done = self.build({"__init__.py": "", "build.py":
+                           "def command(arguments, flags):\n"
+                           "    print(arguments, sorted(flags))\n"
+                           "    return 7\n"})
+        self.assertEqual((done.returncode, done.stdout), (7, "['build', 'x.rmn'] ['--run']\n"),
+                         done.stderr)
+
+    def test_a_leftover_empty_folder_is_not_boxobox(self):
+        # e.g. a `boxobox/` with only __pycache__ left in an old checkout. -S: without the
+        # installed packages, so that no real BOXoBOX is behind the empty folder
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "boxobox"))
+            code = (f"import sys\nsys.path.insert(0, {folder!r})\nimport ramen\nramen.main()\n")
+            done = subprocess.run([sys.executable, "-S", "-c", code, "build", "x.rmn"],
+                                  cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Install BOXoBOX to build native programs", done.stderr)
 
 
 if __name__ == "__main__":

@@ -288,11 +288,11 @@ ramen run --ir file.rmn      run `main` through the IR interpreter
 
 ## Building a real program (`ramen build`)
 
-`ramen build` (or `boxobox build`: BOXoBOX is the compiler, the `boxobox/` folder) turns a program into C, compiles it with `zig cc`, and gives you a program that
+`ramen build` (or `boxobox build`: the compiler is BOXoBOX, installed from its own repository) turns a program into C, compiles it with `zig cc`, and gives you a program that
 runs without Python. It handles `int`, `float`, `bool`, `str`, `list[T]`, `Option[T]` and
 `Result[T, E]`, `-> None` functions, `if`/`while`/`for` over `range` or a list, `match` on
 `Some` / `None` / `Ok` / `Err` and on literals, calls (also recursion), `print`, `len`,
-`str() int() float() abs() min() max() round(x)`, and `append` / `pop`. Design: `CBACKEND.md`.
+`str() int() float() abs() min() max() round(x)`, and `append` / `pop`. Design: `CBACKEND.md` in BOXoBOX.
 
 ```text
 ramen build file.rmn                  make a program: file on Linux, file.exe on Windows

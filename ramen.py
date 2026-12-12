@@ -38,8 +38,8 @@ from typedtree import TypedTree
 
 VERSION = "0.8.0"  # keep the same as in pyproject.toml
 
-# the flags `ramen build` (that is BOXoBOX, boxobox/build.py) understands; split_flags needs the
-# names, tests/test_boxobox_link.py checks that they are the ones BOXoBOX has
+# the flags `ramen build` (that is BOXoBOX, its boxobox/build.py) understands; split_flags needs
+# the names, BOXoBOX's tests (boxtests/test_ramen_build.py) check that they are the ones it has
 BUILD_FLAGS = ("--emit-c", "--run", "--bench-no-overflow", "--bench-no-positions",
                "--bench-no-frozen")
 
@@ -465,16 +465,16 @@ def stop_quietly():
 
 
 NO_BOXOBOX = ("ramen build: BOXoBOX is not installed. Install BOXoBOX to build native programs "
-              "(https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-), or use the "
-              "boxobox/ package that comes with the ramen-lang source.")
+              "(pip install -e path/to/BOXoBOX --no-deps; "
+              "https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-).")
 
 
 def build_with_boxobox(arguments, flags):
-    """`ramen build`: the compiler is BOXoBOX (the package `boxobox`); the language does not need
-    it for anything else. Returns the exit code."""
+    """`ramen build`: the compiler is BOXoBOX (the package `boxobox`, its own repository); the
+    language does not need it for anything else. Returns the exit code."""
     try:
         from boxobox import build
-    except ModuleNotFoundError as missing:
+    except ImportError as missing:  # not found, or an empty `boxobox` folder
         if missing.name != "boxobox":
             raise
         print(NO_BOXOBOX, file=sys.stderr)

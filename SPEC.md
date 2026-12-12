@@ -610,21 +610,22 @@ check that on the tree walker, the VM and the IR interpreter.
 ### The C backend (numbers, strings and lists)
 
 `ramen build file.rmn [-o out] [--emit-c] [--run] [--target windows|linux] [--memory-limit MB]`
-compiles `main` and every function it calls: IR (`boxobox/cbackend.py`) -> one C file +
-`boxobox/runtime/ramen_rt.h` -> `zig cc` -> a program. The design is in `CBACKEND.md`; for strings
+compiles `main` and every function it calls: IR (BOXoBOX's `boxobox/cbackend.py`) -> one C file +
+its `boxobox/runtime/ramen_rt.h` -> `zig cc` -> a program. The compiler is the BOXoBOX repository; its
+design is in `CBACKEND.md`; for strings
 and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DESIGN.md`.
 
 - **What it compiles:** `int`, `float`, `bool`, `None`, `str`, `list[T]`, `Option[T]` and
   `Result[T, E]` (also inside each other), with every IR instruction for them: everything that
-  `ramen check --native` calls compilable (tested by `tests/boxobox/test_c_coverage.py`). A program
+  `ramen check --native` calls compilable (tested by BOXoBOX's `boxtests/test_c_coverage.py`). A program
   that uses something else, such as a dict or a class in `main`, is refused before any C is
   written, with a message that says what and where, exit code 1.
 - **Same behaviour as `ramen run --ir`:** the same stdout, and on a runtime error the same
   stderr, byte for byte (call trail, message, `-->` line, the source line with `^`, `Fix:`) and
   exit code 1. The file name is shown relative to the folder the program runs in, like
-  `ramen.py` does. Checked by `tests/boxobox/test_c_differential.py` (every program of `tests/native/`
-  that can be built), `tests/boxobox/test_c_strings_lists.py` (each way a string or list operation can
-  stop a program) and thousands of random programs (`tests/boxobox/test_c_fuzz*.py`). There is one
+  `ramen.py` does. Checked by BOXoBOX's `boxtests/test_c_differential.py` (every program of `tests/native/`
+  that can be built), `boxtests/test_c_strings_lists.py` (each way a string or list operation can
+  stop a program) and thousands of random programs (`boxtests/test_c_fuzz*.py`). There is one
   difference on purpose: a compiled program has a memory limit (below).
 - **Rules kept exactly:** checked int arithmetic (no undefined behaviour in C), floor division
   and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
