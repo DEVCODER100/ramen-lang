@@ -43,6 +43,16 @@ If `zig version` says "command not found", add this line to `~/.bashrc` and open
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
+Then get the code:
+
+```bash
+git clone https://github.com/DEVCODER100/ramen-lang.git
+```
+
+```bash
+cd ramen-lang
+```
+
 Then, in the project folder:
 
 ```bash
