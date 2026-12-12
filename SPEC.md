@@ -625,7 +625,7 @@ and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DE
   `ramen.py` does. Checked by `tests/boxobox/test_c_differential.py` (every program of `tests/native/`
   that can be built), `tests/boxobox/test_c_strings_lists.py` (each way a string or list operation can
   stop a program) and thousands of random programs (`tests/boxobox/test_c_fuzz*.py`). There is one
-  difference on purpose: a program built with `--memory-limit` (below).
+  difference on purpose: a compiled program has a memory limit (below).
 - **Rules kept exactly:** checked int arithmetic (no undefined behaviour in C), floor division
   and remainder, int `/` int exactly rounded like Python (also above 2^53), float `//` and `%`
   like CPython, `int()` and `round()` of nan, inf and too big floats, the 1,000,000 range limit,
@@ -634,10 +634,10 @@ and lists in `STAGE5_DESIGN.md`, and for how their memory is freed in `STAGE6_DE
   inside a list is quoted exactly like Python's `repr` (which characters are written as escapes
   comes from the Python that builds the program); `let` freezes a copy, deeply.
 - **Memory:** strings and lists are reference counted, so a compiled program frees each one
-  as soon as nothing can use it any more, and holds nothing when it reaches its end. It has no
-  memory limit unless you ask for one: with `--memory-limit MB` it stops with the runtime error
-  `out of memory: this compiled program reached its limit of MB MB` when it holds more than that
-  at one time.
+  as soon as nothing can use it any more, and holds nothing when it reaches its end. It may
+  hold 1024 MB at one time (`--memory-limit MB` at build time sets another number); past that it
+  stops with the runtime error `out of memory: this compiled program reached its limit of 1024
+  MB`, exit code 1. `ramen run` has no such limit.
 - **Targets:** by default a program for the system `ramen` runs on. `--target linux` makes a
   static Linux program (`x86_64-linux-musl`; on Windows it runs in WSL), `--target windows` a
   Windows `.exe`. Windows Smart App Control (when on) refuses to start

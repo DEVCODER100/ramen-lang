@@ -14,8 +14,8 @@
  * Strings and lists live on the heap and are reference counted (STAGE6_DESIGN.md): each one
  * knows how many variables and lists hold it, and is freed when that reaches 0. Every block is
  * counted; with the environment variable RAMEN_MEMORY_REPORT set, the counts are written to
- * stderr when the program ends. A program built with RAMEN_MEMORY_LIMIT_MB may use that many
- * megabytes at most (`ramen build --memory-limit`); otherwise there is no limit.
+ * stderr when the program ends. A program may hold RAMEN_MEMORY_LIMIT_MB megabytes of values
+ * at most: 1024 unless it is built with another number (`ramen build --memory-limit`).
  *
  * For the tests: RAMEN_CHECK_MEMORY makes a program that stops with exit code 70 if it ends
  * while it still holds memory, and overwrites freed memory so that a late use of it is noticed.
@@ -52,12 +52,10 @@
 #error "define RAMEN_MAX_DEPTH, RAMEN_MAX_RANGE and RAMEN_MAX_LENGTH before including ramen_rt.h"
 #endif
 
-#ifdef RAMEN_MEMORY_LIMIT_MB
-#define RT_MEMORY_LIMIT ((uint64_t)(RAMEN_MEMORY_LIMIT_MB) * 1024 * 1024)
-#else
-#define RAMEN_MEMORY_LIMIT_MB 0  /* no limit (it is only used in the message of one) */
-#define RT_MEMORY_LIMIT UINT64_MAX
+#ifndef RAMEN_MEMORY_LIMIT_MB
+#define RAMEN_MEMORY_LIMIT_MB 1024  /* a runaway program must not take the whole computer */
 #endif
+#define RT_MEMORY_LIMIT ((uint64_t)(RAMEN_MEMORY_LIMIT_MB) * 1024 * 1024)
 
 #define RT_NORETURN __attribute__((noreturn, cold, noinline))
 
