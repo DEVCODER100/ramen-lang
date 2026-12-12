@@ -284,8 +284,10 @@ RAMEN is **not a sandbox**. These features can read and write your files, use th
 any Python code with your permissions:
 
 - `pyimport` loads any Python library you have installed.
-- the `os` module (environment, files, commands).
-- `http.serve` opens a port on your computer, and `http` makes web requests.
+- the `io` module reads and writes any file you can.
+- the `os` module (environment, folders, deleting files).
+- `http.serve` opens a port that only your own computer can reach (127.0.0.1), and `http`
+  makes web requests.
 - `ramen install` downloads a package from GitHub, and `import` then runs its code.
 
 Only run RAMEN code, and only install packages, that you trust.
