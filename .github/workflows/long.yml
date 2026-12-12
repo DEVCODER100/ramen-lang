@@ -1,0 +1,62 @@
+# The long tests, started BY HAND only (Actions tab, "long tests", Run workflow; or
+# `gh workflow run long.yml --ref master`). Run it and wait for green BEFORE TAGGING A RELEASE.
+# The whole suite with every random program it has, then thousands of random programs of each
+# kind through `ramen run --ir` and the compiled program. Linux only: the random runs need it.
+name: long tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: "Random programs of each kind"
+        default: "2000"
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Where pip keeps its downloads
+        run: python -c "import os; print('PIP_CACHE_DIR=' + os.path.expanduser('~/pip-downloads'), file=open(os.environ['GITHUB_ENV'], 'a'))"
+      - uses: actions/cache@v5
+        with:
+          path: ~/pip-downloads
+          key: pip-${{ runner.os }}-zig0.17.1-v1
+      - name: Install zig
+        run: |
+          python -m pip install ziglang==0.17.1
+          python -c "import os, ziglang; print(os.path.dirname(ziglang.__file__))" >> "$GITHUB_PATH"
+      - run: python -m pip install setuptools wheel llvmlite numpy requests
+      - run: python tools/ci_tests.py --part 1/1
+      - run: python compare.py
+
+  random:
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ["--kind numbers", "--kind lists", "--kind options", "--kind options --asan"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SEEDS: ${{ inputs.seeds }}
+      RUN: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Where pip keeps its downloads
+        run: python -c "import os; print('PIP_CACHE_DIR=' + os.path.expanduser('~/pip-downloads'), file=open(os.environ['GITHUB_ENV'], 'a'))"
+      - uses: actions/cache@v5
+        with:
+          path: ~/pip-downloads
+          key: pip-${{ runner.os }}-zig0.17.1-v1
+      - name: Install zig
+        run: |
+          python -m pip install ziglang==0.17.1
+          python -c "import os, ziglang; print(os.path.dirname(ziglang.__file__))" >> "$GITHUB_PATH"
+      - run: python fuzz_long.py --seeds "$SEEDS" $RUN
