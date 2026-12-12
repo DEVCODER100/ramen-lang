@@ -43,6 +43,16 @@ If `zig version` says "command not found", add this line to `~/.bashrc` and open
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
+Then get the code:
+
+```bash
+git clone https://github.com/DEVCODER100/ramen-lang.git
+```
+
+```bash
+cd ramen-lang
+```
+
 Then, in the project folder:
 
 ```bash
@@ -61,14 +71,14 @@ pip install -e . setuptools wheel pytest pyflakes llvmlite numpy requests
 ramen run hello.rmn
 ```
 
-Run all the tests (about 3 minutes):
+Run all the tests (under a minute):
 
 ```bash
-python -m unittest discover -s tests -t .
+python tools/run_chunked.py tests
 ```
 
 ```bash
-python compare.py
+python tools/run_chunked.py compare
 ```
 
 ### Type `ramen` (Windows, nothing to install)
@@ -127,7 +137,7 @@ it in WSL (`wsl --install -d Ubuntu` once): `--run` does that for you.
 | `ramen run file.rmn [args]` | Run a program (bytecode VM). `ramen file.rmn` works too |
 | `ramen run file.rmn --tree` | Run with the old tree-walking interpreter |
 | `ramen run file.rmn --dump-bytecode` | Show the bytecode instead of running |
-| `ramen run file.rmn --native` | Compile integer-only programs to machine code |
+| `ramen run file.rmn --native` | Compile very small programs to machine code (integers, only `+` and `*`; see below) |
 | `ramen check file.rmn [--json]` | Find syntax and type errors without running |
 | `ramen types file.rmn [--json]` | Show the type found for every expression in annotated functions |
 | `ramen check file.rmn --native [--json]` | List every function as compilable or not for the future compiler, with the reasons (never runs the program) |
@@ -264,8 +274,9 @@ Only install packages you trust: importing runs their code.
 - Only the first error is reported when running (`check` reports several).
 - Calls can be nested at most 100 deep.
 - No debugger. VS Code support is highlighting only.
-- Native mode supports only integers, `if`, `while`, `for ... in range`,
-  functions and `print`.
+- Native mode (`--native`) supports only integers, `+`, `*`, comparisons, `if`,
+  `while`, `for ... in range`, functions and `print` of one value. It has no `-`, `/`, `//`,
+  `%`, `and`, `or` or `not`.
 
 ## Security
 
@@ -273,8 +284,10 @@ RAMEN is **not a sandbox**. These features can read and write your files, use th
 any Python code with your permissions:
 
 - `pyimport` loads any Python library you have installed.
-- the `os` module (environment, files, commands).
-- `http.serve` opens a port on your computer, and `http` makes web requests.
+- the `io` module reads and writes any file you can.
+- the `os` module (environment, folders, deleting files).
+- `http.serve` opens a port that only your own computer can reach (127.0.0.1), and `http`
+  makes web requests.
 - `ramen install` downloads a package from GitHub, and `import` then runs its code.
 
 Only run RAMEN code, and only install packages, that you trust.
@@ -313,6 +326,7 @@ python benchmark.py --quick
 | `lexer.py` | Text to tokens |
 | `parser.py` | Tokens to syntax tree |
 | `checker.py` | Type checks before running |
+| `typedtree.py`, `stdtypes.py`, `runtime_types.py` | The types the checker found; library types; checks while running |
 | `compiler.py`, `vm.py` | Syntax tree to bytecode, and the stack machine that runs it |
 | `interpreter.py` | The tree walker; also the shared rules of the language |
 | `values.py`, `methods.py` | Value types; methods of str, list, dict, Option, Result |
@@ -326,5 +340,7 @@ python benchmark.py --quick
 | `formatter.py`, `runner.py`, `packages.py` | `ramen fmt`, `ramen test`, `ramen install` |
 | `repl.py`, `ramen.py`, `ramen.cmd` | The prompt and the command line |
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
-| `MEMORY.md` | Design notes: how strings and lists could be managed in compiled programs (no code yet) |
+| `MEMORY.md` | Old design notes: how compiled programs could manage memory (now done in BOXoBOX) |
+| `tools/run_chunked.py` | Tests in small chunks under a memory limit (Linux) |
+| `benchmark_checker.py` | How long the checker takes |
 | `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |

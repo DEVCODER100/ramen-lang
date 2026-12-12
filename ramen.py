@@ -44,7 +44,7 @@ BUILD_FLAGS = ("--emit-c", "--run", "--bench-no-overflow", "--bench-no-positions
                "--bench-no-frozen")
 
 USAGE = ("ramen [run|check|bytecode|llvm] file.rmn [--tree|--native] [--json]  or  "
-         "ramen repl|test|fmt|install|types|ir")
+         "ramen repl|test|fmt|install|types|ir|build")
 
 # (words found in a message, how to fix it). The first match wins.
 FIXES = [
