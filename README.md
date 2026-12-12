@@ -275,7 +275,7 @@ Only install packages you trust: importing runs their code.
 - Calls can be nested at most 100 deep.
 - No debugger. VS Code support is highlighting only.
 - Native mode (`--native`) supports only integers, `+`, `*`, comparisons, `if`,
-  `while`, `for ... in range`, functions and `print`. It has no `-`, `/`, `//`,
+  `while`, `for ... in range`, functions and `print` of one value. It has no `-`, `/`, `//`,
   `%`, `and`, `or` or `not`.
 
 ## Security
