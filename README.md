@@ -344,3 +344,7 @@ python benchmark.py --quick
 | `tools/run_chunked.py` | Tests in small chunks under a memory limit (Linux) |
 | `benchmark_checker.py` | How long the checker takes |
 | `examples/`, `programs/`, `lessons/`, `tests/` | Examples, real programs, lesson notes, tests |
+
+## License
+
+MIT: see [LICENSE](LICENSE).
