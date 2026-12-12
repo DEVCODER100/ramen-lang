@@ -8,3 +8,9 @@ build/
 dist/
 *.egg-info/
 .chunk_results/
+
+# private notes for AI assistants, logs and files the examples write
+CLAUDE.md
+AGENTS.md
+*.log
+todo.json
