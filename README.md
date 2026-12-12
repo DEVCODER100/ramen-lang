@@ -1,4 +1,4 @@
-# RAMEN v0.8.0
+# RAMEN v0.9.0
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
