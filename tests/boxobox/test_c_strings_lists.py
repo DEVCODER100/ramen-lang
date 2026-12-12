@@ -158,9 +158,22 @@ class SameAsTheInterpreter(Built):
 
 
 class MemoryLimit(Built):
-    """`ramen build --memory-limit MB`: the program stops with a clean runtime error when it
-    holds more than that at one time. (Until Stage 6 nothing was freed and every program had a
-    limit of 1024 MB; now there is none unless you ask for one.)"""
+    """A compiled program stops with a clean runtime error when it holds more than its limit at
+    one time: 1024 MB, or what `ramen build --memory-limit MB` says."""
+
+    def test_there_is_a_limit_without_asking_for_one(self):
+        """About 1.1 GB of strings: too much by default, fine with a higher limit."""
+        source = program('let mut piece = "x"\nfor i in range(23):\n    piece = piece + piece\n'
+                         'let mut kept = [""]\nfor i in range(140):\n    kept.append(piece + "y")\n'
+                         "    if i % 50 == 0:\n        print(i)\nprint(len(kept))")
+        self.build("big", source)
+        out, err, code = self.run_built("big")
+        self.assertEqual((out, code), (b"0\n50\n100\n", 1), err)
+        self.assertIn(b"RuntimeError: out of memory: this compiled program reached its limit of "
+                      b"1024 MB\n", err)
+        self.assertIn(b"--memory-limit 2048\n", err)
+        self.build("raised", source, ["-DRAMEN_MEMORY_LIMIT_MB=2048"])
+        self.assertEqual(self.run_built("raised"), (b"0\n50\n100\n141\n", b"", 0))
 
     def test_reaching_the_limit_is_a_clean_runtime_error(self):
         self.build("hungry", HUNGRY["strings"], ["-DRAMEN_MEMORY_LIMIT_MB=1"])
@@ -197,7 +210,7 @@ class MemoryLimit(Built):
         self.write("free", HUNGRY["list"])
         self.assertEqual(self.run_ir("free"), (b"0\n1000000\n", b"", 0))
 
-    def test_the_same_program_runs_without_a_limit(self):
+    def test_the_same_program_runs_with_the_default_limit(self):
         self.build("enough", HUNGRY["list"])
         self.assertEqual(self.run_built("enough"), (b"0\n1000000\n", b"", 0))
 

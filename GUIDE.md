@@ -316,7 +316,7 @@ ramen build file.rmn --memory-limit 500    stop the program if it needs more tha
   Option yet (in find, line 7)` (the line is the exact line of the statement). Only `main` and
   the functions it calls are compiled.
 - **Memory:** a compiled program frees strings and lists by itself; there is nothing you need
-  to write. There is no limit unless you set one with `--memory-limit`.
+  to write. It may hold up to 1024 MB; `--memory-limit MB` when you build sets another number.
 - For speed tests only: `--bench-no-overflow` (int maths wraps around instead of stopping),
   `--bench-no-positions` (an error shows only its message, line and column),
   `--bench-no-frozen` (changing a frozen list is not noticed). ramen prints a warning when you
