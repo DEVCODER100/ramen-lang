@@ -280,6 +280,21 @@ Only run RAMEN code, and only install packages, that you trust.
 
 ## Development
 
+**On Linux, run anything heavy through the chunked runner**, never as one big process:
+
+```bash
+python tools/run_chunked.py tests
+python tools/run_chunked.py compare
+python tools/run_chunked.py random --seeds 2000 --kind lists
+```
+
+It runs one chunk at a time (one test file, or 200 random programs), each in its own process
+and its own systemd scope with a hard 4 GB limit and no swap. A chunk that runs out of memory
+fails, and only that chunk is stopped. Results are kept in `.chunk_results/`: a restart skips
+the chunks already finished for the same code, and `--fresh` starts over.
+
+On Windows, and on GitHub, the suite runs the plain way:
+
 ```powershell
 python -m unittest
 ```

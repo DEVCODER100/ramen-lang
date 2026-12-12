@@ -7,3 +7,4 @@ py-myopl-code/
 build/
 dist/
 *.egg-info/
+.chunk_results/
