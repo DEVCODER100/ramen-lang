@@ -1035,7 +1035,8 @@ def check_statement(statement, env, signatures, return_type):
         cases = cases[1:]
         if head(subject) in ("Option", "Result") and not covers_everything(cases):
             need = "Some and None" if head(subject) == "Option" else "Ok and Err"
-            fail(line, f"this match on a {head(subject)} must handle {need} "
+            article = "an" if head(subject) == "Option" else "a"
+            fail(line, f"this match on {article} {head(subject)} must handle {need} "
                        "(or end with 'case _:')")
         elif STRICT and ENFORCE and subject and not covers_everything(cases):
             # annotated code: like Rust, a match must handle every value, so it can never
