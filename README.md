@@ -110,7 +110,7 @@ environment and tries all three.
 ramen build tests/native/fib.rmn --run
 ```
 
-This needs BOXoBOX, the RAMEN compiler, which lives in its own repository (not public yet). Get it next
+This needs BOXoBOX, the RAMEN compiler, which lives [in its own repository](https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-). Get it next
 to this folder and install it (`pip install -e ../BOXoBOX --no-deps`). It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
 `winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str`, `list`,
 `Option`, `Result` and `match` can be built; classes, dicts and the rest of the language cannot yet
