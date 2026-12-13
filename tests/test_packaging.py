@@ -20,7 +20,7 @@ import tempfile
 import tomllib
 import unittest
 
-from tests.helpers import ROOT
+from tests.helpers import ROOT, without_boxobox_program
 
 PROGRAM = "fn main() -> None:\n    let mut total = 0\n    for i in range(5):\n        total = total + i\n    print(total)\n\nmain()\n"
 
@@ -95,7 +95,8 @@ class PackagingTests(unittest.TestCase):
             for flag in ("--tree", "--vm", "--ir"):
                 self.assertEqual(ramen("run", flag, "p.rmn").strip(), "10", flag)
             done = subprocess.run([python, "-c", "import ramen; ramen.main()", "build", "p.rmn"],
-                                  cwd=elsewhere, capture_output=True, text=True, encoding="utf-8")
+                                  cwd=elsewhere, capture_output=True, text=True, encoding="utf-8",
+                                  env=without_boxobox_program(work))
             self.assertEqual(done.returncode, 1, done.stderr)
             self.assertIn("Install BOXoBOX to build native programs", done.stderr)
 

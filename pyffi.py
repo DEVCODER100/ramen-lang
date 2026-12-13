@@ -9,13 +9,28 @@ can do anything Python can. Only run programs you trust.
 """
 
 import importlib
+import os
 import re
+import shlex
+import sys
 
 from values import INT_MAX, INT_MIN, NONE, Err, ErrorValue, Ok, PyObject, Some, base_type
 
 
 class BridgeError(Exception):
     """Something went wrong while talking to Python."""
+
+
+INSTALL_MARKER = ".ramen-install"  # install.sh writes this file next to the venv it makes
+
+
+def pip_command(name):
+    """The command that installs a Python module where THIS RAMEN can import it. An installed
+    RAMEN has its own environment, so there the plain `python` would be the wrong one."""
+    python = "python"
+    if os.path.isfile(os.path.join(os.path.dirname(sys.prefix), INSTALL_MARKER)):
+        python = shlex.quote(sys.executable)
+    return f"{python} -m pip install {name}"
 
 
 def load(name):
@@ -26,7 +41,7 @@ def load(name):
         return importlib.import_module(name)
     except ImportError:
         raise BridgeError(f"cannot import the Python module {name!r}: it is not "
-                          f"installed (try: python -m pip install {name})") from None
+                          f"installed (try: {pip_command(name)})") from None
     except Exception as error:
         raise BridgeError(f"importing the Python module {name!r} failed: "
                           f"{type(error).__name__}: {error}") from None

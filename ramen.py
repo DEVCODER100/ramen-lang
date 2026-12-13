@@ -25,6 +25,7 @@ import nativecheck
 import os
 import re
 import signal
+import subprocess
 import sys
 
 import repl
@@ -34,6 +35,7 @@ from compiler import compile_program, show
 from interpreter import RamenError, run
 from lexer import MAX_ERRORS, lex, lex_all
 from parser import parse, parse_all
+from pyffi import pip_command
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
@@ -58,7 +60,7 @@ FIXES = [
     ("has no method", "Check the spelling, or look at what methods this type has."),
     ("has no field", "Check the spelling of the field name."),
     ("must start with 'self'", "Write 'self' as the first parameter of the method."),
-    ("cannot import the Python module", "Install it with: python -m pip install <name>"),
+    ("cannot import the Python module", f"Install it with: {pip_command('<name>')}"),
     ("not in the dict", "Check the key, or use dict.get(key, default)."),
     ("only works inside a loop", "Move 'break' or 'continue' into a for or while loop."),
     ("unknown type", "Use int, float, str, bool, list, dict, Option, Result or a class name."),
@@ -488,21 +490,61 @@ def stop_quietly():
     os._exit(1)  # Windows. A normal exit would try to write what is left, and complain
 
 
-NO_BOXOBOX = ("ramen build: BOXoBOX is not installed. Install BOXoBOX to build native programs "
-              "(pip install -e path/to/BOXoBOX --no-deps; "
-              "https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-).")
+NO_BOXOBOX = ("ramen build: BOXoBOX is not installed. Install BOXoBOX to build native programs: "
+              "get it from https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN- "
+              "(on Linux, its release file boxobox-compiler-linux-x86_64.tar.gz has an install.sh).")
+
+# set for a `boxobox` program that `ramen build` started: if that one comes back to
+# `ramen build`, stop instead of starting each other for ever
+STARTED_BOXOBOX = "RAMEN_BUILD_STARTED_BOXOBOX"
 
 
-def build_with_boxobox(arguments, flags):
-    """`ramen build`: the compiler is BOXoBOX (the package `boxobox`, its own repository); the
-    language does not need it for anything else. Returns the exit code."""
+def find_boxobox():
+    """The `boxobox` program: on the PATH, then in ~/.local/bin. None if there is none.
+    Only full folder names count, so a file in the folder you build in is never run."""
+    names = ["boxobox.exe", "boxobox.cmd", "boxobox.bat"] if os.name == "nt" else ["boxobox"]
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    folders.append(os.path.join(os.path.expanduser("~"), ".local", "bin"))
+    for folder in filter(os.path.isabs, folders):
+        for name in names:
+            program = os.path.join(folder, name)
+            if os.path.isfile(program) and os.access(program, os.X_OK):
+                return program
+    return None
+
+
+def run_boxobox(words):
+    """`boxobox build <words>`, with its exit code. On Linux it takes the place of this
+    process, so Ctrl+C, signals and the exit code are the compiler's own."""
+    program = find_boxobox()
+    if program is None or os.environ.get(STARTED_BOXOBOX):
+        print(NO_BOXOBOX, file=sys.stderr)
+        return 1
+    command = [program, "build", *words]
+    environment = {**os.environ, STARTED_BOXOBOX: "1"}
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        if os.name == "nt":  # Windows cannot replace a process
+            return subprocess.run(command, env=environment).returncode
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # Python ignores it; the next one may not
+        os.execve(program, command, environment)
+    except OSError as error:
+        print(f"ramen build: cannot start {program}: {error.strerror}", file=sys.stderr)
+        return 1
+
+
+def build_with_boxobox(arguments, flags, words):
+    """`ramen build`: the compiler is BOXoBOX (its own repository); the language does not need
+    it for anything else. The package `boxobox` is used if Python can import it, else the
+    program `boxobox` is run with `words` (what came after `ramen`, without `build`).
+    Returns the exit code."""
     try:
         from boxobox import build
     except ImportError as missing:  # not found, or an empty `boxobox` folder
         if missing.name != "boxobox":
             raise
-        print(NO_BOXOBOX, file=sys.stderr)
-        return 1
+        return run_boxobox(words)
     try:
         return build.command(arguments, flags)
     except RecursionError:  # a later step of the build went deeper than the check did
@@ -515,7 +557,8 @@ def command_line(argv=None):
     # Print any language, even when output goes to a pipe or a file
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    flags, arguments = split_flags(sys.argv[1:] if argv is None else argv)
+    typed_words = list(sys.argv[1:] if argv is None else argv)
+    flags, arguments = split_flags(typed_words)
     if arguments in (["--version"], ["-V"]):
         print(f"RAMEN {VERSION}")
         return
@@ -551,7 +594,8 @@ def command_line(argv=None):
     program_args = arguments[1:]
 
     if command == "build":
-        sys.exit(build_with_boxobox(arguments, flags))
+        typed_words.remove("build")  # the first one is the command: flags start with --
+        sys.exit(build_with_boxobox(arguments, flags, typed_words))
 
     if command == "ir" and len(arguments) == 1:
         import irprint

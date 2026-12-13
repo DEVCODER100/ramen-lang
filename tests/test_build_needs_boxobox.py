@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from tests.helpers import ROOT
+from tests.helpers import ROOT, without_boxobox_program
 
 
 class WithoutBoxobox(unittest.TestCase):
@@ -21,8 +21,10 @@ class WithoutBoxobox(unittest.TestCase):
                 "sys.meta_path.insert(0, Hide())\n"
                 "import ramen\n"
                 "ramen.main()\n")
-        return subprocess.run([sys.executable, "-c", hide, *arguments], cwd=ROOT,
-                              capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as empty:  # no `boxobox` program either
+            return subprocess.run([sys.executable, "-c", hide, *arguments], cwd=ROOT,
+                                  env=without_boxobox_program(empty),
+                                  capture_output=True, text=True)
 
     def test_build_says_how_to_get_it(self):
         done = self.run_ramen("build", "tests/native/fib.rmn")
@@ -75,7 +77,8 @@ class WithSomethingCalledBoxobox(unittest.TestCase):
             os.mkdir(os.path.join(folder, "boxobox"))
             code = (f"import sys\nsys.path.insert(0, {folder!r})\nimport ramen\nramen.main()\n")
             done = subprocess.run([sys.executable, "-S", "-c", code, "build", "x.rmn"],
-                                  cwd=ROOT, capture_output=True, text=True)
+                                  cwd=ROOT, env=without_boxobox_program(folder),
+                                  capture_output=True, text=True)
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("Install BOXoBOX to build native programs", done.stderr)
 

@@ -13,6 +13,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.setrecursionlimit(10000)
 
 
+def without_boxobox_program(folder, *path):
+    """An environment in which `ramen build` finds a `boxobox` program only in `path` or in
+    `folder`/.local/bin, whatever is installed on this computer."""
+    environment = {**os.environ, "HOME": folder, "USERPROFILE": folder,
+                   "PATH": os.pathsep.join(path or (folder,))}
+    environment.pop("RAMEN_BUILD_STARTED_BOXOBOX", None)
+    return environment
+
+
 class ProgramHelpers(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
