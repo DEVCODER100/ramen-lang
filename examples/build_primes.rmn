@@ -1,0 +1,27 @@
+# A program that can also be compiled. A compiled program starts at 'fn main() -> None:'.
+#   ramen run examples/build_primes.rmn
+#   ramen build examples/build_primes.rmn --run      (needs BOXoBOX and zig)
+
+fn is_prime(n: int) -> bool:
+    if n < 2:
+        return False
+    let mut d = 2
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d += 1
+    return True
+
+fn primes_below(limit: int) -> list[int]:
+    let mut found: list[int] = []
+    for n in range(limit):
+        if is_prime(n):
+            found.append(n)
+    return found
+
+fn main() -> None:
+    let primes = primes_below(100)
+    print(str(len(primes)) + " primes below 100")
+    print(primes)
+
+main()

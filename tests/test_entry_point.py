@@ -1,7 +1,9 @@
 """The entry point rule (SPEC.md, "Native subset v1"): a compiled program starts at
 `fn main() -> None:` and `ramen check --native` says whether the file has a compilable one."""
 
+import glob
 import json
+import os
 import subprocess
 import sys
 
@@ -63,6 +65,16 @@ class EntryPointTests(ProgramHelpers):
         out = subprocess.run([sys.executable, "ramen.py", "check", path, "--native"],
                              capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout
         self.assertIn("entry point: ✗ there is no `fn main()", out)
+
+    def test_the_build_examples_have_a_compilable_main(self):
+        """examples/build_*.rmn are the examples a user can compile."""
+        names = sorted(glob.glob(os.path.join(ROOT, "examples", "build_*.rmn")))
+        self.assertGreaterEqual(len(names), 2)
+        for name in names:
+            with self.subTest(os.path.basename(name)):
+                reports, problems = native_file(name)
+                self.assertEqual(problems, [])
+                self.assertEqual(reports.entry, (True, ""))
 
     def test_json_shape_is_unchanged(self):
         path = self.write("main.rmn", 'fn main() -> None:\n    print(1)\n')

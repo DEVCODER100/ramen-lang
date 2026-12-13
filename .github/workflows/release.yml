@@ -1,0 +1,56 @@
+# Runs when a tag v* is pushed: run the tests, pack ramen-linux.tar.gz, try to install it, and
+# put it on a DRAFT release. Nothing is public until you press "Publish release" on GitHub.
+# The compiler's own long random runs are not here: run them before you tag (see README).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # the same as tests.yml, so that no test is skipped for a missing library
+      - run: python -m pip install "setuptools>=77" wheel llvmlite numpy requests
+      - name: The tag must be the version
+        run: |
+          python - <<'EOF'
+          import os, tomllib, ramen
+          with open("pyproject.toml", "rb") as file:
+              version = tomllib.load(file)["project"]["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not tag == f"v{version}" == f"v{ramen.VERSION}":
+              raise SystemExit(f"tag {tag}, pyproject.toml {version}, ramen.py {ramen.VERSION}")
+          EOF
+      - run: python -m unittest discover -s tests -t .
+      - run: python compare.py
+      - run: bash tools/pack_release.sh dist
+      - name: Install from the packed file, without the package index
+        run: bash tools/try_release.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: The same with Python 3.10, the oldest we support
+        run: bash tools/try_release.sh
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          files="ramen-linux.tar.gz ramen-linux.tar.gz.sha256"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $files --draft --verify-tag \
+              --title "RAMEN ${GITHUB_REF_NAME#v}" \
+              --notes "Download ramen-linux.tar.gz, extract it and run ./install.sh. Needs Python 3.10 or newer."
+          fi

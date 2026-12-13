@@ -1,0 +1,3 @@
+Chen: 91
+Dana: not on the list
+average: 82.33333333333333

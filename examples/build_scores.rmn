@@ -1,0 +1,31 @@
+# A program that can also be compiled: strings, lists, Option and match.
+#   ramen run examples/build_scores.rmn
+#   ramen build examples/build_scores.rmn --run      (needs BOXoBOX and zig)
+
+fn find(names: list[str], wanted: str) -> Option[int]:
+    for i in range(len(names)):
+        if names[i] == wanted:
+            return Some(i)
+    return None
+
+fn average(scores: list[int]) -> float:
+    let mut total = 0
+    for score in scores:
+        total += score
+    return total / len(scores)
+
+fn show(names: list[str], scores: list[int], wanted: str) -> None:
+    match find(names, wanted):
+        case Some(i):
+            print(wanted + ": " + str(scores[i]))
+        case None:
+            print(wanted + ": not on the list")
+
+fn main() -> None:
+    let names = ["Asha", "Ben", "Chen"]
+    let scores = [82, 74, 91]
+    show(names, scores, "Chen")
+    show(names, scores, "Dana")
+    print("average: " + str(average(scores)))
+
+main()
