@@ -14,6 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.12"]
+        include:  # the oldest Python we support
+          - os: ubuntu-latest
+            python: "3.10"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -23,9 +27,10 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       # setuptools and wheel: the packaging test builds a wheel without network access.
       # llvmlite (native mode), numpy and requests (pyimport): without them their tests are skipped.
-      - run: python -m pip install setuptools wheel llvmlite numpy requests
+      # tomli: the packaging test needs it on 3.10. setuptools 77: older ones cannot build the wheel.
+      - run: python -m pip install "setuptools>=77" wheel llvmlite numpy requests tomli
       - run: python -m unittest discover -s tests -t .
       - run: python compare.py

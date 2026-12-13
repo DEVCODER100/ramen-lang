@@ -32,7 +32,7 @@ import repl
 import vm
 from checker import RamenTypeError, check, check_all
 from compiler import compile_program, show
-from interpreter import RamenError, run
+from interpreter import RECURSION_LIMIT, RamenError, run
 from lexer import MAX_ERRORS, lex, lex_all
 from parser import parse, parse_all
 from pyffi import pip_command
@@ -553,7 +553,7 @@ def build_with_boxobox(arguments, flags, words):
 
 
 def command_line(argv=None):
-    sys.setrecursionlimit(10000)
+    sys.setrecursionlimit(RECURSION_LIMIT)
     # Print any language, even when output goes to a pipe or a file
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")

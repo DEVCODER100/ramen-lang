@@ -81,7 +81,7 @@ because pip downloads a build tool.
 ## Setup for working on RAMEN
 
 You need Python 3.10 or newer (developed on Linux Mint with 3.12; tested on Linux and Windows
-with 3.12).
+with 3.12, and on Linux with 3.10). With 3.10 the tests also need `pip install tomli`.
 
 ### Linux
 

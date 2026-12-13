@@ -17,8 +17,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
+
+try:
+    import tomllib
+except ImportError:  # before Python 3.11: the same library, from `pip install tomli`
+    import tomli as tomllib
 
 from tests.helpers import ROOT, without_boxobox_program
 

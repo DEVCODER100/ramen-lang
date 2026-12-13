@@ -34,6 +34,9 @@ BORROWED = "borrowed"  # a parameter or loop variable: its contents may change
 
 RAMEN_HOME = os.path.dirname(os.path.abspath(__file__))
 MAX_DEPTH = 100  # how many calls can be inside each other
+# Python's own limit, with room for MAX_DEPTH RAMEN calls. Before Python 3.11 each Python call
+# also uses the C stack, which runs out (a crash) before 10000: 8000 still crashes on 3.10.
+RECURSION_LIMIT = 10000 if sys.version_info >= (3, 11) else 4000
 MAX_RANGE = 1_000_000  # the longest list range() will make
 MAX_LENGTH = 10_000_000  # the longest string or list '+' will make
 
@@ -1365,7 +1368,7 @@ def run(tree, path, args=None):
 
 
 def main():
-    sys.setrecursionlimit(10000)  # room for MAX_DEPTH RAMEN calls
+    sys.setrecursionlimit(RECURSION_LIMIT)
     if len(sys.argv) != 2:
         sys.exit("Usage: python interpreter.py file.rmn")
 
