@@ -39,7 +39,7 @@ from pyffi import pip_command
 from stdlib import ExitProgram
 from typedtree import TypedTree
 
-VERSION = "0.9.0"  # keep the same as in pyproject.toml
+VERSION = "0.9.1"  # keep the same as in pyproject.toml
 
 # the flags `ramen build` (that is BOXoBOX, its boxobox/build.py) understands; split_flags needs
 # the names, BOXoBOX's tests (boxtests/test_ramen_build.py) check that they are the ones it has

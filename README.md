@@ -1,4 +1,4 @@
-# RAMEN v0.9.0
+# RAMEN v0.9.1
 
 [![tests](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml/badge.svg)](https://github.com/DEVCODER100/ramen-lang/actions/workflows/tests.yml)
 
@@ -6,7 +6,79 @@ A small programming language (`.rmn` files) with Python-like syntax and a few
 Rust-like safety ideas (types, `Option`, `Result`, `match`, immutable by
 default). It is written in Python, using only the standard library.
 
-## Setup
+## Download and install
+
+For Linux. You need Python 3.10 or newer. You do not need `sudo`, and the install does not use
+the internet.
+
+Download the release file and its checksum:
+
+```bash
+wget https://github.com/DEVCODER100/ramen-lang/releases/latest/download/ramen-linux.tar.gz
+```
+
+```bash
+wget https://github.com/DEVCODER100/ramen-lang/releases/latest/download/ramen-linux.tar.gz.sha256
+```
+
+Check it, extract it and install:
+
+```bash
+sha256sum -c ramen-linux.tar.gz.sha256
+```
+
+```bash
+tar -xzf ramen-linux.tar.gz
+```
+
+```bash
+cd ramen-linux
+```
+
+```bash
+./install.sh
+```
+
+If a system package is missing, `install.sh` prints the `sudo apt install ...` command and
+stops. RAMEN goes to `~/.local/share/ramen/`, and the command is `~/.local/bin/ramen`. If your
+terminal then says `ramen: command not found`, log out and in again.
+
+Your first program:
+
+```bash
+ramen run examples/functions.rmn
+```
+
+Or write your own. Put this in `hello.rmn`:
+
+```
+fn greet(name: str) -> None:
+    print("Hello, " + name + "!")
+
+greet("RAMEN")
+```
+
+```bash
+ramen run hello.rmn
+```
+
+**Upgrade:** download the new release and run its `./install.sh`.
+**Remove:** run `./uninstall.sh`.
+
+**Python libraries.** The installed RAMEN has its own Python environment, so `pyimport` sees
+what you add to it (not the system's Python libraries):
+
+```bash
+~/.local/share/ramen/venv/bin/python -m pip install requests
+```
+
+**From the source code** (`git clone`), `./install.sh` works too. It needs the internet once,
+because pip downloads a build tool.
+
+**Building programs** (`ramen build`) also needs BOXoBOX, the compiler, and zig 0.17.1: see
+[Build a real program](#build-a-real-program-ramen-build).
+
+## Setup for working on RAMEN
 
 You need Python 3.10 or newer (developed on Linux Mint with 3.12; tested on Linux and Windows
 with 3.12).
@@ -107,16 +179,24 @@ environment and tries all three.
 ### Build a real program (`ramen build`)
 
 ```bash
-ramen build tests/native/fib.rmn --run
+ramen build examples/build_primes.rmn --run
 ```
 
-This needs BOXoBOX, the RAMEN compiler, which lives [in its own repository](https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-). Get it next
-to this folder and install it (`pip install -e ../BOXoBOX --no-deps`). It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
+This needs BOXoBOX, the RAMEN compiler, which lives [in its own repository](https://github.com/DEVCODER100/BOXoBOX-compiler-for-RAMEN-),
+and zig 0.17.1 (found through `RAMEN_ZIG`, then `PATH`). `ramen build` uses the Python package
+`boxobox` if RAMEN's Python can import it, and else runs the program `boxobox build` (from your
+`PATH`, then `~/.local/bin`). `boxobox --version` shows which RAMEN version that program
+compiles. When you work on the code, install the package next to this folder
+(`pip install -e ../BOXoBOX --no-deps`). Never `pip install` it into
+`~/.local/share/ramen/venv`: it can replace your RAMEN with an older one.
+It turns the program into C and compiles it with `zig cc` (on Windows, install zig once:
 `winget install -e --id zig.zig`). Programs that use `int`, `float`, `bool`, `str`, `list`,
 `Option`, `Result` and `match` can be built; classes, dicts and the rest of the language cannot yet
 (`ramen check --native` says which functions can). You get a program for the system you are on: `fib` on Linux,
 `fib.exe` on Windows. `-o name` chooses the name, `--emit-c` keeps the C file, and
 `--target linux` or `--target windows` builds for the other system.
+`examples/build_primes.rmn` and `examples/build_scores.rmn` can be built. f-strings cannot be
+built yet: join text with `+` and `str()`, as those two do.
 `boxobox build tests/native/fib.rmn --run` does the same (same flags). If BOXoBOX is not installed,
 `ramen build` says so and every other command still works.
 
@@ -313,6 +393,19 @@ On Windows, and on GitHub, the suite runs the plain way:
 python -m unittest
 ```
 
+**A release:** change the version (`pyproject.toml`, `ramen.py`, the first lines of this file and
+of `SPEC.md`), run the tests and the compiler's long random runs, then push a tag such as
+`v0.9.1`. GitHub tests, packs `ramen-linux.tar.gz` and makes a draft release; publish it there.
+To make and try the same file on your computer:
+
+```bash
+PYTHON=.venv/bin/python tools/pack_release.sh
+```
+
+```bash
+tools/try_release.sh
+```
+
 The whole suite also runs on GitHub on every push to `master` (and by hand with "Run workflow"), on
 Linux and on Windows (`.github/workflows/tests.yml`). The compiler has its own tests and long random
 runs in the BOXoBOX repository; run those against this one before tagging a release.
@@ -342,6 +435,7 @@ python benchmark.py --quick
 | `benchmark.py`, `compare.py` | Speed table; interpreter-vs-VM output check |
 | `tools/run_chunked.py` | Tests in small chunks under a memory limit (Linux) |
 | `benchmark_checker.py` | How long the checker takes |
+| `install.sh`, `uninstall.sh`, `tools/pack_release.sh` | Install, remove, make the release file |
 | `examples/`, `programs/`, `tests/` | Examples, real programs, tests |
 
 ## License
